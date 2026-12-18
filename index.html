@@ -323,13 +323,13 @@ const crest=new THREE.Group();head.add(crest);
  const mkHand=side=>{const h=new THREE.Group();root.add(h);
   P(sph,fur,[.1,.075,.1],h,[0,0,.06]);                          // poignet
   P(sph,fur,[.12,.06,.14],h,[0,0,-.02]);                        // paume plate
-  [[-.036,.07],[-.012,.085],[.012,.082],[.036,.066]].forEach(([x,l])=>
-   P(fingGeo,fur,[.027,l/2,.024],h,[x,-.003,-.08-l/2+.01],[-Math.PI/2,0,0]));   // 4 doigts droits et serrés
-  P(fingGeo,fur,[.028,.035,.026],h,[-side*.06,-.004,-.03],[-Math.PI/2,-side*.7,0]); // pouce
+  [[-.027,.078],[.027,.072]].forEach(([x,l])=>
+   P(fingGeo,fur,[.04,l/2,.032],h,[x,-.003,-.08-l/2+.012],[-Math.PI/2,0,0]));   // 2 gros doigts + le pouce = 3 doigts
+  P(fingGeo,fur,[.034,.036,.03],h,[-side*.062,-.004,-.03],[-Math.PI/2,-side*.7,0]); // pouce
   const band=new THREE.Group();band.position.set(0,0,.1);h.add(band);band.userData.acc=1;   // bracelet doré clouté
   P(new THREE.TorusGeometry(.5,.24,10,32),gold,[.11,.11,.11],band);
   for(let i=0;i<8;i++){const a=i/8*Math.PI*2;P(sph,ACC_M.ruby,[.016,.016,.016],band,[Math.cos(a)*.075,Math.sin(a)*.075,0])}
-  h.scale.setScalar(1.45);return h};
+  h.scale.setScalar(1.05);return h};   // mains plus petites
  const mkArm=side=>({tube:(()=>{const m=makeTube(fur);root.add(m);return m})(),sh:P(sph,fur,[.21,.21,.21],root),el:new THREE.Object3D(),
   bulge:new THREE.Object3D(),hand:mkHand(side)});
  const L=mkArm(-1),Rt=mkArm(1);
