@@ -152,7 +152,7 @@ glass.position.set(0,1.6,MZ);S.add(glass);
 
 
 // ================= ton gorille (repris de GorillaAvatar.cs) =================
-const CFG={fur:0xc8261e,face:0x9ea4ac,chest:0x9ea4ac,hand:.16,bodyDrop:.36,shoulderW:.16,shoulderH:.2,seg:.4};
+const CFG={fur:0xc8261e,face:0x9ea4ac,chest:0x9ea4ac,hand:.16,bodyDrop:.28,shoulderW:.12,shoulderH:.155,seg:.4};
 const sph=new THREE.SphereGeometry(.5,28,20);
 // segments arrondis : profil tourné, bouts ronds, muscle bombé (y de -1 à 1, rayon max .5)
 const lathe=f=>new THREE.LatheGeometry(Array.from({length:25},(_,i)=>{const t=i/24;return new THREE.Vector2(Math.max(.001,f(t)),-1+2*t)}),32);
@@ -313,7 +313,7 @@ const crest=new THREE.Group();head.add(crest);
   P(coneGeo,gold,[.04,.07,.04],crown,[x,.345,z]);P(sph,gold,[.022,.022,.022],crown,[x,.385,z]);
   P(sph,[gem,gemB,gemG][i%3],[.03,.03,.016],crown,[Math.sin(a)*.112,.272,.03-Math.cos(a)*.112],[0,-a,0])}
  // ---- corps arrondi ----
- const body=new THREE.Group();body.scale.setScalar(.72);root.add(body);   // petit corps
+ const body=new THREE.Group();body.scale.setScalar(.55);root.add(body);   // petit corps
  const T=P(torsoGeo,fur,[1.05,1,.8],body,[0,-.02,0]);
  // cou épais qui relie la tête au corps, plus large en bas
  P(uvScale(new THREE.LatheGeometry([[.001,.16],[.12,.18],[.15,.22],[.135,.27],[.115,.32],[.105,.37],[.1,.41],[.07,.44],[.001,.45]].map(([x,y])=>new THREE.Vector2(x,y)),32),3,1),fur,[1,1,.9],body,[0,0,.01]);
@@ -466,7 +466,7 @@ function physics(dt){
  // corps : tête + torse ne rentrent pas dans le décor
  rig.updateMatrixWorld(true);
  const hp=headWorld();
- for(const[off,r]of[[0,.15],[-.34,.19],[-.58,.2]]){const c=new V3(hp.x,hp.y+off,hp.z);
+ for(const[off,r]of[[0,.15],[-.28,.15],[-.6,.18]]){const c=new V3(hp.x,hp.y+off,hp.z);
   for(let it=0;it<3;it++){const b=hit(c,r);if(!b)break;const p=c.clone(),ax=pushOut(p,b,r),d=p.sub(c);
    rig.position.add(d);c.add(d);hp.add(d);
    const a='xxyyzz'[ax];if(Math.sign(vel[a])!==Math.sign(d[a]))vel[a]=0;
