@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Gorille VR : Backrooms</title>
-<meta name="claude:search" content="Jeu de réalité virtuelle (WebXR) où l'on incarne un gorille au visage gris, dont on choisit la couleur de fourrure, dont les bras et les mains suivent les manettes du casque. On se déplace en poussant le sol, les murs et les piliers avec les mains pour courir, sauter et grimper, et on cherche des bouteilles d'eau d'amande dans les Backrooms, des couloirs jaunes sans fin aux néons qui grésillent. Un miroir au départ montre son avatar. Jeu de locomotion avec les bras, style jeu de singe en VR.">
+<meta name="claude:search" content="Jeu de réalité virtuelle (WebXR) où l'on incarne un gorille au visage gris, dont on choisit la couleur de fourrure, dont les bras et les mains suivent les manettes du casque. On se déplace en poussant le sol, les murs et les piliers avec les mains pour courir, sauter et grimper, et on explore les Backrooms, des couloirs jaunes sans fin aux néons qui grésillent. Un miroir au départ montre son avatar. Jeu de locomotion avec les bras, style jeu de singe en VR.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;800&display=swap" rel="stylesheet">
@@ -29,7 +29,7 @@ button:focus-visible{outline:3px solid #fff;outline-offset:3px}
 <div id="load">Chargement du moteur 3D…</div>
 <div id="menu"><div id="card">
   <h1>Gorille VR : <span>Backrooms</span></h1>
-  <p id="msg">Tu es le gorille : choisis ta couleur et ton style ! Pas de joystick : pousse le sol et les murs avec tes mains pour courir et sauter. Perdu dans les couloirs jaunes sans fin, retrouve les 12 bouteilles d'eau d'amande le plus vite possible !</p>
+  <p id="msg">Tu es le gorille : choisis ta couleur et ton style ! Pas de joystick : pousse le sol et les murs avec tes mains pour courir et sauter, et explore les couloirs jaunes sans fin des Backrooms.</p>
   <div id="cols" role="group" aria-label="Couleur du gorille"></div>
   <div id="accs" role="group" aria-label="Accessoires"></div>
   <button id="vr" hidden>Entrer en VR</button>
@@ -41,8 +41,6 @@ button:focus-visible{outline:3px solid #fff;outline-offset:3px}
 const $=id=>document.getElementById(id);
 $('load').remove();
 const V3=THREE.Vector3;
-let map='back',best=0;const bestKey=()=>map=='ile'?'gorille-best':'gorille-best-backrooms';
-const loadBest=()=>{try{best=+localStorage.getItem(bestKey())||0}catch(e){best=0}};loadBest();
 
 // ================= moteur =================
 const R=new THREE.WebGLRenderer({antialias:true});
@@ -151,16 +149,6 @@ lampSpots.forEach(([x,z],k)=>{_m.compose(new V3(x,BH-.01,z),_q,new V3(1,1,1));la
  const r=rnd(),s=r<.08?0:r<.17?2:1;lampState.push(s);lamps.setColorAt(k,_cl.setScalar(s?1:.32))});
 lamps.frustumCulled=false;back.add(lamps);
 const flick=lampState.map((s,k)=>s==2?k:-1).filter(k=>k>=0);
-// eau d'amande à ramasser
-const bottles=[];{const used=new Set(['4,4','4,3','5,3','5,4']);
- const bodyG=new THREE.CylinderGeometry(.07,.07,.26,14),capG=new THREE.CylinderGeometry(.035,.035,.05,10),labelG=new THREE.CylinderGeometry(.072,.072,.1,14,1,true);
- const bm=new THREE.MeshPhongMaterial({color:0xe8f4ff,transparent:true,opacity:.75,shininess:90,emissive:0x203040});
- const cm=new THREE.MeshLambertMaterial({color:0x2a6fd6}),lm=new THREE.MeshLambertMaterial({map:cvs(256,64,g=>{g.fillStyle='#f4ecd0';g.fillRect(0,0,256,64);
-  g.fillStyle='#6b4a22';g.font='700 26px sans-serif';g.textAlign='center';g.fillText("EAU D'AMANDE",128,42)}),side:THREE.DoubleSide});
- while(bottles.length<12){const i=rnd()*BN|0,j=rnd()*BN|0;if(used.has(i+','+j))continue;used.add(i+','+j);
-  const b=new THREE.Group();b.add(new THREE.Mesh(bodyG,bm));const c=new THREE.Mesh(capG,cm);c.position.y=.155;b.add(c);
-  const l=new THREE.Mesh(labelG,lm);b.add(l);
-  b.position.set(X(i)+CELL/2+(rnd()-.5)*1.5,.14,Z(j)+CELL/2+(rnd()-.5)*1.5);b.userData.y=.14;b.rotation.y=rnd()*6;back.add(b);bottles.push(b)}}
 
 // miroir (une pièce derrière une vitre où ton reflet bouge comme toi)
 const MZ=-4;
@@ -172,21 +160,6 @@ const glass=new THREE.Mesh(new THREE.PlaneGeometry(4.2,3.2),new THREE.MeshBasicM
 glass.position.set(0,1.6,MZ);S.add(glass);
 box(0,3.3,MZ+.05,4.6,.2,.2,0xb07a3c,false);box(-2.25,1.6,MZ+.05,.2,3.6,.2,0xb07a3c,false);box(2.25,1.6,MZ+.05,.2,3.6,.2,0xb07a3c,false);
 
-// panneau des scores
-const bc=document.createElement('canvas');bc.width=1024;bc.height=320;const bg=bc.getContext('2d');const btex=new THREE.CanvasTexture(bc);
-const board=new THREE.Mesh(new THREE.PlaneGeometry(3.2,1),new THREE.MeshBasicMaterial({map:btex}));
-board.position.set(4.2,2.2,-2.5);board.rotation.y=-.5;S.add(board);box(4.2,.85,-2.5,.15,1.7,.15,0x7a4a2a,false);
-// bouton rejouer
-const btn=new THREE.Mesh(new THREE.CylinderGeometry(.25,.25,.12,24),new THREE.MeshLambertMaterial({color:0xe83a3a,emissive:0x400000}));
-btn.position.set(-3.5,1.06,-2);S.add(btn);box(-3.5,.5,-2,.5,1,.5,0x5a6a7a);
-cols.push({min:new V3(-3.75,0,-2.25),max:new V3(-3.25,1,-1.75)});
-function drawBoard(){bg.fillStyle='#0f3550';bg.fillRect(0,0,1024,320);bg.strokeStyle='#f0d79a';bg.lineWidth=10;bg.strokeRect(5,5,1014,310);
- bg.textAlign='center';bg.fillStyle='#fff';bg.font='800 72px "Baloo 2", sans-serif';
- bg.fillText(done?`Bravo ! ${fmt(endT)}`:`Eau d'amande ${got} / ${F().length}`,512,120);
- bg.font='500 52px "Baloo 2", sans-serif';bg.fillStyle='#ff8a1f';
- bg.fillText(best?`Record ${fmt(best)}`:'Pousse le sol pour avancer',512,200);
- bg.fillStyle='#cfe3ef';bg.font='500 40px "Baloo 2", sans-serif';bg.fillText('Bouton rouge : rejouer',512,270);btex.needsUpdate=true}
-const fmt=s=>`${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`;
 
 // ================= ton gorille (repris de GorillaAvatar.cs) =================
 const CFG={fur:0xc8261e,face:0x9ea4ac,chest:0x9ea4ac,hand:.16,bodyDrop:.5,shoulderW:.22,shoulderH:.28,seg:.4};
@@ -435,12 +408,6 @@ for(let i=0;i<2;i++){const g=R.xr.getControllerGrip(i);rig.add(g);
  g.addEventListener('connected',e=>{const h=hands[e.data.handedness];if(h){h.grip=g;h.src=e.data}});
  g.addEventListener('disconnected',e=>{const h=hands[e.data.handedness];if(h&&h.grip===g)h.grip=null})}
 const buzz=(h,v,ms)=>{try{h.src?.gamepad?.hapticActuators?.[0]?.pulse(v,ms)}catch(e){}};
-// écran au poignet gauche
-const wc=document.createElement('canvas');wc.width=256;wc.height=96;const wg=wc.getContext('2d');const wtex=new THREE.CanvasTexture(wc);
-const wrist=new THREE.Mesh(new THREE.PlaneGeometry(.16,.06),new THREE.MeshBasicMaterial({map:wtex,transparent:true}));
-wrist.position.set(0,.06,.08);wrist.rotation.x=-1.1;
-function drawWrist(){wg.clearRect(0,0,256,96);wg.fillStyle='rgba(15,53,80,.85)';wg.fillRect(0,0,256,96);wg.fillStyle='#ff8a1f';wg.font='800 38px "Baloo 2", sans-serif';wg.textAlign='center';
- wg.fillText(`💧 ${got}/${F().length}  ${fmt(done?endT:runT)}`,128,62);wtex.needsUpdate=true}
 
 // ================= physique : avancer avec les bras =================
 const HR=.07,MARGIN=.045,MAXV=7,FLING=1.15;
@@ -487,27 +454,18 @@ function humOn(on){try{if(on&&!hum){ac=ac||new AudioContext();const g=ac.createG
   const o1=ac.createOscillator(),o2=ac.createOscillator();o1.type='sawtooth';o1.frequency.value=60;o2.type='sine';o2.frequency.value=120;
   o1.connect(lp);o2.connect(lp);lp.connect(g).connect(ac.destination);o1.start();o2.start();hum={g,o:[o1,o2]}}
  if(!on&&hum){hum.o.forEach(o=>o.stop());hum=null}}catch(e){}}
+let map='back';
 function setMap(m){map=m;const b=m=='back';back.visible=b;
  if(b){S.fog.color.set(0xb3a465);S.fog.near=4;S.fog.far=28;S.background=new THREE.Color(0xb3a465);hemi.color.set(0xfff2c4);hemi.groundColor.set(0x7a6a3a);hemi.intensity=1.05;sunL.intensity=.28}
  else{S.fog.color.set(0xbfe6f0);S.fog.near=35;S.fog.far=110;S.background=null;hemi.color.set(0xfff4dd);hemi.groundColor.set(0x3a6f7a);hemi.intensity=.95;sunL.intensity=.8}
- loadBest();reset()}
-
-// ================= jeu =================
-let got=0,runT=0,endT=0,done=false,started=false,btnCool=0;
-const F=()=>bottles;
-function reset(){got=0;runT=0;done=false;started=false;F().forEach(f=>f.visible=true);drawBoard();drawWrist()}
-function collect(p){for(const f of F())if(f.visible&&f.position.distanceTo(p)<.45){f.visible=false;got++;started=true;
- snd(880,.15,'sine',.12);setTimeout(()=>snd(1320,.2,'sine',.1),90);
- if(got===F().length){done=true;endT=runT;if(!best||endT<best){best=endT;try{localStorage.setItem(bestKey(),best)}catch(e){}}
-  [523,659,784,1046].forEach((f,i)=>setTimeout(()=>snd(f,.3,'sine',.12),i*140))}
- drawBoard();drawWrist()}}
+ }
 
 // ================= VR =================
 if(navigator.xr?.isSessionSupported)navigator.xr.isSessionSupported('immersive-vr').then(ok=>{if(ok){$('vr').hidden=false;$('novr').textContent="Mets ton casque, puis appuie sur « Entrer en VR »."}}).catch(()=>{});
 $('vr').addEventListener('click',async()=>{
  try{const s=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor','bounded-floor']});
   await R.xr.setSession(s);$('menu').style.display='none';me.head.visible=false;me.body.visible=false;
-  rig.position.set(0,0,0);vel.set(0,0,0);setMap('back');humOn(true);firstFrame=true;
+  rig.position.set(0,0,0);vel.set(0,0,0);humOn(true);firstFrame=true;
   s.addEventListener('end',()=>{$('menu').style.display='grid';me.head.visible=true;me.body.visible=true;rig.position.set(0,0,0);cam.position.set(0,0,0);humOn(false)})}
  catch(e){$('msg').textContent="Le casque n'a pas eu la permission de lancer la VR depuis cette page ("+(e&&e.name||'erreur')+"). Il faut ouvrir le jeu depuis un lien direct.";}});
 let firstFrame=false;
@@ -520,7 +478,7 @@ addEventListener('pointerup',()=>drag=null);
 addEventListener('resize',()=>{cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();R.setSize(innerWidth,innerHeight)});
 
 // ================= boucle =================
-const clock=new THREE.Clock();let wristT=0;
+const clock=new THREE.Clock();
 const pv={hp:new V3(),hq:new THREE.Quaternion(),lp:new V3(),rp:new V3(),lq:new THREE.Quaternion(),rq:new THREE.Quaternion()};
 R.setAnimationLoop(()=>{
  const dt=Math.min(clock.getDelta(),.04),t=clock.elapsedTime;
@@ -535,15 +493,9 @@ R.setAnimationLoop(()=>{
   const lp=L.grip?L.vis:hp.clone().add(new V3(-.3,-.6,0)),rp=Rr.grip?Rr.vis:hp.clone().add(new V3(.3,-.6,0));
   poseGorilla(me,hp,hq,lp,L.q,rp,Rr.q,dt);
   pv.hp.copy(hp);pv.hq.copy(hq);pv.lp.copy(lp);pv.rp.copy(rp);pv.lq.copy(L.q);pv.rq.copy(Rr.q);
-  if(L.grip&&wrist.parent!==L.grip)L.grip.add(wrist);
-  if(!done&&started)runT+=dt;
-  if((wristT-=dt)<=0){wristT=.25;drawWrist()}
-  for(const p of[lp,rp,hp])collect(p);
   colCool-=dt;
   if(colCool<=0)for(const p of[lp,rp])for(const t of accTiles)if(Math.abs(p.x-t.position.x)<.22&&Math.abs(p.y-t.position.y)<.12&&Math.abs(p.z-t.position.z)<.12){colCool=.6;toggleAcc(t.userData.a);snd(520,.12,'sine',.1);for(const k in hands)buzz(hands[k],.6,40)}
   if(colCool<=0)for(const p of[lp,rp])for(const w of swatches)if(p.distanceTo(w.position)<.16){colCool=.6;setFur(w.userData.c);snd(660,.12,'sine',.1);for(const k in hands)buzz(hands[k],.6,40)}
-  btnCool-=dt;
-  for(const p of[lp,rp])if(btnCool<=0&&p.distanceTo(btn.position)<.3){btnCool=1;reset();respawn();snd(300,.2,'square',.08);for(const k in hands)buzz(hands[k],1,80)}
  }else{
   // aperçu : le gorille respire et balance les bras, la caméra tourne autour
   const hp=new V3(0,1.35+Math.sin(t*2)*.02,-1.2);
@@ -562,7 +514,6 @@ R.setAnimationLoop(()=>{
  R.render(S,cam)});
 
 setMap('back');
-window.claude?.hot?.snapshot?.(()=>({best}));
 }
 </script>
 </body>
