@@ -21,6 +21,7 @@ button{font:800 18px "Baloo 2",sans-serif;min-height:52px;padding:0 28px;border-
 button:focus-visible{outline:3px solid #fff;outline-offset:3px}
 #cols{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin:0 0 16px}#cols button{width:44px;min-height:44px;padding:0;border-radius:50%;border:3px solid #0f3550;box-shadow:0 0 0 2px #ffffff55}#cols button[aria-pressed=true]{box-shadow:0 0 0 3px #fff}
 #accs{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin:0 0 16px}#accs button{font-size:15px;min-height:44px;padding:0 14px;background:#24506a;color:#fff;border:2px solid #ffffff44}#accs button[aria-pressed=true]{background:var(--mango);color:#2a1200;border-color:var(--mango)}
+#map{display:block;margin:0 auto 12px;background:#e8d68a;color:#2a2200}
 #novr{font-size:15px;color:#ffd0a0;margin:12px 0 0}
 #load{position:fixed;top:12px;left:0;right:0;text-align:center;font-size:14px;color:#cfe3ef}
 </style>
@@ -29,9 +30,10 @@ button:focus-visible{outline:3px solid #fff;outline-offset:3px}
 <div id="load">Chargement du moteur 3D…</div>
 <div id="menu"><div id="card">
   <h1>Gorille VR : l'île aux <span>mangues</span></h1>
-  <p id="msg">Tu es le gorille : choisis ta couleur et ton style ! Pas de joystick : pousse le sol et les rochers avec tes mains pour courir, sauter et grimper. Ramasse les 18 mangues le plus vite possible !</p>
+  <p id="msg">Tu es le gorille : choisis ta couleur et ton style ! Pas de joystick : pousse le sol et les rochers avec tes mains pour courir, sauter et grimper. Ramasse les 18 mangues le plus vite possible ! Passe la porte « BACKROOMS » sur l'île pour entrer dans les couloirs jaunes, et trouve le panneau vert « SORTIE » pour revenir.</p>
   <div id="cols" role="group" aria-label="Couleur du gorille"></div>
   <div id="accs" role="group" aria-label="Accessoires"></div>
+  <button id="map" type="button" aria-pressed="false">Carte : l'île aux mangues</button>
   <button id="vr" hidden>Entrer en VR</button>
   <p id="novr">Ce jeu se joue avec un casque VR (ex. Meta Quest). Ouvre cette page dans le navigateur du casque. Ici tu vois un aperçu de ton gorille.</p>
 </div></div>
@@ -41,7 +43,8 @@ button:focus-visible{outline:3px solid #fff;outline-offset:3px}
 const $=id=>document.getElementById(id);
 $('load').remove();
 const V3=THREE.Vector3;
-let best=0;try{best=+localStorage.getItem('gorille-best')||0}catch(e){}
+let map='ile',best=0;const bestKey=()=>map=='ile'?'gorille-best':'gorille-best-backrooms';
+const loadBest=()=>{try{best=+localStorage.getItem(bestKey())||0}catch(e){best=0}};loadBest();
 
 // ================= moteur =================
 const R=new THREE.WebGLRenderer({antialias:true});
@@ -51,14 +54,14 @@ document.body.prepend(R.domElement);
 const S=new THREE.Scene();S.fog=new THREE.Fog(0xbfe6f0,35,110);
 const cam=new THREE.PerspectiveCamera(75,innerWidth/innerHeight,.03,300);
 const rig=new THREE.Group();rig.add(cam);S.add(rig);
-S.add(new THREE.HemisphereLight(0xfff4dd,0x3a6f7a,.95));
+const hemi=new THREE.HemisphereLight(0xfff4dd,0x3a6f7a,.95);S.add(hemi);
 const sunL=new THREE.DirectionalLight(0xffe2b0,.8);sunL.position.set(-20,30,10);S.add(sunL);
 
 // ciel
 {const c=document.createElement('canvas');c.width=2;c.height=256;const g=c.getContext('2d');
  const gr=g.createLinearGradient(0,0,0,256);gr.addColorStop(0,'#2f7fd0');gr.addColorStop(.45,'#8fcbe8');gr.addColorStop(.5,'#ffe0a8');gr.addColorStop(1,'#1d6f86');
  g.fillStyle=gr;g.fillRect(0,0,2,256);
- S.add(new THREE.Mesh(new THREE.SphereGeometry(200,32,16),new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(c),side:THREE.BackSide,fog:false})))}
+ var sky=new THREE.Mesh(new THREE.SphereGeometry(200,32,16),new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(c),side:THREE.BackSide,fog:false}));S.add(sky)}
 const sea=new THREE.Mesh(new THREE.PlaneGeometry(600,600),new THREE.MeshLambertMaterial({color:0x1fa3b8}));
 sea.rotation.x=-Math.PI/2;sea.position.y=-.45;S.add(sea);
 
@@ -87,6 +90,122 @@ const fruitGeo=new THREE.SphereGeometry(.22,14,10);
 const fruits=spots.map(([x,y,z])=>{const m=new THREE.Mesh(fruitGeo,new THREE.MeshLambertMaterial({color:0xff8a1f,emissive:0x7a2a00}));
  m.scale.set(1,1.25,1);m.position.set(x,y,z);m.userData.y=y;S.add(m);return m});
 
+// ================= Backrooms (loin de l'île, au même endroit du monde) =================
+// couloirs jaunes sans fin : papier peint jauni, moquette humide, faux plafond et néons qui grésillent
+const BX=1000,CELL=4,BN=9,BH=3,BHALF=BN*CELL/2;
+const back=new THREE.Group();back.visible=false;S.add(back);
+let seed=20190513;const rnd=()=>(seed=seed*16807%2147483647)/2147483647;
+const cvs=(w,h,f)=>{const c=document.createElement('canvas');c.width=w;c.height=h;f(c.getContext('2d'),w,h);
+ const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=4;return t};
+const wallTex=cvs(512,768,(g,w,h)=>{
+ g.fillStyle='#cbb56a';g.fillRect(0,0,w,h);
+ for(let x=0;x<w;x+=32){g.fillStyle=(x/32)%2?'rgba(120,96,30,.10)':'rgba(255,240,170,.10)';g.fillRect(x,0,16,h)}   // rayures
+ g.fillStyle='rgba(110,88,30,.22)';for(let y=12;y<h;y+=48)for(let x=(y/48%2)*16+8;x<w;x+=32){g.beginPath();g.moveTo(x,y-7);g.lineTo(x+5,y);g.lineTo(x,y+7);g.lineTo(x-5,y);g.fill()} // petits losanges
+ const id=g.getImageData(0,0,w,h),d=id.data;for(let i=0;i<d.length;i+=4){const n=(Math.random()-.5)*18;d[i]+=n;d[i+1]+=n;d[i+2]+=n*.6}g.putImageData(id,0,0);
+ for(let i=0;i<5;i++){const x=60+Math.random()*390,len=80+Math.random()*260,gr=g.createLinearGradient(0,0,0,len);   // coulures d'humidité
+  gr.addColorStop(0,'rgba(120,90,30,.28)');gr.addColorStop(1,'rgba(120,90,30,0)');g.fillStyle=gr;g.fillRect(x,0,8+Math.random()*26,len)}
+ for(let i=0;i<4;i++){const x=60+Math.random()*390,y=h-60-Math.random()*200,r=20+Math.random()*50,gr=g.createRadialGradient(x,y,0,x,y,r);
+  gr.addColorStop(0,'rgba(100,78,28,.25)');gr.addColorStop(.8,'rgba(100,78,28,.12)');gr.addColorStop(1,'rgba(100,78,28,0)');g.fillStyle=gr;g.beginPath();g.arc(x,y,r,0,7);g.fill()}
+ const gr=g.createLinearGradient(0,h-140,0,h);gr.addColorStop(0,'rgba(70,55,20,0)');gr.addColorStop(1,'rgba(70,55,20,.35)');g.fillStyle=gr;g.fillRect(0,h-140,w,140);
+ g.fillStyle='#7a6638';g.fillRect(0,h-26,w,26);g.fillStyle='#5c4b28';g.fillRect(0,h-26,w,3);  // plinthe
+ g.fillStyle='rgba(60,45,15,.25)';g.fillRect(0,0,w,6)});
+wallTex.repeat.set(1/2,1/BH);
+const carpetTex=cvs(512,512,(g,w,h)=>{
+ const id=g.createImageData(w,h),d=id.data;
+ for(let i=0;i<d.length;i+=4){const n=Math.random()*34-17+((i/4%w+(i/4/w|0))%3?0:-8);d[i]=152+n;d[i+1]=132+n;d[i+2]=74+n*.7;d[i+3]=255}
+ g.putImageData(id,0,0);
+ for(let i=0;i<5;i++){const x=80+Math.random()*(w-160),y=80+Math.random()*(h-160),r=25+Math.random()*55,gr=g.createRadialGradient(x,y,0,x,y,r);  // taches humides
+  gr.addColorStop(0,'rgba(70,58,25,.2)');gr.addColorStop(1,'rgba(70,58,25,0)');g.fillStyle=gr;g.fillRect(x-r,y-r,r*2,r*2)}});
+carpetTex.repeat.set(1/7,1/7);
+const ceilTex=cvs(1024,1024,(g,w,h)=>{
+ g.fillStyle='#ddd6ba';g.fillRect(0,0,w,h);
+ for(let i=0;i<20000;i++){g.fillStyle=`rgba(90,80,55,${.15+Math.random()*.25})`;g.fillRect(Math.random()*w,Math.random()*h,2,2)}   // trous des dalles
+ const sx=w/8;const t=Math.floor(Math.random()*64);   // une dalle tachée
+ const gr=g.createRadialGradient((t%8+.5)*sx,((t/8|0)+.5)*sx,0,(t%8+.5)*sx,((t/8|0)+.5)*sx,sx*.5);
+ gr.addColorStop(0,'rgba(150,115,50,.45)');gr.addColorStop(.7,'rgba(150,115,50,.25)');gr.addColorStop(.85,'rgba(120,85,35,.4)');gr.addColorStop(1,'rgba(150,115,50,0)');
+ g.fillStyle=gr;g.fillRect((t%8)*sx,(t/8|0)*sx,sx,sx);
+ g.fillStyle='#a8a084';for(let i=0;i<=8;i++){g.fillRect(i*sx-3,0,6,h);g.fillRect(0,i*sx-3,w,6)}});
+ceilTex.repeat.set(1/4.8,1/4.8);
+// géométrie fusionnée : une seule « mesh » par matière (fluide sur le casque), UV en mètres
+function GB(){return{p:[],n:[],u:[],c:[],i:[]}}
+function quad(G,pts,nx,ny,nz,uv){const b=G.p.length/3;
+ pts.forEach((q,k)=>{G.p.push(...q);G.n.push(nx,ny,nz);G.u.push(...uv[k]);const sh=.78+.2*Math.min(1,q[1]/BH);G.c.push(sh,sh,sh*.97)});
+ const a=new V3(...pts[0]),e1=new V3(...pts[1]).sub(a),e2=new V3(...pts[2]).sub(a);
+ if(e1.cross(e2).dot(new V3(nx,ny,nz))>0)G.i.push(b,b+1,b+2,b,b+2,b+3);else G.i.push(b,b+2,b+1,b,b+3,b+2)}
+function wallBox(G,x0,z0,x1,z1,y0=0,y1=BH){
+ quad(G,[[x0,y0,z0],[x0,y0,z1],[x0,y1,z1],[x0,y1,z0]],-1,0,0,[[z0,y0],[z1,y0],[z1,y1],[z0,y1]]);
+ quad(G,[[x1,y0,z0],[x1,y0,z1],[x1,y1,z1],[x1,y1,z0]],1,0,0,[[-z0,y0],[-z1,y0],[-z1,y1],[-z0,y1]]);
+ quad(G,[[x0,y0,z0],[x1,y0,z0],[x1,y1,z0],[x0,y1,z0]],0,0,-1,[[-x0,y0],[-x1,y0],[-x1,y1],[-x0,y1]]);
+ quad(G,[[x0,y0,z1],[x1,y0,z1],[x1,y1,z1],[x0,y1,z1]],0,0,1,[[x0,y0],[x1,y0],[x1,y1],[x0,y1]]);
+ if(y0>0)quad(G,[[x0,y0,z0],[x1,y0,z0],[x1,y0,z1],[x0,y0,z1]],0,-1,0,[[x0,z0],[x1,z0],[x1,z1],[x0,z1]]);
+ cols.push({min:new V3(x0,y0,z0),max:new V3(x1,y1,z1)})}
+function GBmesh(G,m){const g=new THREE.BufferGeometry();
+ g.setAttribute('position',new THREE.Float32BufferAttribute(G.p,3));g.setAttribute('normal',new THREE.Float32BufferAttribute(G.n,3));
+ g.setAttribute('uv',new THREE.Float32BufferAttribute(G.u,2));g.setAttribute('color',new THREE.Float32BufferAttribute(G.c,3));g.setIndex(G.i);
+ const o=new THREE.Mesh(g,m);back.add(o);return o}
+const WG=GB(),T=.2;
+// labyrinthe parfait (tout est relié), puis on ouvre beaucoup de murs pour faire de grandes salles vides
+const vW=[...Array(BN+1)].map(()=>Array(BN).fill(1)),hW=[...Array(BN+1)].map(()=>Array(BN).fill(1)),seen=new Set();
+(function dig(i,j){seen.add(i+','+j);const dirs=[[1,0],[-1,0],[0,1],[0,-1]].sort(()=>rnd()-.5);
+ for(const[a,b]of dirs){const ni=i+a,nj=j+b;if(ni<0||nj<0||ni>=BN||nj>=BN||seen.has(ni+','+nj))continue;
+  if(a)vW[Math.max(i,ni)][j]=0;else hW[Math.max(j,nj)][i]=0;dig(ni,nj)}})(0,0);
+const X=i=>BX-BHALF+i*CELL,Z=j=>-BHALF+j*CELL;
+for(let k=0;k<=BN;k++)for(let m=0;m<BN;m++){
+ const edge=k==0||k==BN;
+ for(const vert of[1,0]){const on=vert?vW[k][m]:hW[k][m];if(!on||(!edge&&rnd()<.45))continue;
+  const door=!edge&&rnd()<.4,c=vert?X(k):Z(k),a0=(vert?Z(m):X(m))-T/2,a1=a0+CELL+T;
+  const seg=(s0,s1,y0)=>vert?wallBox(WG,c-T/2,s0,c+T/2,s1,y0):wallBox(WG,s0,c-T/2,s1,c+T/2,y0);
+  if(door){const mid=(a0+a1)/2;seg(a0,mid-.7,0);seg(mid+.7,a1,0);seg(mid-.7,mid+.7,2.2)}else seg(a0,a1,0)}}
+// piliers isolés dans les grandes salles
+for(let i=1;i<BN;i++)for(let j=1;j<BN;j++)if(rnd()<.18){const x=X(i),z=Z(j);wallBox(WG,x-.3,z-.3,x+.3,z+.3)}
+const wallMat=new THREE.MeshLambertMaterial({map:wallTex,vertexColors:true});
+GBmesh(WG,wallMat);
+const FG=GB();quad(FG,[[X(0),0,Z(0)],[X(BN),0,Z(0)],[X(BN),0,Z(BN)],[X(0),0,Z(BN)]],0,1,0,[[X(0),Z(0)],[X(BN),Z(0)],[X(BN),Z(BN)],[X(0),Z(BN)]]);
+FG.c.fill(1);GBmesh(FG,new THREE.MeshLambertMaterial({map:carpetTex,vertexColors:true}));
+const CG=GB();quad(CG,[[X(0),BH,Z(0)],[X(BN),BH,Z(0)],[X(BN),BH,Z(BN)],[X(0),BH,Z(BN)]],0,-1,0,[[X(0),Z(0)],[X(BN),Z(0)],[X(BN),Z(BN)],[X(0),Z(BN)]]);
+CG.c.fill(1);GBmesh(CG,new THREE.MeshLambertMaterial({map:ceilTex,vertexColors:true}));
+cols.push({min:new V3(X(0)-1,-1,Z(0)-1),max:new V3(X(BN)+1,0,Z(BN)+1)},{min:new V3(X(0)-1,BH,Z(0)-1),max:new V3(X(BN)+1,BH+1,Z(BN)+1)});
+// néons : deux par case, quelques-uns éteints, quelques-uns qui clignotent
+const lampTex=cvs(128,64,(g,w,h)=>{g.fillStyle='#fffdf0';g.fillRect(0,0,w,h);g.strokeStyle='rgba(200,195,170,.7)';g.lineWidth=2;
+ for(let x=8;x<w;x+=8){g.beginPath();g.moveTo(x,0);g.lineTo(x,h);g.stroke()}for(let y=8;y<h;y+=8){g.beginPath();g.moveTo(0,y);g.lineTo(w,y);g.stroke()}
+ g.strokeStyle='#b9b29a';g.lineWidth=6;g.strokeRect(0,0,w,h)});
+const lampSpots=[];for(let i=0;i<BN;i++)for(let j=0;j<BN;j++)for(const o of[-1,1])lampSpots.push([X(i)+CELL/2,Z(j)+CELL/2+o*1]);
+const lamps=new THREE.InstancedMesh(new THREE.PlaneGeometry(1.2,.6),new THREE.MeshBasicMaterial({map:lampTex}),lampSpots.length);
+const lampState=[],_m=new THREE.Matrix4(),_q=new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI/2,0,0)),_cl=new THREE.Color();
+lampSpots.forEach(([x,z],k)=>{_m.compose(new V3(x,BH-.01,z),_q,new V3(1,1,1));lamps.setMatrixAt(k,_m);
+ const r=rnd(),s=r<.08?0:r<.17?2:1;lampState.push(s);lamps.setColorAt(k,_cl.setScalar(s?1:.32))});
+lamps.frustumCulled=false;back.add(lamps);
+const flick=lampState.map((s,k)=>s==2?k:-1).filter(k=>k>=0);
+// eau d'amande à ramasser
+const bottles=[];{const used=new Set(['0,0']);
+ const bodyG=new THREE.CylinderGeometry(.07,.07,.26,14),capG=new THREE.CylinderGeometry(.035,.035,.05,10),labelG=new THREE.CylinderGeometry(.072,.072,.1,14,1,true);
+ const bm=new THREE.MeshPhongMaterial({color:0xe8f4ff,transparent:true,opacity:.75,shininess:90,emissive:0x203040});
+ const cm=new THREE.MeshLambertMaterial({color:0x2a6fd6}),lm=new THREE.MeshLambertMaterial({map:cvs(256,64,g=>{g.fillStyle='#f4ecd0';g.fillRect(0,0,256,64);
+  g.fillStyle='#6b4a22';g.font='700 26px sans-serif';g.textAlign='center';g.fillText("EAU D'AMANDE",128,42)}),side:THREE.DoubleSide});
+ while(bottles.length<12){const i=rnd()*BN|0,j=rnd()*BN|0;if(used.has(i+','+j))continue;used.add(i+','+j);
+  const b=new THREE.Group();b.add(new THREE.Mesh(bodyG,bm));const c=new THREE.Mesh(capG,cm);c.position.y=.155;b.add(c);
+  const l=new THREE.Mesh(labelG,lm);b.add(l);
+  b.position.set(X(i)+CELL/2+(rnd()-.5)*1.5,.14,Z(j)+CELL/2+(rnd()-.5)*1.5);b.userData.y=.14;b.rotation.y=rnd()*6;back.add(b);bottles.push(b)}}
+// panneau SORTIE vert au fond, près de la porte qui ramène sur l'île
+const exitP=new V3(X(BN-1)+CELL/2,0,Z(BN)-T/2-.02);
+{const door=new THREE.Mesh(new THREE.PlaneGeometry(1.1,2.1),new THREE.MeshLambertMaterial({map:cvs(128,256,g=>{
+  g.fillStyle='#8a8f94';g.fillRect(0,0,128,256);g.fillStyle='#9ea3a8';g.fillRect(10,10,108,236);g.fillStyle='#3a3d40';g.fillRect(96,120,16,8);
+  g.fillStyle='#c9ced2';g.fillRect(30,60,68,8)})}));
+ door.position.set(exitP.x,1.05,exitP.z);door.rotation.y=Math.PI;back.add(door);
+ const sign=new THREE.Mesh(new THREE.BoxGeometry(.6,.22,.08),[0,0,0,0,0,0].map((_,k)=>k==5?new THREE.MeshBasicMaterial({map:cvs(256,96,g=>{
+  g.fillStyle='#0f9a3a';g.fillRect(0,0,256,96);g.fillStyle='#fff';g.font='800 58px sans-serif';g.textAlign='center';g.fillText('SORTIE',128,70)})}):new THREE.MeshBasicMaterial({color:0x0b6e2a})));
+ sign.position.set(exitP.x,2.45,exitP.z-.05);back.add(sign)}
+// la porte sur l'île
+const doorP=new V3(-4.5,0,1);
+{const f=0x3a3020;box(doorP.x,1.15,doorP.z-.62,.2,2.3,.14,f,false);box(doorP.x,1.15,doorP.z+.62,.2,2.3,.14,f,false);box(doorP.x,2.35,doorP.z,.2,.14,1.38,f,false);
+ const p=new THREE.Mesh(new THREE.PlaneGeometry(1.1,2.2),new THREE.MeshBasicMaterial({map:cvs(128,256,g=>{
+  const gr=g.createLinearGradient(0,0,0,256);gr.addColorStop(0,'#e8d68a');gr.addColorStop(1,'#a8924a');g.fillStyle=gr;g.fillRect(0,0,128,256);
+  g.fillStyle='rgba(255,255,230,.9)';g.fillRect(24,30,80,20);for(let x=0;x<128;x+=16){g.fillStyle='rgba(120,96,30,.18)';g.fillRect(x,60,8,196)}})}));
+ p.position.set(doorP.x+.02,1.1,doorP.z);p.rotation.y=Math.PI/2;S.add(p);
+ const s=new THREE.Mesh(new THREE.PlaneGeometry(1.5,.36),new THREE.MeshBasicMaterial({map:cvs(512,128,g=>{g.fillStyle='#1b1d21';g.fillRect(0,0,512,128);
+  g.fillStyle='#ffe066';g.font='800 76px "Baloo 2",sans-serif';g.textAlign='center';g.fillText('BACKROOMS',256,92)})}));
+ s.position.set(doorP.x+.12,2.65,doorP.z);s.rotation.y=Math.PI/2;S.add(s)}
+
 // miroir (une pièce derrière une vitre où ton reflet bouge comme toi)
 const MZ=-4;
 box(0,1.6,MZ-3.05,4.4,3.4,.1,0x24506a,true);
@@ -107,7 +226,7 @@ btn.position.set(-3.5,1.06,-2);S.add(btn);box(-3.5,.5,-2,.5,1,.5,0x5a6a7a);
 cols.push({min:new V3(-3.75,0,-2.25),max:new V3(-3.25,1,-1.75)});
 function drawBoard(){bg.fillStyle='#0f3550';bg.fillRect(0,0,1024,320);bg.strokeStyle='#f0d79a';bg.lineWidth=10;bg.strokeRect(5,5,1014,310);
  bg.textAlign='center';bg.fillStyle='#fff';bg.font='800 72px "Baloo 2", sans-serif';
- bg.fillText(done?`Bravo ! ${fmt(endT)}`:`Mangues ${got} / ${fruits.length}`,512,120);
+ bg.fillText(done?`Bravo ! ${fmt(endT)}`:`${map=='ile'?'Mangues':"Eau d'amande"} ${got} / ${F().length}`,512,120);
  bg.font='500 52px "Baloo 2", sans-serif';bg.fillStyle='#ff8a1f';
  bg.fillText(best?`Record ${fmt(best)}`:'Pousse le sol pour avancer',512,200);
  bg.fillStyle='#cfe3ef';bg.font='500 40px "Baloo 2", sans-serif';bg.fillText('Bouton rouge : rejouer',512,270);btex.needsUpdate=true}
@@ -339,6 +458,7 @@ function applyAcc(){for(const G of[me,mirror]){for(const k in G.acc)G.acc[k].for
  accTiles.forEach(t=>t.material.color.set(ACC[t.userData.a]?0xffffff:0x777777))}
 function toggleAcc(k){ACC[k]=!ACC[k];if(ACC[k]&&k==='casquette')ACC.couronne=false;if(ACC[k]&&k==='couronne')ACC.casquette=false;applyAcc()}
 $('accs').innerHTML=ACCS.map(([k,n])=>`<button data-a="${k}">${n}</button>`).join('');
+$('map').addEventListener('click',()=>setMap(map=='ile'?'back':'ile'));
 $('accs').addEventListener('click',e=>{const k=e.target.dataset?.a;if(k)toggleAcc(k)});
 // en VR : étiquettes à toucher sous les couleurs
 const accTiles=ACCS.map(([k,n],i)=>{const c=document.createElement('canvas');c.width=256;c.height=96;const g=c.getContext('2d');
@@ -365,7 +485,7 @@ const wc=document.createElement('canvas');wc.width=256;wc.height=96;const wg=wc.
 const wrist=new THREE.Mesh(new THREE.PlaneGeometry(.16,.06),new THREE.MeshBasicMaterial({map:wtex,transparent:true}));
 wrist.position.set(0,.06,.08);wrist.rotation.x=-1.1;
 function drawWrist(){wg.clearRect(0,0,256,96);wg.fillStyle='rgba(15,53,80,.85)';wg.fillRect(0,0,256,96);wg.fillStyle='#ff8a1f';wg.font='800 38px "Baloo 2", sans-serif';wg.textAlign='center';
- wg.fillText(`🥭 ${got}/${fruits.length}  ${fmt(done?endT:runT)}`,128,62);wtex.needsUpdate=true}
+ wg.fillText(`${map=='ile'?'🥭':'💧'} ${got}/${F().length}  ${fmt(done?endT:runT)}`,128,62);wtex.needsUpdate=true}
 
 // ================= physique : avancer avec les bras =================
 const HR=.07,MARGIN=.045,MAXV=7,FLING=1.15;
@@ -404,14 +524,26 @@ function physics(dt){
  for(const k in hands){const h=hands[k];if(!h.grip)continue;
   h.vis.copy(h.touch?h.anchor:h.grip.position.clone().add(rig.position));h.grip.getWorldQuaternion(h.q)}}
 function respawn(){vel.set(0,0,0);hist.length=0;for(const k in hands)hands[k].touch=false;
- rig.position.set(-cam.position.x,1.4-cam.position.y,1.5-cam.position.z);snd(200,.3,'sine',.1)}
+ const sp=map=='ile'?[0,1.4,1.5]:[X(0)+CELL/2,1.4,Z(0)+CELL/2];
+ rig.position.set(sp[0]-cam.position.x,sp[1]-cam.position.y,sp[2]-cam.position.z);snd(200,.3,'sine',.1)}
+// changer de carte : brouillard, lumière et bourdonnement des néons
+let hum=null;
+function humOn(on){try{if(on&&!hum){ac=ac||new AudioContext();const g=ac.createGain(),lp=ac.createBiquadFilter();lp.type='lowpass';lp.frequency.value=420;g.gain.value=.035;
+  const o1=ac.createOscillator(),o2=ac.createOscillator();o1.type='sawtooth';o1.frequency.value=60;o2.type='sine';o2.frequency.value=120;
+  o1.connect(lp);o2.connect(lp);lp.connect(g).connect(ac.destination);o1.start();o2.start();hum={g,o:[o1,o2]}}
+ if(!on&&hum){hum.o.forEach(o=>o.stop());hum=null}}catch(e){}}
+function setMap(m){map=m;const b=m=='back';back.visible=b;sky.visible=sea.visible=!b;
+ if(b){S.fog.color.set(0xb3a465);S.fog.near=2;S.fog.far=26;S.background=new THREE.Color(0xb3a465);hemi.color.set(0xfff2c4);hemi.groundColor.set(0x7a6a3a);hemi.intensity=1.05;sunL.intensity=.28}
+ else{S.fog.color.set(0xbfe6f0);S.fog.near=35;S.fog.far=110;S.background=null;hemi.color.set(0xfff4dd);hemi.groundColor.set(0x3a6f7a);hemi.intensity=.95;sunL.intensity=.8}
+ loadBest();reset();$('map').textContent=b?'Carte : Backrooms':"Carte : l'île aux mangues";$('map').setAttribute('aria-pressed',b)}
 
 // ================= jeu =================
 let got=0,runT=0,endT=0,done=false,started=false,btnCool=0;
-function reset(){got=0;runT=0;done=false;started=false;fruits.forEach(f=>f.visible=true);drawBoard();drawWrist()}
-function collect(p){for(const f of fruits)if(f.visible&&f.position.distanceTo(p)<.45){f.visible=false;got++;started=true;
+const F=()=>map=='ile'?fruits:bottles;
+function reset(){got=0;runT=0;done=false;started=false;F().forEach(f=>f.visible=true);drawBoard();drawWrist()}
+function collect(p){for(const f of F())if(f.visible&&f.position.distanceTo(p)<.45){f.visible=false;got++;started=true;
  snd(880,.15,'sine',.12);setTimeout(()=>snd(1320,.2,'sine',.1),90);
- if(got===fruits.length){done=true;endT=runT;if(!best||endT<best){best=endT;try{localStorage.setItem('gorille-best',best)}catch(e){}}
+ if(got===F().length){done=true;endT=runT;if(!best||endT<best){best=endT;try{localStorage.setItem(bestKey(),best)}catch(e){}}
   [523,659,784,1046].forEach((f,i)=>setTimeout(()=>snd(f,.3,'sine',.12),i*140))}
  drawBoard();drawWrist()}}
 
@@ -420,8 +552,8 @@ if(navigator.xr?.isSessionSupported)navigator.xr.isSessionSupported('immersive-v
 $('vr').addEventListener('click',async()=>{
  try{const s=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor','bounded-floor']});
   await R.xr.setSession(s);$('menu').style.display='none';me.head.visible=false;me.body.visible=false;
-  rig.position.set(0,0,0);vel.set(0,0,0);reset();firstFrame=true;
-  s.addEventListener('end',()=>{$('menu').style.display='grid';me.head.visible=true;me.body.visible=true;rig.position.set(0,0,0);cam.position.set(0,0,0)})}
+  rig.position.set(0,0,0);vel.set(0,0,0);setMap(map);humOn(map=='back');firstFrame=true;
+  s.addEventListener('end',()=>{$('menu').style.display='grid';me.head.visible=true;me.body.visible=true;rig.position.set(0,0,0);cam.position.set(0,0,0);humOn(false)})}
  catch(e){$('msg').textContent="Le casque n'a pas eu la permission de lancer la VR depuis cette page ("+(e&&e.name||'erreur')+"). Il faut ouvrir le jeu depuis un lien direct.";}});
 let firstFrame=false;
 
@@ -438,6 +570,8 @@ const pv={hp:new V3(),hq:new THREE.Quaternion(),lp:new V3(),rp:new V3(),lq:new T
 R.setAnimationLoop(()=>{
  const dt=Math.min(clock.getDelta(),.04),t=clock.elapsedTime;
  swatches.forEach((w,i)=>w.scale.setScalar(w.userData.c===furColor?1.25:1));fruits.forEach((f,i)=>{f.rotation.y=t*1.5+i;f.position.y=f.userData.y+Math.sin(t*2+i)*.08});
+ if(map=='back'){for(const k of flick)lamps.setColorAt(k,_cl.setScalar(Math.random()<.12?.3:1));lamps.instanceColor.needsUpdate=true;
+  const dip=Math.sin(t*.7)>.985&&Math.random()<.5;hemi.intensity=dip?.7:1.05;if(hum)hum.g.gain.value=.03+Math.random()*.008}
  if(R.xr.isPresenting){
   if(firstFrame&&cam.position.y>.1){firstFrame=false;respawn()}
   physics(dt);
@@ -453,6 +587,10 @@ R.setAnimationLoop(()=>{
   colCool-=dt;
   if(colCool<=0)for(const p of[lp,rp])for(const t of accTiles)if(Math.abs(p.x-t.position.x)<.22&&Math.abs(p.y-t.position.y)<.12&&Math.abs(p.z-t.position.z)<.12){colCool=.6;toggleAcc(t.userData.a);snd(520,.12,'sine',.1);for(const k in hands)buzz(hands[k],.6,40)}
   if(colCool<=0)for(const p of[lp,rp])for(const w of swatches)if(p.distanceTo(w.position)<.16){colCool=.6;setFur(w.userData.c);snd(660,.12,'sine',.1);for(const k in hands)buzz(hands[k],.6,40)}
+  // portes entre les cartes (la main ou la tête qui entre dedans)
+  for(const p of[lp,rp,hp]){
+   if(map=='ile'&&Math.abs(p.x-doorP.x)<.3&&Math.abs(p.z-doorP.z)<.55&&p.y<2.3){setMap('back');respawn();humOn(true);for(const k in hands)buzz(hands[k],1,120);break}
+   if(map=='back'&&Math.abs(p.x-exitP.x)<.6&&p.z>exitP.z-.35&&p.y<2.2){setMap('ile');respawn();humOn(false);for(const k in hands)buzz(hands[k],1,120);break}}
   btnCool-=dt;
   for(const p of[lp,rp])if(btnCool<=0&&p.distanceTo(btn.position)<.3){btnCool=1;reset();respawn();snd(300,.2,'square',.08);for(const k in hands)buzz(hands[k],1,80)}
  }else{
@@ -464,7 +602,8 @@ R.setAnimationLoop(()=>{
   pv.lq.copy(qPi);pv.rq.copy(qPi);pv.hp.copy(hp);pv.hq.copy(hq);
   me.yaw=Math.PI;poseGorilla(me,hp,hq,pv.lp,pv.lq,pv.rp,pv.rq,dt);
   if(drag===null)orbit+=dt*.15;
-  cam.position.set(Math.sin(orbit)*2.6,1.5,-1.2+Math.cos(orbit)*2.6);cam.lookAt(0,1,-1.2);
+  if(map=='back'){cam.position.set(X(0)+CELL/2,1.6,Z(0)+CELL/2);cam.lookAt(cam.position.x+Math.sin(orbit*1.5),1.5,cam.position.z+Math.cos(orbit*1.5))}
+  else{cam.position.set(Math.sin(orbit)*2.6,1.5,-1.2+Math.cos(orbit)*2.6);cam.lookAt(0,1,-1.2)}
  }
  // reflet dans le miroir
  const showM=pv.hp.z>MZ&&pv.hp.z<MZ+5&&Math.abs(pv.hp.x)<3;
