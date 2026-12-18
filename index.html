@@ -20,6 +20,7 @@ h1 span{color:var(--mango)}
 button{font:800 18px "Baloo 2",sans-serif;min-height:52px;padding:0 28px;border-radius:14px;border:0;background:var(--mango);color:#2a1200;cursor:pointer}
 button:focus-visible{outline:3px solid #fff;outline-offset:3px}
 #cols{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin:0 0 16px}#cols button{width:44px;min-height:44px;padding:0;border-radius:50%;border:3px solid #0f3550;box-shadow:0 0 0 2px #ffffff55}#cols button[aria-pressed=true]{box-shadow:0 0 0 3px #fff}
+#accs{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin:0 0 16px}#accs button{font-size:15px;min-height:44px;padding:0 14px;background:#24506a;color:#fff;border:2px solid #ffffff44}#accs button[aria-pressed=true]{background:var(--mango);color:#2a1200;border-color:var(--mango)}
 #novr{font-size:15px;color:#ffd0a0;margin:12px 0 0}
 #load{position:fixed;top:12px;left:0;right:0;text-align:center;font-size:14px;color:#cfe3ef}
 </style>
@@ -28,8 +29,9 @@ button:focus-visible{outline:3px solid #fff;outline-offset:3px}
 <div id="load">Chargement du moteur 3D…</div>
 <div id="menu"><div id="card">
   <h1>Gorille VR : l'île aux <span>mangues</span></h1>
-  <p id="msg">Tu es le gorille : choisis ta couleur ! Pas de joystick : pousse le sol et les rochers avec tes mains pour courir, sauter et grimper. Ramasse les 18 mangues le plus vite possible !</p>
+  <p id="msg">Tu es le gorille : choisis ta couleur et ton style ! Pas de joystick : pousse le sol et les rochers avec tes mains pour courir, sauter et grimper. Ramasse les 18 mangues le plus vite possible !</p>
   <div id="cols" role="group" aria-label="Couleur du gorille"></div>
+  <div id="accs" role="group" aria-label="Accessoires"></div>
   <button id="vr" hidden>Entrer en VR</button>
   <p id="novr">Ce jeu se joue avec un casque VR (ex. Meta Quest). Ouvre cette page dans le navigateur du casque. Ici tu vois un aperçu de ton gorille.</p>
 </div></div>
@@ -130,7 +132,7 @@ function noiseTex(base,dark,light,n){const c=document.createElement('canvas');c.
 const skinTex=noiseTex('#9ea4ac','#6f757d','#c8ccd2',700);
 // torse arrondi (profil tourné autour de l'axe vertical)
 const torsoGeo=new THREE.LatheGeometry([[0,-.4],[.14,-.39],[.22,-.32],[.255,-.2],[.26,-.06],[.25,.08],[.22,.19],[.16,.27],[.08,.31],[0,.32]].map(([x,y])=>new THREE.Vector2(x,y)),32);
-const mouthGeo=new THREE.TorusGeometry(.045,.006,6,20,Math.PI*.8);
+const mouthGeo=new THREE.TorusGeometry(.045,.007,6,20,Math.PI*.7),coneGeo=new THREE.ConeGeometry(.5,1,12),domeGeo=new THREE.SphereGeometry(.5,24,12,0,Math.PI*2,0,Math.PI/2);
 function lam(c){return new THREE.MeshLambertMaterial({color:c})}
 const COLORS=[['Rouge','#c8261e'],['Cyan','#2ec4d6'],['Bleu','#1f4fe0'],['Vert','#3cb043'],['Violet','#8a3fd1'],['Rose','#f05aa8'],['Orange','#f07a1a'],['Noir','#2a2a2e']];
 const mix=(h,t,k)=>{const a=parseInt(h.slice(1),16),r=(a>>16)&255,g=(a>>8)&255,b=a&255;return`rgb(${r+(t-r)*k|0},${g+(t-g)*k|0},${b+(t-b)*k|0})`};
@@ -145,29 +147,52 @@ function makeGorilla(){
  const P=(g,m,s,par,pos,rot)=>{const o=new THREE.Mesh(g,m);o.scale.set(...s);if(pos)o.position.set(...pos);if(rot)o.rotation.set(...rot);par.add(o);return o};
  const root=new THREE.Group();S.add(root);
  const head=new THREE.Group();head.scale.setScalar(1.15);root.add(head);
- // ---- tête (plus grosse) ; le visage regarde vers -Z ----
+ // ---- tête stylée ; le visage regarde vers -Z ----
+ const rim=lam(0x4a4f57),iris=new THREE.MeshPhongMaterial({color:0x7a4320,shininess:80,specular:0x553322}),
+  gold=new THREE.MeshPhongMaterial({color:0xffc83d,shininess:120,specular:0xffffff,emissive:0x3a2600}),
+  lens=new THREE.MeshPhongMaterial({color:0x0d0f14,shininess:160,specular:0xbbbbbb}),capM=lam(0x15161a),capV=lam(0xf2f2f2),gem=new THREE.MeshPhongMaterial({color:0xe0193a,shininess:140,specular:0xffffff});
  P(sph,fur,[.4,.42,.4],head,[0,.04,.03]);                    // crâne rond
  P(sph,fur,[.3,.2,.3],head,[0,-.09,.01]);                     // mâchoire / joues
- // plaque du visage en forme de cacahuète
- for(const s of[-1,1])P(sph,face,[.17,.16,.12],head,[.06*s,.035,-.13]);   // tour des yeux
- P(sph,face,[.22,.13,.12],head,[0,.01,-.135]);
- P(sph,face,[.22,.17,.16],head,[0,-.075,-.12]);              // museau
- P(sph,face,[.27,.05,.1],head,[0,.1,-.15]);                  // arcade sourcilière
+const crest=new THREE.Group();head.add(crest);
+ [-.35,-.05,.25,.55,.85].forEach((a,i)=>P(coneGeo,fur,[.06-i*.006,.1-i*.01,.06-i*.006],crest,[0,.04+.2*Math.cos(a),.03+.2*Math.sin(a)],[a,0,0])); // crête de poils
+ for(const s of[-1,1])for(const[y,k]of[[-.03,1],[-.1,.8]])P(coneGeo,fur,[.05*k,.09*k,.05*k],head,[.16*s,y,-.02],[0,0,-s*(Math.PI/2+.5)]); // favoris
+ // plaque du visage avec un contour sombre
+ const plate=(m,k,dz)=>{for(const s of[-1,1])P(sph,m,[.17*k,.16*k,.12],head,[.06*s,.035,-.13+dz]);
+  P(sph,m,[.22*k,.13*k,.12],head,[0,.01,-.135+dz]);P(sph,m,[.22*k,.17*k,.16],head,[0,-.075,-.12+dz])};
+ plate(rim,1.1,.006);plate(face,1,0);
  for(const s of[-1,1]){
-  P(sph,white,[.085,.08,.04],head,[.058*s,.035,-.186]);      // blanc de l'oeil
-  P(sph,eyeC,[.06,.065,.03],head,[.058*s,.032,-.199]);       // iris sombre et brillant
-  P(sph,white,[.016,.016,.01],head,[.05*s+.012,.048,-.213]); // reflet
-  P(sph,inner,[.075,.018,.02],head,[.058*s,-.008,-.192]);    // paupière du bas
-  P(sph,black,[.02,.014,.012],head,[.018*s,-.06,-.197]);     // narines
+  P(sph,white,[.09,.085,.04],head,[.058*s,.035,-.188]);      // blanc de l'oeil
+  P(sph,iris,[.066,.07,.03],head,[.058*s,.032,-.201]);       // iris marron
+  P(sph,black,[.036,.04,.02],head,[.058*s,.032,-.212]);      // pupille
+  P(sph,white,[.018,.018,.01],head,[.058*s+.014,.05,-.222]); // reflets
+  P(sph,white,[.008,.008,.006],head,[.058*s-.012,.02,-.222]);
+  P(sph,face,[.105,.05,.055],head,[.058*s,.07,-.192],[0,0,s*.12]); // paupière : regard cool
+  P(sph,rim,[.1,.026,.04],head,[.062*s,.103,-.19],[0,0,s*.28]);    // sourcils
+  P(sph,black,[.022,.014,.012],head,[.021*s,-.045,-.222]);   // narines
   P(sph,face,[.1,.12,.05],head,[.19*s,.03,.02],[0,s*.5,0]);  // oreille
-  P(sph,inner,[.06,.08,.03],head,[.195*s,.03,.002],[0,s*.5,0])}
- P(mouthGeo,black,[1,1,1],head,[0,-.085,-.2],[0,0,Math.PI*1.1]); // bouche
+  P(sph,rim,[.06,.08,.03],head,[.195*s,.03,.002],[0,s*.5,0])}
+ P(sph,face,[.11,.05,.05],head,[0,-.035,-.2]);              // nez
+ P(mouthGeo,black,[1,1,1],head,[.012,-.095,-.205],[0,0,Math.PI*1.1+.25]); // sourire en coin
+ // ---- accessoires ----
+ const cap=new THREE.Group();head.add(cap);
+ P(domeGeo,capM,[.425,.36,.425],cap,[0,.075,.03]);P(sph,capM,[.03,.02,.03],cap,[0,.255,.03]);
+ P(new THREE.BoxGeometry(1,1,1),capV,[.2,.014,.13],cap,[0,.09,.27],[-.12,0,0]);       // visière à l'envers
+ const glasses=new THREE.Group();head.add(glasses);
+ for(const s of[-1,1]){P(sph,lens,[.11,.08,.03],glasses,[.062*s,.04,-.228]);P(new THREE.BoxGeometry(1,1,1),gold,[.008,.012,.2],glasses,[.15*s,.06,-.13])}
+ P(new THREE.BoxGeometry(1,1,1),gold,[.05,.01,.01],glasses,[0,.06,-.235]);
+ const crown=new THREE.Group();head.add(crown);
+ P(new THREE.CylinderGeometry(.5,.55,1,24,1,true),gold,[.22,.07,.22],crown,[0,.27,.03]);
+ for(let i=0;i<6;i++){const a=i/6*Math.PI*2;P(coneGeo,gold,[.04,.06,.04],crown,[Math.sin(a)*.105,.33,.03-Math.cos(a)*.105])}
+ P(sph,gem,[.035,.035,.02],crown,[0,.27,-.085]);
  // ---- corps arrondi ----
  const body=new THREE.Group();root.add(body);
  const T=P(torsoGeo,fur,[1.05,1,.8],body,[0,-.02,0]);
  P(sph,fur,[.2,.16,.2],body,[0,.32,0]);                      // cou
  P(sph,chest,[.3,.4,.12],body,[0,-.04,-.165]);               // poitrine grise
  for(const s of[-1,1])P(sph,fur,[.26,.22,.24],body,[.17*s,.22,0]); // épaules rondes
+ const chain=new THREE.Group();body.add(chain);
+ P(new THREE.TorusGeometry(.5,.08,8,40),gold,[.27,.27,.27],chain,[0,.25,-.03],[Math.PI/2-.45,0,0]);
+ P(new THREE.CylinderGeometry(.5,.5,.2,24),gold,[.08,.08,.08],chain,[0,.12,-.2],[Math.PI/2-.2,0,0]);   // médaillon
  // ---- main plate dans le prolongement du bras : doigts serrés vers l'avant (-Z), pouce sur le côté ----
  const mkHand=side=>{const h=new THREE.Group();root.add(h);
   P(sph,fur,[.1,.075,.1],h,[0,0,.06]);                          // poignet
@@ -175,10 +200,13 @@ function makeGorilla(){
   [[-.036,.07],[-.012,.085],[.012,.082],[.036,.066]].forEach(([x,l])=>
    P(fingGeo,fur,[.027,l/2,.024],h,[x,-.003,-.08-l/2+.01],[-Math.PI/2,0,0]));   // 4 doigts droits et serrés
   P(fingGeo,fur,[.028,.035,.026],h,[-side*.06,-.004,-.03],[-Math.PI/2,-side*.7,0]); // pouce
+  const band=P(new THREE.TorusGeometry(.5,.22,10,28),gold,[.11,.11,.11],h,[0,0,.1]);band.userData.acc=1;
   h.scale.setScalar(1.45);return h};
  const mkArm=side=>({up:P(upGeo,fur,[1,1,1],root),lo:P(loGeo,fur,[1,1,1],root),sh:P(sph,fur,[.2,.2,.2],root),el:P(sph,fur,[.165,.165,.165],root),
   bulge:new THREE.Object3D(),hand:mkHand(side)});
- return{root,head,body,L:mkArm(-1),Rt:mkArm(1),yaw:0}}
+ const L=mkArm(-1),Rt=mkArm(1);
+ const bands=[L,Rt].map(A=>A.hand.children.find(o=>o.userData.acc));
+ return{root,head,body,L,Rt,yaw:0,crest,acc:{casquette:[cap],lunettes:[glasses],couronne:[crown],chaine:[chain],bracelets:bands}}}
 const up=new V3(0,1,0);const tmpE=new THREE.Euler();
 function stretch(seg,a,b,th){const d=b.clone().sub(a),l=d.length();if(l<.001)return;
  seg.position.copy(a).add(b).multiplyScalar(.5);seg.quaternion.setFromUnitVectors(up,d.clone().normalize());seg.scale.set(th,l/2,th)}
@@ -212,6 +240,23 @@ const swatches=COLORS.map(([n,c],i)=>{const m=new THREE.Mesh(new THREE.SphereGeo
 box(0,1.03,MZ+.55,2.7,.06,.3,0xb07a3c,false);box(-1.3,.5,MZ+.55,.08,1,.08,0x7a4a2a,false);box(1.3,.5,MZ+.55,.08,1,.08,0x7a4a2a,false);
 let colCool=0;
 setFur(furColor);
+const ACCS=[['casquette','Casquette'],['lunettes','Lunettes'],['couronne','Couronne'],['chaine','Chaîne'],['bracelets','Bracelets']];
+let ACC={casquette:true,lunettes:true,couronne:false,chaine:true,bracelets:true};
+try{Object.assign(ACC,JSON.parse(localStorage.getItem('gorille-acc')||'{}'))}catch(e){}
+function applyAcc(){for(const G of[me,mirror]){for(const k in G.acc)G.acc[k].forEach(o=>o.visible=!!ACC[k]);G.crest.visible=!ACC.casquette&&!ACC.couronne}
+ try{localStorage.setItem('gorille-acc',JSON.stringify(ACC))}catch(e){}
+ document.querySelectorAll('#accs button').forEach(b=>b.setAttribute('aria-pressed',!!ACC[b.dataset.a]));
+ accTiles.forEach(t=>t.material.color.set(ACC[t.userData.a]?0xffffff:0x777777))}
+function toggleAcc(k){ACC[k]=!ACC[k];if(ACC[k]&&k==='casquette')ACC.couronne=false;if(ACC[k]&&k==='couronne')ACC.casquette=false;applyAcc()}
+$('accs').innerHTML=ACCS.map(([k,n])=>`<button data-a="${k}">${n}</button>`).join('');
+$('accs').addEventListener('click',e=>{const k=e.target.dataset?.a;if(k)toggleAcc(k)});
+// en VR : étiquettes à toucher sous les couleurs
+const accTiles=ACCS.map(([k,n],i)=>{const c=document.createElement('canvas');c.width=256;c.height=96;const g=c.getContext('2d');
+ g.fillStyle='#ff8a1f';g.fillRect(0,0,256,96);g.fillStyle='#2a1200';g.font='800 44px "Baloo 2", sans-serif';g.textAlign='center';g.fillText(n,128,64);
+ const m=new THREE.Mesh(new THREE.BoxGeometry(.4,.15,.04),new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(c)}));
+ m.position.set(-1.04+i*.52,.82,MZ+.55);m.userData.a=k;S.add(m);return m});
+box(0,.72,MZ+.55,2.7,.05,.3,0xb07a3c,false);
+applyAcc();
 // reflet par rapport au plan z = MZ
 const refP=p=>new V3(p.x,p.y,2*MZ-p.z),qPi=new THREE.Quaternion().setFromAxisAngle(new V3(0,1,0),Math.PI),refQ=q=>new THREE.Quaternion(-q.x,-q.y,q.z,q.w).multiply(qPi);
 
@@ -316,6 +361,7 @@ R.setAnimationLoop(()=>{
   if((wristT-=dt)<=0){wristT=.25;drawWrist()}
   for(const p of[lp,rp,hp])collect(p);
   colCool-=dt;
+  if(colCool<=0)for(const p of[lp,rp])for(const t of accTiles)if(Math.abs(p.x-t.position.x)<.22&&Math.abs(p.y-t.position.y)<.12&&Math.abs(p.z-t.position.z)<.12){colCool=.6;toggleAcc(t.userData.a);snd(520,.12,'sine',.1);for(const k in hands)buzz(hands[k],.6,40)}
   if(colCool<=0)for(const p of[lp,rp])for(const w of swatches)if(p.distanceTo(w.position)<.16){colCool=.6;setFur(w.userData.c);snd(660,.12,'sine',.1);for(const k in hands)buzz(hands[k],.6,40)}
   btnCool-=dt;
   for(const p of[lp,rp])if(btnCool<=0&&p.distanceTo(btn.position)<.3){btnCool=1;reset();respawn();snd(300,.2,'square',.08);for(const k in hands)buzz(hands[k],1,80)}
