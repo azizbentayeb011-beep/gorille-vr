@@ -200,8 +200,6 @@ function makeGorilla(){
   lens=new THREE.MeshPhongMaterial({color:0x0d0f14,shininess:160,specular:0xbbbbbb}),capM=lam(0x15161a),capV=lam(0xf2f2f2),gem=new THREE.MeshPhongMaterial({color:0xe0193a,shininess:140,specular:0xffffff});
  P(sph,fur,[.4,.42,.4],head,[0,.04,.03]);                    // crâne rond
 const crest=new THREE.Group();head.add(crest);
- [-.35,-.05,.25,.55,.85].forEach((a,i)=>P(coneGeo,fur,[.06-i*.006,.1-i*.01,.06-i*.006],crest,[0,.04+.2*Math.cos(a),.03+.2*Math.sin(a)],[a,0,0])); // crête de poils
- for(const s of[-1,1])for(const[y,k]of[[-.03,1],[-.1,.8]])P(coneGeo,fur,[.05*k,.09*k,.05*k],head,[.16*s,y,-.02],[0,0,-s*(Math.PI/2+.5)]); // favoris
  // visage peint à plat sur la tête (comme un décalque collé dessus)
  P(faceGeo,faceMat,[.404,.424,.404],head,[0,.04,.03]);
  for(const s of[-1,1]){
@@ -222,7 +220,7 @@ const crest=new THREE.Group();head.add(crest);
  const body=new THREE.Group();root.add(body);
  const T=P(torsoGeo,fur,[1.05,1,.8],body,[0,-.02,0]);
  // cou épais qui relie la tête au corps, plus large en bas
- P(new THREE.LatheGeometry([[.001,.18],[.19,.2],[.15,.26],[.12,.32],[.11,.38],[.1,.43],[.001,.44]].map(([x,y])=>new THREE.Vector2(x,y)),32),fur,[1,1,.9],body,[0,0,.01]);
+ P(new THREE.LatheGeometry([[.001,.16],[.12,.18],[.15,.22],[.135,.27],[.115,.32],[.105,.37],[.1,.41],[.07,.44],[.001,.45]].map(([x,y])=>new THREE.Vector2(x,y)),32),fur,[1,1,.9],body,[0,0,.01]);
  P(sph,chest,[.3,.4,.12],body,[0,-.04,-.165]);               // poitrine grise
  for(const s of[-1,1])P(sph,fur,[.26,.22,.24],body,[.17*s,.22,0]); // épaules rondes
  const chain=new THREE.Group();body.add(chain);
