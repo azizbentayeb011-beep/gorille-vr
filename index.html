@@ -187,7 +187,8 @@ const faceGeo=headShape(new THREE.SphereGeometry(.5,40,32,Math.PI*1.5-1.18,2.36,
 const faceMat=(()=>{const c=document.createElement('canvas');c.width=c.height=512;const g=c.getContext('2d');
  // le contour suit la forme de l'avant de la tête (plus large en bas), avec une bordure de fourrure autour
  const shape=k=>{g.beginPath();for(let i=0;i<=72;i++){const q=i/72*Math.PI*2,c=Math.cos(q),n=Math.sin(q);
-   g[i?"lineTo":"moveTo"](256+c*(156+k)*(1+.1*n),255+n*(172+k))}g.fill()};
+   const d=Math.pow(Math.pow(Math.abs(c),3)+Math.pow(Math.abs(n),3),-1/3);   // même « boîte arrondie » que la tête
+   g[i?"lineTo":"moveTo"](256+c*d*(150+k)*(1+.12*n),255+n*d*(168+k))}g.fill()};
  g.save();g.translate(256,256);g.scale(.88,.88);g.translate(-256,-256);   // visage un peu plus petit
  g.fillStyle='#1b1d21';shape(16);g.fillStyle='#a3a8b0';shape(0);
  g.globalCompositeOperation='source-atop';
