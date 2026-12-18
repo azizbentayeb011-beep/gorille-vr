@@ -117,10 +117,10 @@ const fmt=s=>`${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`;
 const CFG={fur:0xc8261e,face:0x9ea4ac,chest:0x9ea4ac,hand:.16,bodyDrop:.5,shoulderW:.22,shoulderH:.28,seg:.4};
 const sph=new THREE.SphereGeometry(.5,28,20);
 // segments arrondis : profil tourné, bouts ronds, muscle bombé (y de -1 à 1, rayon max .5)
-const lathe=f=>new THREE.LatheGeometry(Array.from({length:25},(_,i)=>{const t=i/24;return new THREE.Vector2(Math.max(.001,f(t)),-1+2*t)}),24);
+const lathe=f=>new THREE.LatheGeometry(Array.from({length:25},(_,i)=>{const t=i/24;return new THREE.Vector2(Math.max(.001,f(t)),-1+2*t)}),32);
 const round=(t,k)=>Math.sqrt(Math.max(0,1-Math.pow(Math.max(0,Math.abs(t-.5)*2-k)/(1-k),2)));
-const upGeo=lathe(t=>.5*(1-.06*t)*round(t,.9)),             // haut du bras : tube lisse
-      loGeo=lathe(t=>.5*(1-.22*t)*(1+.06*Math.sin(Math.PI*t))*round(t,.9)), // avant-bras : s'affine doucement vers le poignet
+const upGeo=lathe(t=>.5*(1-.06*t)),             // haut du bras : tube lisse, bouts cachés dans les articulations
+      loGeo=lathe(t=>.5*(1-.2*t)), // avant-bras : même épaisseur au coude, s'affine doucement vers le poignet
       fingGeo=lathe(t=>.5*(1-.15*t)*round(t,.55));
 // textures douces : fourrure rouge tachetée et peau grise
 function noiseTex(base,dark,light,n){const c=document.createElement('canvas');c.width=c.height=256;const g=c.getContext('2d');
@@ -202,7 +202,7 @@ const crest=new THREE.Group();head.add(crest);
   P(fingGeo,fur,[.028,.035,.026],h,[-side*.06,-.004,-.03],[-Math.PI/2,-side*.7,0]); // pouce
   const band=P(new THREE.TorusGeometry(.5,.22,10,28),gold,[.11,.11,.11],h,[0,0,.1]);band.userData.acc=1;
   h.scale.setScalar(1.45);return h};
- const mkArm=side=>({up:P(upGeo,fur,[1,1,1],root),lo:P(loGeo,fur,[1,1,1],root),sh:P(sph,fur,[.2,.2,.2],root),el:P(sph,fur,[.165,.165,.165],root),
+ const mkArm=side=>({up:P(upGeo,fur,[1,1,1],root),lo:P(loGeo,fur,[1,1,1],root),sh:P(sph,fur,[.2,.2,.2],root),el:P(sph,fur,[.16,.16,.16],root),
   bulge:new THREE.Object3D(),hand:mkHand(side)});
  const L=mkArm(-1),Rt=mkArm(1);
  const bands=[L,Rt].map(A=>A.hand.children.find(o=>o.userData.acc));
@@ -217,7 +217,7 @@ function arm(A,sh,hand,q,side,yaw){
  if(out.lengthSq()<1e-6)out.set(side,0,0);
  const elbow=mid.add(out.normalize().multiplyScalar(Math.sqrt(Math.max(0,L*L-l*l/4))));
  A.sh.position.copy(sh);A.el.position.copy(elbow);
- stretch(A.up,sh,elbow,.17);stretch(A.lo,elbow,hand,.165);
+ stretch(A.up,sh,elbow,.17);stretch(A.lo,elbow,hand,.16);
  A.bulge.position.copy(elbow).lerp(hand,.35);A.bulge.quaternion.copy(A.lo.quaternion);
  // la main suit la direction de l'avant-bras (bien droite) et tourne avec la manette
  const zf=elbow.clone().sub(hand).normalize(),uh=new V3(0,1,0).applyQuaternion(q);
