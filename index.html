@@ -489,23 +489,50 @@ let RGB=rgb9();
 const setRGB=()=>setFur('#'+RGB.map(v=>Math.round(v*255/9).toString(16).padStart(2,'0')).join(''));
 const pc=new THREE.Group();pc.position.set(4.3,0,-1);pc.rotation.y=-Math.PI/2;S.add(pc);
 const pcScr=document.createElement('canvas');pcScr.width=1024;pcScr.height=640;const ps=pcScr.getContext('2d'),pcTex=new THREE.CanvasTexture(pcScr);
-{const lacq=new THREE.MeshPhongMaterial({color:0x17151f,specular:0x665577,shininess:90}),B=new THREE.BoxGeometry(1,1,1);
- const add=(m,x,y,z,sx,sy,sz)=>{const o=new THREE.Mesh(B,m);o.position.set(x,y,z);o.scale.set(sx,sy,sz);pc.add(o);return o};
- add(lacq,0,.83,0,1.3,.05,.62);add(ACC_M.gold,0,.86,.31,1.32,.012,.012);                 // bureau
- add(new THREE.MeshBasicMaterial({color:0x2ee6ff}),0,.79,.3,1.26,.015,.01);              // néon sous le bureau
- for(const x of[-.6,.6])for(const z of[-.26,.26])add(lacq,x,.4,z,.05,.8,.05);
- add(lacq,0,1.02,-.24,.06,.3,.06);add(lacq,0,.87,-.24,.3,.02,.18);                       // pied de l'écran
- add(lacq,0,1.45,-.25,1.12,.72,.05);add(new THREE.MeshBasicMaterial({color:0xff3fb4}),0,1.45,-.276,1.15,.75,.01);
- const scr=new THREE.Mesh(new THREE.PlaneGeometry(1.02,.64),new THREE.MeshBasicMaterial({map:pcTex}));scr.position.set(0,1.45,-.222);pc.add(scr);
- add(lacq,0,.865,.07,.98,.02,.52)}                                                        // socle du clavier
+{const B=new THREE.BoxGeometry(1,1,1),ph=o=>new THREE.MeshPhongMaterial(o);
+ const tex=(w,h,f)=>{const c=document.createElement('canvas');c.width=w;c.height=h;f(c.getContext('2d'),w,h);return new THREE.CanvasTexture(c)};
+ const add=(m,x,y,z,sx,sy,sz,par=pc)=>{const o=new THREE.Mesh(B,m);o.position.set(x,y,z);o.scale.set(sx,sy,sz);par.add(o);return o};
+ // bureau en bois clair avec pieds en métal
+ const wood=ph({shininess:30,map:tex(512,256,(g,w,h)=>{g.fillStyle='#b98a56';g.fillRect(0,0,w,h);
+  for(let i=0;i<90;i++){g.strokeStyle=`rgba(${Math.random()<.5?'110,70,35':'215,175,120'},${.15+Math.random()*.2})`;g.lineWidth=1+Math.random()*3;
+   const y=Math.random()*h;g.beginPath();g.moveTo(0,y);for(let x=0;x<=w;x+=32)g.lineTo(x,y+Math.sin(x/60+i)*4);g.stroke()}})});
+ const metal=ph({color:0x8a8f96,specular:0xffffff,shininess:80}),plastic=ph({color:0x1c1d21,specular:0x444444,shininess:40}),grey=ph({color:0x2c2e33,specular:0x555555,shininess:50});
+ add(wood,0,.83,0,1.4,.04,.7);
+ for(const x of[-.65,.65]){add(metal,x,.41,-.3,.04,.8,.04);add(metal,x,.41,.3,.04,.8,.04);add(metal,x,.06,0,.04,.04,.64)}
+ add(metal,0,.7,-.32,1.3,.12,.015);                                                  // panneau du fond
+ // écran : bord fin noir, dos, pied et socle
+ add(plastic,0,1.42,-.24,1.06,.68,.035);add(grey,0,1.42,-.275,.7,.42,.05);
+ const scr=new THREE.Mesh(new THREE.PlaneGeometry(1.02,.64),new THREE.MeshBasicMaterial({map:pcTex}));scr.position.set(0,1.42,-.221);pc.add(scr);
+ add(grey,0,1.03,-.29,.07,.3,.03);add(grey,0,.856,-.25,.32,.012,.2);
+ const led=add(new THREE.MeshBasicMaterial({color:0x2ee6ff}),.49,1.095,-.222,.012,.006,.002);
+ // tour du PC posée sur le bureau, à gauche
+ add(grey,-.56,1.08,-.08,.2,.46,.42);add(plastic,-.56,1.08,.132,.19,.44,.004);
+ add(new THREE.MeshBasicMaterial({color:0x2ee6ff}),-.56,1.27,.136,.03,.03,.004);     // bouton allumé
+ for(let i=0;i<6;i++)add(new THREE.MeshBasicMaterial({color:0x111214}),-.56,1.15-i*.035,.136,.14,.012,.003); // grilles
+ add(new THREE.MeshBasicMaterial({color:0x3a3c42}),-.56,.94,.136,.12,.01,.003);
+ // souris et tapis
+ add(ph({color:0x222428,shininess:20}),.55,.852,.12,.22,.004,.2);
+ const mouse=new THREE.Mesh(new THREE.SphereGeometry(.5,16,10),plastic);mouse.scale.set(.06,.035,.1);mouse.position.set(.55,.86,.12);pc.add(mouse);
+ add(new THREE.MeshBasicMaterial({color:0x2ee6ff}),.55,.873,.09,.004,.006,.03);
+ // tasse
+ const mug=new THREE.Mesh(new THREE.CylinderGeometry(.04,.036,.1,16),ph({color:0xeeeeee,shininess:60}));mug.position.set(.58,.9,-.15);pc.add(mug);
+ const handle=new THREE.Mesh(new THREE.TorusGeometry(.025,.007,6,12),mug.material);handle.position.set(.625,.9,-.15);pc.add(handle)}
+// clavier : un vrai clavier posé sur le bureau, un peu incliné, touches grises claires
+const kb=new THREE.Group();kb.position.set(0,.85,.1);kb.rotation.x=.07;pc.add(kb);
+{const ph=new THREE.MeshPhongMaterial({color:0x2a2c31,specular:0x555555,shininess:40});
+ const base=new THREE.Mesh(new THREE.BoxGeometry(.7,.025,.41),ph);base.position.set(0,.0125,-.005);kb.add(base);
+ const rim=new THREE.Mesh(new THREE.BoxGeometry(.68,.006,.39),new THREE.MeshPhongMaterial({color:0x141518}));rim.position.set(0,.026,-.005);kb.add(rim)}
 const keys=[],keyCv=(t,w)=>{const c=document.createElement('canvas');c.width=w>.1?192:64;c.height=64;const g=c.getContext('2d');
- g.fillStyle='#241f36';g.fillRect(0,0,c.width,64);g.strokeStyle=t.length>1?'#ff3fb4':'#f2b52a';g.lineWidth=5;g.strokeRect(3,3,c.width-6,58);
- g.fillStyle='#fff';g.font=`800 ${t.length>1?30:40}px "Baloo 2",sans-serif`;g.textAlign='center';g.textBaseline='middle';g.fillText(t,c.width/2,34);return new THREE.CanvasTexture(c)};
-[[['PSEUDO','COULEUR','SERVEUR'],-.17,.26],['1234567890'.split(''),-.085],['AZERTYUIOP'.split(''),0],['QSDFGHJKLM'.split(''),.085],[['W','X','C','V','B','N','EFFACER'],.17],[['ENTRER','QUITTER'],.255,.3]].forEach(([row,z,wide])=>{
- const ws=row.map(t=>wide||(t.length>1?.2:.072)),tot=ws.reduce((a,b)=>a+b,0)+(row.length-1)*.01;let x=-tot/2;
- row.forEach((t,i)=>{const w=ws[i],side=new THREE.MeshLambertMaterial({color:0x2a2540});
-  const k=new THREE.Mesh(new THREE.BoxGeometry(w,.03,.07),[side,side,new THREE.MeshBasicMaterial({map:keyCv(t,w)}),side,side,side]);
-  k.position.set(x+w/2,.89,z);x+=w+.01;k.userData={t,w,down:false,dip:0};pc.add(k);keys.push(k)})});
+ const gr=g.createLinearGradient(0,0,0,64);gr.addColorStop(0,'#f2f2ee');gr.addColorStop(1,'#d6d6d0');g.fillStyle=gr;g.fillRect(0,0,c.width,64);
+ g.strokeStyle='#b5b5ae';g.lineWidth=4;g.strokeRect(2,2,c.width-4,60);
+ g.fillStyle=t==='ENTRER'?'#1a7a3a':t==='QUITTER'?'#b02020':'#26272b';g.font=`700 ${t.length>1?26:36}px "Baloo 2",sans-serif`;
+ g.textAlign=t.length>1?'center':'left';g.textBaseline='middle';g.fillText(t,t.length>1?c.width/2:12,t.length>1?34:24);return new THREE.CanvasTexture(c)};
+const capSide=new THREE.MeshPhongMaterial({color:0xc9c9c2,shininess:30});
+[[['PSEUDO','COULEUR','SERVEUR'],-.17,.2],['1234567890'.split(''),-.1],['AZERTYUIOP'.split(''),-.035],['QSDFGHJKLM'.split(''),.03],[['W','X','C','V','B','N','EFFACER'],.095],[['ENTRER','QUITTER'],.16,.25]].forEach(([row,z,wide],ri)=>{
+ const ws=row.map(t=>wide||(t.length>1?.16:.058)),tot=ws.reduce((a,b)=>a+b,0)+(row.length-1)*.008;let x=-tot/2+(ri>=2&&ri<=4?(ri-2)*.012:0);
+ row.forEach((t,i)=>{const w=ws[i];
+  const k=new THREE.Mesh(new THREE.BoxGeometry(w,.022,.056),[capSide,capSide,new THREE.MeshBasicMaterial({map:keyCv(t,w)}),capSide,capSide,capSide]);
+  k.position.set(x+w/2,.04,z);x+=w+.008;k.userData={t,w,down:false,dip:0};kb.add(k);keys.push(k)})});
 function drawPC(){const g=ps,W=1024,H=640;
  const gr=g.createLinearGradient(0,0,0,H);gr.addColorStop(0,'#1d1433');gr.addColorStop(1,'#070510');g.fillStyle=gr;g.fillRect(0,0,W,H);
  g.textBaseline='alphabetic';g.textAlign='left';
@@ -519,7 +546,7 @@ function drawPC(){const g=ps,W=1024,H=640;
    g.fillStyle='#2a2145';g.fillRect(300,y+8,450,40);g.fillStyle=['#ff4a4a','#4adf6a','#4a8aff'][i];g.fillRect(300,y+8,450*RGB[i]/9,40);
    g.fillStyle='#fff';g.font='800 44px "Baloo 2",sans-serif';g.fillText(RGB[i],770,y+44)});
   g.fillStyle=furColor;g.fillRect(830,170,150,260);g.strokeStyle='#f2b52a';g.lineWidth=5;g.strokeRect(830,170,150,260);
-  g.fillStyle='#a99cc9';g.font='500 30px "Baloo 2",sans-serif';g.fillText('R, V ou B pour choisir, puis un chiffre de 0 à 9.',40,480)}
+  g.fillStyle='#a99cc9';g.font='500 30px "Baloo 2",sans-serif';g.fillText('R, V ou B pour choisir, puis un chiffre de 0 à 9.',60,480)}
  if(pcMode==='serveur'){g.fillText('NOM DU SERVEUR :',50,160);g.fillStyle='#ffe9a8';g.font='800 80px "Baloo 2",sans-serif';g.fillText(roomIn+'_',50,250);
   g.font='700 34px "Baloo 2",sans-serif';g.fillStyle=netStatus==='CONNECTÉ'?'#4adf6a':'#ffb347';
   g.fillText(netStatus+(room?' : '+room:''),50,320);
@@ -536,12 +563,12 @@ function pcKey(t){
  drawPC()}
 // touches enfoncées avec les mains
 const pcInv=new THREE.Matrix4(),_lp=new V3();let pcCool=0;
-function pcTouch(hs,dt){pc.updateMatrixWorld();pcInv.copy(pc.matrixWorld).invert();pcCool-=dt;
+function pcTouch(hs,dt){kb.updateMatrixWorld(true);pcInv.copy(kb.matrixWorld).invert();pcCool-=dt;
  for(const k of keys){const u=k.userData;let inside=false;
   for(const h of hs){_lp.copy(h).applyMatrix4(pcInv);
-   if(Math.abs(_lp.x-k.position.x)<u.w/2+.01&&Math.abs(_lp.z-k.position.z)<.045&&_lp.y<.96&&_lp.y>.83)inside=true}
+   if(Math.abs(_lp.x-k.position.x)<u.w/2+.01&&Math.abs(_lp.z-k.position.z)<.035&&_lp.y<.11&&_lp.y>-.02)inside=true}
   if(inside&&!u.down&&pcCool<=0){pcCool=.12;u.dip=.12;pcKey(u.t);snd(1400,.04,'square',.04);for(const n in hands)buzz(hands[n],.3,15)}
-  u.down=inside;u.dip=Math.max(0,u.dip-dt);k.position.y=u.dip>0?.878:.89}}
+  u.down=inside;u.dip=Math.max(0,u.dip-dt);k.position.y=u.dip>0?.03:.04}}
 // sur ordinateur, on peut aussi taper avec le vrai clavier
 addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey||e.altKey)return;let t=null;
  if(e.key==='Backspace')t='EFFACER';else if(e.key==='Enter')t='ENTRER';else if(e.key==='Escape')t='QUITTER';
