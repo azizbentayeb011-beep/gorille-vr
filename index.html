@@ -430,7 +430,9 @@ for(let i=0;i<2;i++){const g=R.xr.getControllerGrip(i);rig.add(g);
 const buzz=(h,v,ms)=>{try{h.src?.gamepad?.hapticActuators?.[0]?.pulse(v,ms)}catch(e){}};
 
 // ================= physique : avancer avec les bras =================
-const HR=.07,MARGIN=.045,MAXV=7,FLING=1.15;
+const HR=.09,MARGIN=.05,MAXV=7,FLING=1.2,ARM=1.25;
+// bras de gorille : les mains vont un peu plus loin que tes vraies mains, pour pousser le sol facilement
+const handAt=h=>h.grip.position.clone().sub(cam.position).multiplyScalar(ARM).add(cam.position).add(rig.position);
 function hit(p,r){for(const b of cols)if(p.x>b.min.x-r&&p.x<b.max.x+r&&p.y>b.min.y-r&&p.y<b.max.y+r&&p.z>b.min.z-r&&p.z<b.max.z+r)return b;return null}
 function pushOut(p,b,r){const d=[p.x-(b.min.x-r),(b.max.x+r)-p.x,p.y-(b.min.y-r),(b.max.y+r)-p.y,p.z-(b.min.z-r),(b.max.z+r)-p.z];
  let k=0;for(let i=1;i<6;i++)if(d[i]<d[k])k=i;
@@ -440,7 +442,7 @@ function headWorld(){return new V3().setFromMatrixPosition(cam.matrixWorld)}
 function physics(dt){
  const move=new V3();let n=0;
  for(const k in hands){const h=hands[k];if(!h.grip)continue;
-  const t=h.grip.position.clone().add(rig.position);
+  const t=handAt(h);
   if(h.touch){
    if(hit(t,HR+MARGIN)){move.add(h.anchor.clone().sub(t));n++}else h.touch=false}
   else{const b=hit(t,HR);
@@ -464,9 +466,9 @@ function physics(dt){
  // mains visibles : collées à la surface quand elles poussent
  rig.updateMatrixWorld(true);
  for(const k in hands){const h=hands[k];if(!h.grip)continue;
-  h.vis.copy(h.touch?h.anchor:h.grip.position.clone().add(rig.position));h.grip.getWorldQuaternion(h.q)}}
+  h.vis.copy(h.touch?h.anchor:handAt(h));h.grip.getWorldQuaternion(h.q)}}
 function respawn(){vel.set(0,0,0);hist.length=0;for(const k in hands)hands[k].touch=false;
- const sp=[0,1.4,1.5];
+ const sp=[0,1.1,1.5];   // petit gorille : la tête à 1,10 m, le sol est tout près des mains
  rig.position.set(sp[0]-cam.position.x,sp[1]-cam.position.y,sp[2]-cam.position.z);snd(200,.3,'sine',.1)}
 // changer de carte : brouillard, lumière et bourdonnement des néons
 let hum=null;
