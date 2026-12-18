@@ -165,6 +165,29 @@ let furColor='#c8261e';try{furColor=localStorage.getItem('gorille-couleur')||fur
 function setFur(h){furColor=h;furMat.map?.dispose();furMat.map=noiseTex(h,mix(h,0,.5),mix(h,255,.3),1100);furMat.needsUpdate=true;
  try{localStorage.setItem('gorille-couleur',h)}catch(e){}
  document.querySelectorAll('#cols button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.c===h))}
+// texture du visage : dessinée une fois, posée sur un morceau de sphère devant la tête
+const faceGeo=new THREE.SphereGeometry(.5,48,32,Math.PI*1.5-.95,1.9,Math.PI/2-.95,1.9);
+const faceMat=(()=>{const c=document.createElement('canvas');c.width=c.height=512;const g=c.getContext('2d');
+ const shape=k=>{g.beginPath();g.ellipse(188,205,108+k,100+k,0,0,7);g.ellipse(324,205,108+k,100+k,0,0,7);g.ellipse(256,335,148+k,118+k,0,0,7);g.fill()};
+ g.fillStyle='#1b1d21';shape(16);g.fillStyle='#a3a8b0';shape(0);
+ g.globalCompositeOperation='source-atop';
+ for(let i=0;i<1500;i++){g.fillStyle=Math.random()<.5?'rgba(80,84,92,.18)':'rgba(220,224,230,.18)';g.beginPath();g.arc(Math.random()*512,Math.random()*512,2+Math.random()*6,0,7);g.fill()}
+ g.globalCompositeOperation='source-over';
+ const eye=(x,y,dir)=>{
+  g.save();g.beginPath();g.ellipse(x,y,48,42,0,0,7);g.fillStyle='#fff';g.fill();g.clip();
+  g.fillStyle='#7a4320';g.beginPath();g.arc(x+4*dir,y+8,27,0,7);g.fill();             // iris
+  g.fillStyle='#111';g.beginPath();g.arc(x+4*dir,y+8,14,0,7);g.fill();                // pupille
+  g.fillStyle='#fff';g.beginPath();g.arc(x+4*dir+11,y-2,7,0,7);g.fill();g.beginPath();g.arc(x+4*dir-9,y+18,3.5,0,7);g.fill();
+  g.fillStyle='#a3a8b0';g.beginPath();g.moveTo(x-60,y-50);g.lineTo(x+60,y-50);g.lineTo(x+60,y-12+dir*4);g.lineTo(x-60,y-12-dir*4);g.fill(); // paupière
+  g.restore();
+  g.strokeStyle='#1b1d21';g.lineWidth=6;g.beginPath();g.ellipse(x,y,48,42,0,0,7);g.stroke();
+  g.lineWidth=7;g.beginPath();g.moveTo(x-46,y-12-dir*4);g.lineTo(x+46,y-12+dir*4);g.stroke();
+  g.lineWidth=14;g.lineCap='round';g.beginPath();g.moveTo(x-40*dir,y-62);g.lineTo(x+42*dir,y-48);g.stroke()}; // sourcil
+ eye(190,212,-1);eye(322,212,1);
+ g.fillStyle='#1b1d21';for(const x of[234,278]){g.beginPath();g.ellipse(x,305,11,8,0,0,7);g.fill()}   // narines
+ g.strokeStyle='#1b1d21';g.lineWidth=8;g.lineCap='round';g.beginPath();g.moveTo(205,372);g.quadraticCurveTo(255,392,312,360);g.stroke(); // sourire en coin
+ const t=new THREE.CanvasTexture(c);
+ return new THREE.MeshLambertMaterial({map:t,transparent:true,alphaTest:.5,polygonOffset:true,polygonOffsetFactor:-2})})();
 function makeGorilla(){
  const fur=furMat,face=new THREE.MeshLambertMaterial({map:skinTex}),chest=face,
   white=lam(0xffffff),eyeC=new THREE.MeshPhongMaterial({color:0x1a1410,shininess:90,specular:0x666666}),black=lam(0x16181b),inner=lam(0x7d838b);
@@ -180,30 +203,18 @@ function makeGorilla(){
 const crest=new THREE.Group();head.add(crest);
  [-.35,-.05,.25,.55,.85].forEach((a,i)=>P(coneGeo,fur,[.06-i*.006,.1-i*.01,.06-i*.006],crest,[0,.04+.2*Math.cos(a),.03+.2*Math.sin(a)],[a,0,0])); // crête de poils
  for(const s of[-1,1])for(const[y,k]of[[-.03,1],[-.1,.8]])P(coneGeo,fur,[.05*k,.09*k,.05*k],head,[.16*s,y,-.02],[0,0,-s*(Math.PI/2+.5)]); // favoris
- // plaque du visage avec un contour sombre
- const plate=(m,k,dz)=>{for(const s of[-1,1])P(sph,m,[.17*k,.16*k,.12],head,[.06*s,.035,-.13+dz]);
-  P(sph,m,[.22*k,.13*k,.12],head,[0,.01,-.135+dz]);P(sph,m,[.22*k,.17*k,.16],head,[0,-.075,-.12+dz])};
- plate(rim,1.1,.006);plate(face,1,0);
+ // visage peint à plat sur la tête (comme un décalque collé dessus)
+ P(faceGeo,faceMat,[.404,.424,.404],head,[0,.04,.03]);
  for(const s of[-1,1]){
-  P(sph,white,[.09,.085,.04],head,[.058*s,.035,-.188]);      // blanc de l'oeil
-  P(sph,iris,[.066,.07,.03],head,[.058*s,.032,-.201]);       // iris marron
-  P(sph,black,[.036,.04,.02],head,[.058*s,.032,-.212]);      // pupille
-  P(sph,white,[.018,.018,.01],head,[.058*s+.014,.05,-.222]); // reflets
-  P(sph,white,[.008,.008,.006],head,[.058*s-.012,.02,-.222]);
-  P(sph,face,[.105,.05,.055],head,[.058*s,.07,-.192],[0,0,s*.12]); // paupière : regard cool
-  P(sph,rim,[.1,.026,.04],head,[.062*s,.103,-.19],[0,0,s*.28]);    // sourcils
-  P(sph,black,[.022,.014,.012],head,[.021*s,-.045,-.222]);   // narines
   P(sph,face,[.1,.12,.05],head,[.19*s,.03,.02],[0,s*.5,0]);  // oreille
   P(sph,rim,[.06,.08,.03],head,[.195*s,.03,.002],[0,s*.5,0])}
- P(sph,face,[.11,.05,.05],head,[0,-.035,-.2]);              // nez
- P(mouthGeo,black,[1,1,1],head,[.012,-.095,-.205],[0,0,Math.PI*1.1+.25]); // sourire en coin
  // ---- accessoires ----
  const cap=new THREE.Group();head.add(cap);
  P(domeGeo,capM,[.425,.36,.425],cap,[0,.075,.03]);P(sph,capM,[.03,.02,.03],cap,[0,.255,.03]);
  P(new THREE.BoxGeometry(1,1,1),capV,[.2,.014,.13],cap,[0,.09,.27],[-.12,0,0]);       // visière à l'envers
  const glasses=new THREE.Group();head.add(glasses);
- for(const s of[-1,1]){P(sph,lens,[.11,.08,.03],glasses,[.062*s,.04,-.228]);P(new THREE.BoxGeometry(1,1,1),gold,[.008,.012,.2],glasses,[.15*s,.06,-.13])}
- P(new THREE.BoxGeometry(1,1,1),gold,[.05,.01,.01],glasses,[0,.06,-.235]);
+ for(const s of[-1,1]){P(sph,lens,[.11,.08,.03],glasses,[.062*s,.05,-.18]);P(new THREE.BoxGeometry(1,1,1),gold,[.008,.012,.2],glasses,[.15*s,.06,-.13])}
+ P(new THREE.BoxGeometry(1,1,1),gold,[.05,.01,.01],glasses,[0,.065,-.19]);
  const crown=new THREE.Group();head.add(crown);
  P(new THREE.CylinderGeometry(.5,.55,1,24,1,true),gold,[.22,.07,.22],crown,[0,.27,.03]);
  for(let i=0;i<6;i++){const a=i/6*Math.PI*2;P(coneGeo,gold,[.04,.06,.04],crown,[Math.sin(a)*.105,.33,.03-Math.cos(a)*.105])}
