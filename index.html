@@ -481,7 +481,7 @@ function setMap(m){map=m;const b=m=='back';back.visible=b;
  }
 
 // ================= l'ordinateur : pseudo, couleur, serveur =================
-let pseudo='GORILLE'+(Math.random()*900+100|0);try{pseudo=localStorage.getItem('gorille-pseudo')||pseudo}catch(e){}
+let pseudo='USER'+(Math.random()*9000+1000|0);try{pseudo=localStorage.getItem('gorille-pseudo')||pseudo}catch(e){}
 let roomIn='',room='',netStatus='HORS LIGNE',pcMode='pseudo',chan=0,players=[];
 try{roomIn=localStorage.getItem('gorille-serveur')||''}catch(e){}
 const rgb9=()=>{const n=parseInt(furColor.slice(1),16);return[(n>>16)&255,(n>>8)&255,n&255].map(v=>Math.round(v/255*9))};
@@ -607,7 +607,7 @@ function myState(){return{id:NET.myId,n:pseudo,c:furColor,a:ACCS.map(([k])=>ACC[
  p:R.xr.isPresenting?[pv.hp,pv.lp,pv.rp].flatMap(v=>[v.x,v.y,v.z].map(r3)).concat([pv.hq,pv.lq,pv.rq].flatMap(q=>[q.x,q.y,q.z,q.w].map(r3))):null}}
 function clean(s){if(!s||typeof s.id!=='string')return null;
  const p=Array.isArray(s.p)&&s.p.length===21&&s.p.every(Number.isFinite)?s.p:null;
- return{id:s.id.slice(0,64),n:String(s.n||'').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,12)||'GORILLE',c:/^#[0-9a-f]{6}$/i.test(s.c)?s.c:'#c8261e',a:/^[01]{5}$/.test(s.a)?s.a:'00000',p}}
+ return{id:s.id.slice(0,64),n:String(s.n||'').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,12)||'USER',c:/^#[0-9a-f]{6}$/i.test(s.c)?s.c:'#c8261e',a:/^[01]{5}$/.test(s.a)?s.a:'00000',p}}
 function hostRecv(d){if(d&&d.t==='s'){const s=clean(d.s);if(s){s.ts=performance.now();NET.states.set(s.id,s)}}}
 function netUpdate(dt){if(!NET.peer||!NET.myId)return;if((NET.sendT-=dt)>0)return;NET.sendT=1/15;
  if(NET.host){const now=performance.now(),me2=myState();me2.ts=now;NET.states.set(NET.myId,me2);
