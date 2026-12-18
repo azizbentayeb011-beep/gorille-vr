@@ -457,7 +457,7 @@ function physics(dt){
  // corps : tête + torse ne rentrent pas dans le décor
  rig.updateMatrixWorld(true);
  const hp=headWorld();
- for(const[off,r]of[[0,.2],[-.5,.28]]){const c=new V3(hp.x,hp.y+off,hp.z);
+ for(const[off,r]of[[0,.2],[-.5,.28],[-.82,.26]]){const c=new V3(hp.x,hp.y+off,hp.z);
   for(let it=0;it<3;it++){const b=hit(c,r);if(!b)break;const p=c.clone(),ax=pushOut(p,b,r),d=p.sub(c);
    rig.position.add(d);c.add(d);hp.add(d);
    const a='xxyyzz'[ax];if(Math.sign(vel[a])!==Math.sign(d[a]))vel[a]=0;
