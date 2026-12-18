@@ -210,7 +210,7 @@ function makeGorilla(){
   white=lam(0xffffff),eyeC=new THREE.MeshPhongMaterial({color:0x1a1410,shininess:90,specular:0x666666}),black=lam(0x16181b),inner=lam(0x7d838b);
  const P=(g,m,s,par,pos,rot)=>{const o=new THREE.Mesh(g,m);o.scale.set(...s);if(pos)o.position.set(...pos);if(rot)o.rotation.set(...rot);par.add(o);return o};
  const root=new THREE.Group();S.add(root);
- const head=new THREE.Group();head.scale.setScalar(1.35);root.add(head);
+ const head=new THREE.Group();head.scale.setScalar(1.15);root.add(head);
  // ---- tête stylée ; le visage regarde vers -Z ----
  const rim=lam(0x4a4f57),iris=new THREE.MeshPhongMaterial({color:0x7a4320,shininess:80,specular:0x553322}),
   gold=new THREE.MeshPhongMaterial({color:0xffc83d,shininess:120,specular:0xffffff,emissive:0x3a2600}),
@@ -224,7 +224,7 @@ const crest=new THREE.Group();head.add(crest);
   P(sph,rim,[.06,.08,.03],head,[.22*s,.03,.002],[0,s*.5,0])}
  // ---- accessoires ----
  const cap=new THREE.Group();head.add(cap);
- P(domeGeo,capM,[.47,.42,.47],cap,[0,.05,.03]);P(sph,capM,[.03,.02,.03],cap,[0,.265,.03]);
+ P(domeGeo,capM,[.5,.46,.5],cap,[0,.04,.03]);P(sph,capM,[.03,.02,.03],cap,[0,.265,.03]);
  P(new THREE.BoxGeometry(1,1,1),capV,[.2,.014,.13],cap,[0,.08,.28],[-.12,0,0]);       // visière à l'envers
  const glasses=new THREE.Group();head.add(glasses);
  for(const s of[-1,1]){P(sph,lens,[.11,.08,.03],glasses,[.062*s,.05,-.17]);P(new THREE.BoxGeometry(1,1,1),gold,[.008,.012,.1],glasses,[.205*s,.06,-.12])}
