@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Gorille VR : l'île aux mangues</title>
+<meta name="claude:search" content="Jeu de réalité virtuelle (WebXR) où l'on incarne un gorille au visage gris, dont on choisit la couleur de fourrure, dont les bras et les mains suivent les manettes du casque. On se déplace en poussant le sol, les rochers et les arbres avec les mains pour courir, sauter et grimper, et on ramasse des mangues lumineuses sur une île tropicale le plus vite possible. Un miroir au départ montre son avatar. Jeu de locomotion avec les bras, style jeu de singe en VR.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0f3550;--blue:#1a40e6;--mango:#ff8a1f;--sand:#f0d79a}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:#fff;font:17px/1.5 "Baloo 2",system-ui,sans-serif;overflow:hidden}
+canvas{display:block;touch-action:none}
+#menu{position:fixed;inset:0;display:grid;place-items:end center;padding:16px 16px 28px;pointer-events:none}
+#card{pointer-events:auto;max-width:560px;text-align:center;background:#0f3550e6;border:3px solid var(--sand);border-radius:22px;padding:20px 22px}
+h1{font:800 clamp(32px,6vw,48px)/1.05 "Baloo 2",sans-serif;margin:0 0 8px}
+h1 span{color:var(--mango)}
+#card p{margin:0 auto 16px;max-width:48ch;color:#dfeef7}
+button{font:800 18px "Baloo 2",sans-serif;min-height:52px;padding:0 28px;border-radius:14px;border:0;background:var(--mango);color:#2a1200;cursor:pointer}
+button:focus-visible{outline:3px solid #fff;outline-offset:3px}
+#cols{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin:0 0 16px}#cols button{width:44px;min-height:44px;padding:0;border-radius:50%;border:3px solid #0f3550;box-shadow:0 0 0 2px #ffffff55}#cols button[aria-pressed=true]{box-shadow:0 0 0 3px #fff}
+#novr{font-size:15px;color:#ffd0a0;margin:12px 0 0}
+#load{position:fixed;top:12px;left:0;right:0;text-align:center;font-size:14px;color:#cfe3ef}
+</style>
+</head>
+<body>
+<div id="load">Chargement du moteur 3D…</div>
+<div id="menu"><div id="card">
+  <h1>Gorille VR : l'île aux <span>mangues</span></h1>
+  <p id="msg">Tu es le gorille : choisis ta couleur ! Pas de joystick : pousse le sol et les rochers avec tes mains pour courir, sauter et grimper. Ramasse les 18 mangues le plus vite possible !</p>
+  <div id="cols" role="group" aria-label="Couleur du gorille"></div>
+  <button id="vr" hidden>Entrer en VR</button>
+  <p id="novr">Ce jeu se joue avec un casque VR (ex. Meta Quest). Ouvre cette page dans le navigateur du casque. Ici tu vois un aperçu de ton gorille.</p>
+</div></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+$('load').remove();
+const V3=THREE.Vector3;
+let best=0;try{best=+localStorage.getItem('gorille-best')||0}catch(e){}
+
+// ================= moteur =================
+const R=new THREE.WebGLRenderer({antialias:true});
+R.setPixelRatio(Math.min(devicePixelRatio,2));R.setSize(innerWidth,innerHeight);
+R.xr.enabled=true;R.xr.setReferenceSpaceType('local-floor');
+document.body.prepend(R.domElement);
+const S=new THREE.Scene();S.fog=new THREE.Fog(0xbfe6f0,35,110);
+const cam=new THREE.PerspectiveCamera(75,innerWidth/innerHeight,.03,300);
+const rig=new THREE.Group();rig.add(cam);S.add(rig);
+S.add(new THREE.HemisphereLight(0xfff4dd,0x3a6f7a,.95));
+const sunL=new THREE.DirectionalLight(0xffe2b0,.8);sunL.position.set(-20,30,10);S.add(sunL);
+
+// ciel
+{const c=document.createElement('canvas');c.width=2;c.height=256;const g=c.getContext('2d');
+ const gr=g.createLinearGradient(0,0,0,256);gr.addColorStop(0,'#2f7fd0');gr.addColorStop(.45,'#8fcbe8');gr.addColorStop(.5,'#ffe0a8');gr.addColorStop(1,'#1d6f86');
+ g.fillStyle=gr;g.fillRect(0,0,2,256);
+ S.add(new THREE.Mesh(new THREE.SphereGeometry(200,32,16),new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(c),side:THREE.BackSide,fog:false})))}
+const sea=new THREE.Mesh(new THREE.PlaneGeometry(600,600),new THREE.MeshLambertMaterial({color:0x1fa3b8}));
+sea.rotation.x=-Math.PI/2;sea.position.y=-.45;S.add(sea);
+
+// ================= monde (boîtes = surfaces à pousser) =================
+const cols=[];
+const matCache={};
+function mat(c){return matCache[c]||(matCache[c]=new THREE.MeshLambertMaterial({color:c,flatShading:true}))}
+function box(x,y,z,w,h,d,color,collide=true){
+ const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat(color));m.position.set(x,y,z);S.add(m);
+ if(collide)cols.push({min:new V3(x-w/2,y-h/2,z-d/2),max:new V3(x+w/2,y+h/2,z+d/2)});return m}
+// île
+box(0,-.6,0,44,1.2,44,0xf0d79a);
+box(0,-.75,0,50,.9,50,0xe2c07c,false);
+// rochers [x,z,w,h,d]
+const rocks=[[-8,-7,3,3,3],[-13,2,2.5,5,2.5],[-6,11,3,2,4],[9,-9,3,4,3],[14,0,3,6,3],[7,10,4,2.5,3],[0,-15,4,7,3],[-15,-13,3,8,3],[15,13,3,3,3],[-2,16,2,4,2]];
+rocks.forEach(([x,z,w,h,d],i)=>{box(x,h/2,z,w,h,d,i%2?0xc8643c:0xa94f30);box(x,h+.08,z,w+.2,.16,d+.2,0x5fae4a)});
+// arbres [x,z,h]
+const trees=[[5,-3,5],[-5,4,6],[10,4,7],[-10,-3,5],[3,8,6],[-17,9,6]];
+trees.forEach(([x,z,h])=>{box(x,h/2,z,.6,h,.6,0x7a4a2a);box(x,h+.3,z,3.2,.7,3.2,0x2e9e4f);box(x,h+.85,z,2,.5,2,0x48c26a)});
+// plateformes en bois [x,y,z,w,d]
+const plats=[[-3,2.6,-9,3,1.4],[4,3.6,-12,3,1.4],[11.5,4.6,-4,1.4,4],[-12,4,7,1.4,3],[0,5.2,3.5,2,2],[-9,6.5,-11,2,2]];
+plats.forEach(([x,y,z,w,d])=>box(x,y,z,w,.25,d,0xb07a3c));
+// mangues
+const spots=[...rocks.map(([x,z,w,h])=>[x,h+.6,z]),...trees.map(([x,z,h])=>[x,h+1.5,z]),...plats.map(([x,y,z])=>[x,y+.5,z])].slice(0,18);
+const fruitGeo=new THREE.SphereGeometry(.22,14,10);
+const fruits=spots.map(([x,y,z])=>{const m=new THREE.Mesh(fruitGeo,new THREE.MeshLambertMaterial({color:0xff8a1f,emissive:0x7a2a00}));
+ m.scale.set(1,1.25,1);m.position.set(x,y,z);m.userData.y=y;S.add(m);return m});
+
+// miroir (une pièce derrière une vitre où ton reflet bouge comme toi)
+const MZ=-4;
+box(0,1.6,MZ-3.05,4.4,3.4,.1,0x24506a,true);
+box(-2.15,1.6,MZ-1.5,.1,3.4,3,0x24506a,true);box(2.15,1.6,MZ-1.5,.1,3.4,3,0x24506a,true);
+box(0,3.35,MZ-1.5,4.4,.1,3.1,0x24506a,true);
+cols.push({min:new V3(-2.2,0,MZ-3.1),max:new V3(2.2,3.4,MZ)}); // on ne traverse pas la vitre
+const glass=new THREE.Mesh(new THREE.PlaneGeometry(4.2,3.2),new THREE.MeshBasicMaterial({color:0xbfe9ff,transparent:true,opacity:.12}));
+glass.position.set(0,1.6,MZ);S.add(glass);
+box(0,3.3,MZ+.05,4.6,.2,.2,0xb07a3c,false);box(-2.25,1.6,MZ+.05,.2,3.6,.2,0xb07a3c,false);box(2.25,1.6,MZ+.05,.2,3.6,.2,0xb07a3c,false);
+
+// panneau des scores
+const bc=document.createElement('canvas');bc.width=1024;bc.height=320;const bg=bc.getContext('2d');const btex=new THREE.CanvasTexture(bc);
+const board=new THREE.Mesh(new THREE.PlaneGeometry(3.2,1),new THREE.MeshBasicMaterial({map:btex}));
+board.position.set(4.2,2.2,-2.5);board.rotation.y=-.5;S.add(board);box(4.2,.85,-2.5,.15,1.7,.15,0x7a4a2a,false);
+// bouton rejouer
+const btn=new THREE.Mesh(new THREE.CylinderGeometry(.25,.25,.12,24),new THREE.MeshLambertMaterial({color:0xe83a3a,emissive:0x400000}));
+btn.position.set(-3.5,1.06,-2);S.add(btn);box(-3.5,.5,-2,.5,1,.5,0x5a6a7a);
+cols.push({min:new V3(-3.75,0,-2.25),max:new V3(-3.25,1,-1.75)});
+function drawBoard(){bg.fillStyle='#0f3550';bg.fillRect(0,0,1024,320);bg.strokeStyle='#f0d79a';bg.lineWidth=10;bg.strokeRect(5,5,1014,310);
+ bg.textAlign='center';bg.fillStyle='#fff';bg.font='800 72px "Baloo 2", sans-serif';
+ bg.fillText(done?`Bravo ! ${fmt(endT)}`:`Mangues ${got} / ${fruits.length}`,512,120);
+ bg.font='500 52px "Baloo 2", sans-serif';bg.fillStyle='#ff8a1f';
+ bg.fillText(best?`Record ${fmt(best)}`:'Pousse le sol pour avancer',512,200);
+ bg.fillStyle='#cfe3ef';bg.font='500 40px "Baloo 2", sans-serif';bg.fillText('Bouton rouge : rejouer',512,270);btex.needsUpdate=true}
+const fmt=s=>`${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`;
+
+// ================= ton gorille (repris de GorillaAvatar.cs) =================
+const CFG={fur:0xc8261e,face:0x9ea4ac,chest:0x9ea4ac,hand:.16,bodyDrop:.5,shoulderW:.22,shoulderH:.28,seg:.4};
+const sph=new THREE.SphereGeometry(.5,28,20);
+// segments arrondis : profil tourné, bouts ronds, muscle bombé (y de -1 à 1, rayon max .5)
+const lathe=f=>new THREE.LatheGeometry(Array.from({length:25},(_,i)=>{const t=i/24;return new THREE.Vector2(Math.max(.001,f(t)),-1+2*t)}),24);
+const round=(t,k)=>Math.sqrt(Math.max(0,1-Math.pow(Math.max(0,Math.abs(t-.5)*2-k)/(1-k),2)));
+const upGeo=lathe(t=>.5*(1-.06*t)*round(t,.9)),             // haut du bras : tube lisse
+      loGeo=lathe(t=>.5*(1-.22*t)*(1+.06*Math.sin(Math.PI*t))*round(t,.9)), // avant-bras : s'affine doucement vers le poignet
+      fingGeo=lathe(t=>.5*(1-.15*t)*round(t,.55));
+// textures douces : fourrure rouge tachetée et peau grise
+function noiseTex(base,dark,light,n){const c=document.createElement('canvas');c.width=c.height=256;const g=c.getContext('2d');
+ g.fillStyle=base;g.fillRect(0,0,256,256);g.filter='blur(1.5px)';
+ for(let i=0;i<n;i++){const x=Math.random()*256,y=Math.random()*256,r=3+Math.random()*11;
+  g.fillStyle=Math.random()<.5?dark:light;g.globalAlpha=.12+Math.random()*.25;
+  g.beginPath();g.ellipse(x,y,r,r*.55,Math.random()*3,0,7);g.fill()}
+ const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;return t}
+const skinTex=noiseTex('#9ea4ac','#6f757d','#c8ccd2',700);
+// torse arrondi (profil tourné autour de l'axe vertical)
+const torsoGeo=new THREE.LatheGeometry([[0,-.4],[.14,-.39],[.22,-.32],[.255,-.2],[.26,-.06],[.25,.08],[.22,.19],[.16,.27],[.08,.31],[0,.32]].map(([x,y])=>new THREE.Vector2(x,y)),32);
+const mouthGeo=new THREE.TorusGeometry(.045,.006,6,20,Math.PI*.8);
+function lam(c){return new THREE.MeshLambertMaterial({color:c})}
+const COLORS=[['Rouge','#c8261e'],['Cyan','#2ec4d6'],['Bleu','#1f4fe0'],['Vert','#3cb043'],['Violet','#8a3fd1'],['Rose','#f05aa8'],['Orange','#f07a1a'],['Noir','#2a2a2e']];
+const mix=(h,t,k)=>{const a=parseInt(h.slice(1),16),r=(a>>16)&255,g=(a>>8)&255,b=a&255;return`rgb(${r+(t-r)*k|0},${g+(t-g)*k|0},${b+(t-b)*k|0})`};
+const furMat=new THREE.MeshLambertMaterial();
+let furColor='#c8261e';try{furColor=localStorage.getItem('gorille-couleur')||furColor}catch(e){}
+function setFur(h){furColor=h;furMat.map?.dispose();furMat.map=noiseTex(h,mix(h,0,.5),mix(h,255,.3),1100);furMat.needsUpdate=true;
+ try{localStorage.setItem('gorille-couleur',h)}catch(e){}
+ document.querySelectorAll('#cols button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.c===h))}
+function makeGorilla(){
+ const fur=furMat,face=new THREE.MeshLambertMaterial({map:skinTex}),chest=face,
+  white=lam(0xffffff),eyeC=new THREE.MeshPhongMaterial({color:0x1a1410,shininess:90,specular:0x666666}),black=lam(0x16181b),inner=lam(0x7d838b);
+ const P=(g,m,s,par,pos,rot)=>{const o=new THREE.Mesh(g,m);o.scale.set(...s);if(pos)o.position.set(...pos);if(rot)o.rotation.set(...rot);par.add(o);return o};
+ const root=new THREE.Group();S.add(root);
+ const head=new THREE.Group();head.scale.setScalar(1.15);root.add(head);
+ // ---- tête (plus grosse) ; le visage regarde vers -Z ----
+ P(sph,fur,[.4,.42,.4],head,[0,.04,.03]);                    // crâne rond
+ P(sph,fur,[.3,.2,.3],head,[0,-.09,.01]);                     // mâchoire / joues
+ // plaque du visage en forme de cacahuète
+ for(const s of[-1,1])P(sph,face,[.17,.16,.12],head,[.06*s,.035,-.13]);   // tour des yeux
+ P(sph,face,[.22,.13,.12],head,[0,.01,-.135]);
+ P(sph,face,[.22,.17,.16],head,[0,-.075,-.12]);              // museau
+ P(sph,face,[.27,.05,.1],head,[0,.1,-.15]);                  // arcade sourcilière
+ for(const s of[-1,1]){
+  P(sph,white,[.085,.08,.04],head,[.058*s,.035,-.186]);      // blanc de l'oeil
+  P(sph,eyeC,[.06,.065,.03],head,[.058*s,.032,-.199]);       // iris sombre et brillant
+  P(sph,white,[.016,.016,.01],head,[.05*s+.012,.048,-.213]); // reflet
+  P(sph,inner,[.075,.018,.02],head,[.058*s,-.008,-.192]);    // paupière du bas
+  P(sph,black,[.02,.014,.012],head,[.018*s,-.06,-.197]);     // narines
+  P(sph,face,[.1,.12,.05],head,[.19*s,.03,.02],[0,s*.5,0]);  // oreille
+  P(sph,inner,[.06,.08,.03],head,[.195*s,.03,.002],[0,s*.5,0])}
+ P(mouthGeo,black,[1,1,1],head,[0,-.085,-.2],[0,0,Math.PI*1.1]); // bouche
+ // ---- corps arrondi ----
+ const body=new THREE.Group();root.add(body);
+ const T=P(torsoGeo,fur,[1.05,1,.8],body,[0,-.02,0]);
+ P(sph,fur,[.2,.16,.2],body,[0,.32,0]);                      // cou
+ P(sph,chest,[.3,.4,.12],body,[0,-.04,-.165]);               // poitrine grise
+ for(const s of[-1,1])P(sph,fur,[.26,.22,.24],body,[.17*s,.22,0]); // épaules rondes
+ // ---- main plate dans le prolongement du bras : doigts serrés vers l'avant (-Z), pouce sur le côté ----
+ const mkHand=side=>{const h=new THREE.Group();root.add(h);
+  P(sph,fur,[.1,.075,.1],h,[0,0,.06]);                          // poignet
+  P(sph,fur,[.12,.06,.14],h,[0,0,-.02]);                        // paume plate
+  [[-.036,.07],[-.012,.085],[.012,.082],[.036,.066]].forEach(([x,l])=>
+   P(fingGeo,fur,[.027,l/2,.024],h,[x,-.003,-.08-l/2+.01],[-Math.PI/2,0,0]));   // 4 doigts droits et serrés
+  P(fingGeo,fur,[.028,.035,.026],h,[-side*.06,-.004,-.03],[-Math.PI/2,-side*.7,0]); // pouce
+  h.scale.setScalar(1.45);return h};
+ const mkArm=side=>({up:P(upGeo,fur,[1,1,1],root),lo:P(loGeo,fur,[1,1,1],root),sh:P(sph,fur,[.2,.2,.2],root),el:P(sph,fur,[.165,.165,.165],root),
+  bulge:new THREE.Object3D(),hand:mkHand(side)});
+ return{root,head,body,L:mkArm(-1),Rt:mkArm(1),yaw:0}}
+const up=new V3(0,1,0);const tmpE=new THREE.Euler();
+function stretch(seg,a,b,th){const d=b.clone().sub(a),l=d.length();if(l<.001)return;
+ seg.position.copy(a).add(b).multiplyScalar(.5);seg.quaternion.setFromUnitVectors(up,d.clone().normalize());seg.scale.set(th,l/2,th)}
+// bras à 2 segments : le coude plie vers l'extérieur et l'arrière
+function arm(A,sh,hand,q,side,yaw){
+ const d=hand.clone().sub(sh),l=d.length(),L=CFG.seg,mid=sh.clone().add(hand).multiplyScalar(.5);
+ const out=new V3(side*.8,-.2,.6).applyAxisAngle(up,yaw);out.sub(d.clone().multiplyScalar(out.dot(d)/(l*l||1)));
+ if(out.lengthSq()<1e-6)out.set(side,0,0);
+ const elbow=mid.add(out.normalize().multiplyScalar(Math.sqrt(Math.max(0,L*L-l*l/4))));
+ A.sh.position.copy(sh);A.el.position.copy(elbow);
+ stretch(A.up,sh,elbow,.17);stretch(A.lo,elbow,hand,.165);
+ A.bulge.position.copy(elbow).lerp(hand,.35);A.bulge.quaternion.copy(A.lo.quaternion);
+ // la main suit la direction de l'avant-bras (bien droite) et tourne avec la manette
+ const zf=elbow.clone().sub(hand).normalize(),uh=new V3(0,1,0).applyQuaternion(q);
+ let xa=uh.clone().cross(zf);if(xa.lengthSq()<1e-6)xa.set(1,0,0);xa.normalize();
+ A.hand.position.copy(hand);A.hand.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(xa,zf.clone().cross(xa),zf))}
+function poseGorilla(G,hp,hq,lp,lq,rp,rq,dt){
+ G.head.position.copy(hp);G.head.quaternion.copy(hq);
+ tmpE.setFromQuaternion(hq,'YXZ');
+ let dy=tmpE.y-G.yaw;dy=Math.atan2(Math.sin(dy),Math.cos(dy));G.yaw+=dy*Math.min(1,15*dt);
+ G.body.position.set(hp.x,hp.y-CFG.bodyDrop,hp.z);G.body.rotation.set(0,G.yaw,0);
+ const sL=new V3(-CFG.shoulderW,CFG.shoulderH,.05).applyAxisAngle(up,G.yaw).add(G.body.position);
+ const sR=new V3(CFG.shoulderW,CFG.shoulderH,.05).applyAxisAngle(up,G.yaw).add(G.body.position);
+ arm(G.L,sL,lp,lq,-1,G.yaw);arm(G.Rt,sR,rp,rq,1,G.yaw)}
+const me=makeGorilla(),mirror=makeGorilla();
+// couleurs : boutons dans le menu + boules à toucher en VR devant le miroir
+$('cols').innerHTML=COLORS.map(([n,c])=>`<button data-c="${c}" style="background:${c}" aria-label="${n}" title="${n}"></button>`).join('');
+$('cols').addEventListener('click',e=>{const c=e.target.dataset?.c;if(c)setFur(c)});
+const swatches=COLORS.map(([n,c],i)=>{const m=new THREE.Mesh(new THREE.SphereGeometry(.09,20,14),new THREE.MeshLambertMaterial({color:c,emissive:new THREE.Color(c).multiplyScalar(.25)}));
+ m.position.set(-1.12+i*.32,1.15,MZ+.55);m.userData.c=c;S.add(m);return m});
+box(0,1.03,MZ+.55,2.7,.06,.3,0xb07a3c,false);box(-1.3,.5,MZ+.55,.08,1,.08,0x7a4a2a,false);box(1.3,.5,MZ+.55,.08,1,.08,0x7a4a2a,false);
+let colCool=0;
+setFur(furColor);
+// reflet par rapport au plan z = MZ
+const refP=p=>new V3(p.x,p.y,2*MZ-p.z),qPi=new THREE.Quaternion().setFromAxisAngle(new V3(0,1,0),Math.PI),refQ=q=>new THREE.Quaternion(-q.x,-q.y,q.z,q.w).multiply(qPi);
+
+// ================= son =================
+let ac;function snd(f,t=.1,type='triangle',v=.1){try{ac=ac||new AudioContext();const o=ac.createOscillator(),g=ac.createGain();o.type=type;o.frequency.setValueAtTime(f,ac.currentTime);o.frequency.exponentialRampToValueAtTime(Math.max(30,f*.5),ac.currentTime+t);g.gain.setValueAtTime(v,ac.currentTime);g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+t);o.connect(g).connect(ac.destination);o.start();o.stop(ac.currentTime+t)}catch(e){}}
+
+// ================= manettes =================
+const hands={left:{touch:false,anchor:new V3(),vis:new V3(),q:new THREE.Quaternion(),grip:null,src:null},
+             right:{touch:false,anchor:new V3(),vis:new V3(),q:new THREE.Quaternion(),grip:null,src:null}};
+for(let i=0;i<2;i++){const g=R.xr.getControllerGrip(i);rig.add(g);
+ g.addEventListener('connected',e=>{const h=hands[e.data.handedness];if(h){h.grip=g;h.src=e.data}});
+ g.addEventListener('disconnected',e=>{const h=hands[e.data.handedness];if(h&&h.grip===g)h.grip=null})}
+const buzz=(h,v,ms)=>{try{h.src?.gamepad?.hapticActuators?.[0]?.pulse(v,ms)}catch(e){}};
+// écran au poignet gauche
+const wc=document.createElement('canvas');wc.width=256;wc.height=96;const wg=wc.getContext('2d');const wtex=new THREE.CanvasTexture(wc);
+const wrist=new THREE.Mesh(new THREE.PlaneGeometry(.16,.06),new THREE.MeshBasicMaterial({map:wtex,transparent:true}));
+wrist.position.set(0,.06,.08);wrist.rotation.x=-1.1;
+function drawWrist(){wg.clearRect(0,0,256,96);wg.fillStyle='rgba(15,53,80,.85)';wg.fillRect(0,0,256,96);wg.fillStyle='#ff8a1f';wg.font='800 38px "Baloo 2", sans-serif';wg.textAlign='center';
+ wg.fillText(`🥭 ${got}/${fruits.length}  ${fmt(done?endT:runT)}`,128,62);wtex.needsUpdate=true}
+
+// ================= physique : avancer avec les bras =================
+const HR=.07,MARGIN=.045,MAXV=7,FLING=1.15;
+function hit(p,r){for(const b of cols)if(p.x>b.min.x-r&&p.x<b.max.x+r&&p.y>b.min.y-r&&p.y<b.max.y+r&&p.z>b.min.z-r&&p.z<b.max.z+r)return b;return null}
+function pushOut(p,b,r){const d=[p.x-(b.min.x-r),(b.max.x+r)-p.x,p.y-(b.min.y-r),(b.max.y+r)-p.y,p.z-(b.min.z-r),(b.max.z+r)-p.z];
+ let k=0;for(let i=1;i<6;i++)if(d[i]<d[k])k=i;
+ if(k==0)p.x=b.min.x-r;else if(k==1)p.x=b.max.x+r;else if(k==2)p.y=b.min.y-r;else if(k==3)p.y=b.max.y+r;else if(k==4)p.z=b.min.z-r;else p.z=b.max.z+r;return k}
+const vel=new V3(),hist=[];let wasTouch=false;
+function headWorld(){return new V3().setFromMatrixPosition(cam.matrixWorld)}
+function physics(dt){
+ const move=new V3();let n=0;
+ for(const k in hands){const h=hands[k];if(!h.grip)continue;
+  const t=h.grip.position.clone().add(rig.position);
+  if(h.touch){
+   if(hit(t,HR+MARGIN)){move.add(h.anchor.clone().sub(t));n++}else h.touch=false}
+  else{const b=hit(t,HR);
+   if(b){h.touch=true;h.anchor.copy(t);pushOut(h.anchor,b,HR);move.add(h.anchor.clone().sub(t));n++;
+    const sp=Math.min(1,vel.length()/5+.25);buzz(h,sp*.6,25);snd(120+Math.random()*40,.08,'sine',.05+sp*.1)}}}
+ if(n){move.divideScalar(n);rig.position.add(move);
+  hist.push(move.clone().divideScalar(Math.max(dt,.005)));if(hist.length>5)hist.shift();vel.set(0,0,0)}
+ else{
+  if(wasTouch&&hist.length){vel.set(0,0,0);hist.forEach(v=>vel.add(v));vel.divideScalar(hist.length).multiplyScalar(FLING);if(vel.length()>MAXV)vel.setLength(MAXV)}
+  hist.length=0;vel.y-=9.8*dt;rig.position.addScaledVector(vel,dt)}
+ wasTouch=n>0;
+ // corps : tête + torse ne rentrent pas dans le décor
+ rig.updateMatrixWorld(true);
+ const hp=headWorld();
+ for(const[off,r]of[[0,.2],[-.5,.28]]){const c=new V3(hp.x,hp.y+off,hp.z);
+  for(let it=0;it<3;it++){const b=hit(c,r);if(!b)break;const p=c.clone(),ax=pushOut(p,b,r),d=p.sub(c);
+   rig.position.add(d);c.add(d);hp.add(d);
+   const a='xxyyzz'[ax];if(Math.sign(vel[a])!==Math.sign(d[a]))vel[a]=0;
+   if(ax==3){vel.x*=1-Math.min(1,6*dt);vel.z*=1-Math.min(1,6*dt)}}}
+ if(rig.position.y+cam.position.y<-3)respawn();
+ // mains visibles : collées à la surface quand elles poussent
+ rig.updateMatrixWorld(true);
+ for(const k in hands){const h=hands[k];if(!h.grip)continue;
+  h.vis.copy(h.touch?h.anchor:h.grip.position.clone().add(rig.position));h.grip.getWorldQuaternion(h.q)}}
+function respawn(){vel.set(0,0,0);hist.length=0;for(const k in hands)hands[k].touch=false;
+ rig.position.set(-cam.position.x,1.4-cam.position.y,1.5-cam.position.z);snd(200,.3,'sine',.1)}
+
+// ================= jeu =================
+let got=0,runT=0,endT=0,done=false,started=false,btnCool=0;
+function reset(){got=0;runT=0;done=false;started=false;fruits.forEach(f=>f.visible=true);drawBoard();drawWrist()}
+function collect(p){for(const f of fruits)if(f.visible&&f.position.distanceTo(p)<.45){f.visible=false;got++;started=true;
+ snd(880,.15,'sine',.12);setTimeout(()=>snd(1320,.2,'sine',.1),90);
+ if(got===fruits.length){done=true;endT=runT;if(!best||endT<best){best=endT;try{localStorage.setItem('gorille-best',best)}catch(e){}}
+  [523,659,784,1046].forEach((f,i)=>setTimeout(()=>snd(f,.3,'sine',.12),i*140))}
+ drawBoard();drawWrist()}}
+
+// ================= VR =================
+if(navigator.xr?.isSessionSupported)navigator.xr.isSessionSupported('immersive-vr').then(ok=>{if(ok){$('vr').hidden=false;$('novr').textContent="Mets ton casque, puis appuie sur « Entrer en VR »."}}).catch(()=>{});
+$('vr').addEventListener('click',async()=>{
+ try{const s=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor','bounded-floor']});
+  await R.xr.setSession(s);$('menu').style.display='none';me.head.visible=false;me.body.visible=false;
+  rig.position.set(0,0,0);vel.set(0,0,0);reset();firstFrame=true;
+  s.addEventListener('end',()=>{$('menu').style.display='grid';me.head.visible=true;me.body.visible=true;rig.position.set(0,0,0);cam.position.set(0,0,0)})}
+ catch(e){$('msg').textContent="Le casque n'a pas eu la permission de lancer la VR depuis cette page ("+(e&&e.name||'erreur')+"). Il faut ouvrir le jeu depuis un lien direct.";}});
+let firstFrame=false;
+
+// ================= aperçu sans casque =================
+let orbit=.6,drag=null;
+R.domElement.addEventListener('pointerdown',e=>drag=e.clientX);
+addEventListener('pointermove',e=>{if(drag!==null){orbit-=(e.clientX-drag)*.008;drag=e.clientX}});
+addEventListener('pointerup',()=>drag=null);
+addEventListener('resize',()=>{cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();R.setSize(innerWidth,innerHeight)});
+
+// ================= boucle =================
+const clock=new THREE.Clock();let wristT=0;
+const pv={hp:new V3(),hq:new THREE.Quaternion(),lp:new V3(),rp:new V3(),lq:new THREE.Quaternion(),rq:new THREE.Quaternion()};
+R.setAnimationLoop(()=>{
+ const dt=Math.min(clock.getDelta(),.04),t=clock.elapsedTime;
+ swatches.forEach((w,i)=>w.scale.setScalar(w.userData.c===furColor?1.25:1));fruits.forEach((f,i)=>{f.rotation.y=t*1.5+i;f.position.y=f.userData.y+Math.sin(t*2+i)*.08});
+ if(R.xr.isPresenting){
+  if(firstFrame&&cam.position.y>.1){firstFrame=false;respawn()}
+  physics(dt);
+  const hp=headWorld(),hq=cam.getWorldQuaternion(new THREE.Quaternion());
+  const L=hands.left,Rr=hands.right;
+  const lp=L.grip?L.vis:hp.clone().add(new V3(-.3,-.6,0)),rp=Rr.grip?Rr.vis:hp.clone().add(new V3(.3,-.6,0));
+  poseGorilla(me,hp,hq,lp,L.q,rp,Rr.q,dt);
+  pv.hp.copy(hp);pv.hq.copy(hq);pv.lp.copy(lp);pv.rp.copy(rp);pv.lq.copy(L.q);pv.rq.copy(Rr.q);
+  if(L.grip&&wrist.parent!==L.grip)L.grip.add(wrist);
+  if(!done&&started)runT+=dt;
+  if((wristT-=dt)<=0){wristT=.25;drawWrist()}
+  for(const p of[lp,rp,hp])collect(p);
+  colCool-=dt;
+  if(colCool<=0)for(const p of[lp,rp])for(const w of swatches)if(p.distanceTo(w.position)<.16){colCool=.6;setFur(w.userData.c);snd(660,.12,'sine',.1);for(const k in hands)buzz(hands[k],.6,40)}
+  btnCool-=dt;
+  for(const p of[lp,rp])if(btnCool<=0&&p.distanceTo(btn.position)<.3){btnCool=1;reset();respawn();snd(300,.2,'square',.08);for(const k in hands)buzz(hands[k],1,80)}
+ }else{
+  // aperçu : le gorille respire et balance les bras, la caméra tourne autour
+  const hp=new V3(0,1.35+Math.sin(t*2)*.02,-1.2);
+  const hq=new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.sin(t*.7)*.15,Math.PI+Math.sin(t*.5)*.4,0,'YXZ'));
+  const sw=Math.sin(t*3)*.25;
+  const sw2=sw*.25;pv.lp.set(.98,1.05+sw2,-1.2);pv.rp.set(-.98,1.05-sw2,-1.2);
+  pv.lq.copy(qPi);pv.rq.copy(qPi);pv.hp.copy(hp);pv.hq.copy(hq);
+  me.yaw=Math.PI;poseGorilla(me,hp,hq,pv.lp,pv.lq,pv.rp,pv.rq,dt);
+  if(drag===null)orbit+=dt*.15;
+  cam.position.set(Math.sin(orbit)*2.6,1.5,-1.2+Math.cos(orbit)*2.6);cam.lookAt(0,1,-1.2);
+ }
+ // reflet dans le miroir
+ const showM=pv.hp.z>MZ&&pv.hp.z<MZ+5&&Math.abs(pv.hp.x)<3;
+ mirror.root.visible=showM;
+ if(showM)poseGorilla(mirror,refP(pv.hp),refQ(pv.hq),refP(pv.rp),refQ(pv.rq),refP(pv.lp),refQ(pv.lq),dt);
+ R.render(S,cam)});
+
+reset();
+window.claude?.hot?.snapshot?.(()=>({best}));
+}
+</script>
+</body>
+</html>
