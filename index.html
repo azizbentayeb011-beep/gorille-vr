@@ -175,7 +175,9 @@ const headGeo=(()=>{const g=new THREE.SphereGeometry(.5,14,11),p=g.attributes.po
   if(p.getZ(i)<-.33)p.setZ(i,-.33);if(y<-.42)p.setY(i,-.42)}
  g.computeVertexNormals();return g})();
 const faceMat=(()=>{const c=document.createElement('canvas');c.width=c.height=512;const g=c.getContext('2d');
- const shape=k=>{g.beginPath();g.ellipse(188,205,108+k,100+k,0,0,7);g.ellipse(324,205,108+k,100+k,0,0,7);g.ellipse(256,335,148+k,118+k,0,0,7);g.fill()};
+ // le contour suit la forme de l'avant de la tête (plus large en bas), avec une bordure de fourrure autour
+ const shape=k=>{g.beginPath();for(let i=0;i<=72;i++){const q=i/72*Math.PI*2,r=.3757*.9*(1+k/190),u=r*Math.cos(q),v=r*Math.sin(q);
+   const x=.4*u*(1-.22*v),y=.45*v+.02;g[i?'lineTo':'moveTo'](256+x*1280,256-(y-.01)*1113)}g.fill()};
  g.fillStyle='#1b1d21';shape(16);g.fillStyle='#a3a8b0';shape(0);
  g.globalCompositeOperation='source-atop';
  for(let i=0;i<1500;i++){g.fillStyle=Math.random()<.5?'rgba(80,84,92,.18)':'rgba(220,224,230,.18)';g.beginPath();g.arc(Math.random()*512,Math.random()*512,2+Math.random()*6,0,7);g.fill()}
