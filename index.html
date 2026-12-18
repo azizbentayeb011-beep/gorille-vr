@@ -221,6 +221,8 @@ const crest=new THREE.Group();head.add(crest);
  // ---- corps arrondi ----
  const body=new THREE.Group();root.add(body);
  const T=P(torsoGeo,fur,[1.05,1,.8],body,[0,-.02,0]);
+ // cou épais qui relie la tête au corps, plus large en bas
+ P(new THREE.LatheGeometry([[.001,.18],[.19,.2],[.15,.26],[.12,.32],[.11,.38],[.1,.43],[.001,.44]].map(([x,y])=>new THREE.Vector2(x,y)),32),fur,[1,1,.9],body,[0,0,.01]);
  P(sph,chest,[.3,.4,.12],body,[0,-.04,-.165]);               // poitrine grise
  for(const s of[-1,1])P(sph,fur,[.26,.22,.24],body,[.17*s,.22,0]); // épaules rondes
  const chain=new THREE.Group();body.add(chain);
