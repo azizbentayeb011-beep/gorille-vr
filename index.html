@@ -188,6 +188,7 @@ const faceMat=(()=>{const c=document.createElement('canvas');c.width=c.height=51
  // le contour suit la forme de l'avant de la tête (plus large en bas), avec une bordure de fourrure autour
  const shape=k=>{g.beginPath();for(let i=0;i<=72;i++){const q=i/72*Math.PI*2,c=Math.cos(q),n=Math.sin(q);
    g[i?"lineTo":"moveTo"](256+c*(156+k)*(1+.1*n),255+n*(172+k))}g.fill()};
+ g.save();g.translate(256,256);g.scale(.88,.88);g.translate(-256,-256);   // visage un peu plus petit
  g.fillStyle='#1b1d21';shape(16);g.fillStyle='#a3a8b0';shape(0);
  g.globalCompositeOperation='source-atop';
  for(let i=0;i<1500;i++){g.fillStyle=Math.random()<.5?'rgba(80,84,92,.18)':'rgba(220,224,230,.18)';g.beginPath();g.arc(Math.random()*512,Math.random()*512,2+Math.random()*6,0,7);g.fill()}
@@ -205,6 +206,7 @@ const faceMat=(()=>{const c=document.createElement('canvas');c.width=c.height=51
  eye(190,212,-1);eye(322,212,1);
  g.fillStyle='#1b1d21';for(const x of[234,278]){g.beginPath();g.ellipse(x,305,11,8,0,0,7);g.fill()}   // narines
  g.strokeStyle='#1b1d21';g.lineWidth=8;g.lineCap='round';g.beginPath();g.moveTo(205,372);g.quadraticCurveTo(255,392,312,360);g.stroke(); // sourire en coin
+ g.restore();
  const t=new THREE.CanvasTexture(c);
  return new THREE.MeshToonMaterial({map:t,gradientMap:toonRamp,transparent:true,alphaTest:.5,polygonOffset:true,polygonOffsetFactor:-2})})();
 function makeGorilla(){
