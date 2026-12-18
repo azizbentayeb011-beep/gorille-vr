@@ -166,7 +166,7 @@ function setFur(h){furColor=h;furMat.map?.dispose();furMat.map=noiseTex(h,mix(h,
  try{localStorage.setItem('gorille-couleur',h)}catch(e){}
  document.querySelectorAll('#cols button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.c===h))}
 // texture du visage : dessinée une fois, posée sur un morceau de sphère devant la tête
-const faceGeo=new THREE.SphereGeometry(.5,48,32,Math.PI*1.5-.95,1.9,Math.PI/2-.95,1.9);
+const faceGeo=new THREE.SphereGeometry(.5,48,32,Math.PI*1.5-1.18,2.36,Math.PI/2-1.1,2.3);
 const faceMat=(()=>{const c=document.createElement('canvas');c.width=c.height=512;const g=c.getContext('2d');
  const shape=k=>{g.beginPath();g.ellipse(188,205,108+k,100+k,0,0,7);g.ellipse(324,205,108+k,100+k,0,0,7);g.ellipse(256,335,148+k,118+k,0,0,7);g.fill()};
  g.fillStyle='#1b1d21';shape(16);g.fillStyle='#a3a8b0';shape(0);
@@ -199,7 +199,6 @@ function makeGorilla(){
   gold=new THREE.MeshPhongMaterial({color:0xffc83d,shininess:120,specular:0xffffff,emissive:0x3a2600}),
   lens=new THREE.MeshPhongMaterial({color:0x0d0f14,shininess:160,specular:0xbbbbbb}),capM=lam(0x15161a),capV=lam(0xf2f2f2),gem=new THREE.MeshPhongMaterial({color:0xe0193a,shininess:140,specular:0xffffff});
  P(sph,fur,[.4,.42,.4],head,[0,.04,.03]);                    // crâne rond
- P(sph,fur,[.3,.2,.3],head,[0,-.09,.01]);                     // mâchoire / joues
 const crest=new THREE.Group();head.add(crest);
  [-.35,-.05,.25,.55,.85].forEach((a,i)=>P(coneGeo,fur,[.06-i*.006,.1-i*.01,.06-i*.006],crest,[0,.04+.2*Math.cos(a),.03+.2*Math.sin(a)],[a,0,0])); // crête de poils
  for(const s of[-1,1])for(const[y,k]of[[-.03,1],[-.1,.8]])P(coneGeo,fur,[.05*k,.09*k,.05*k],head,[.16*s,y,-.02],[0,0,-s*(Math.PI/2+.5)]); // favoris
@@ -222,7 +221,6 @@ const crest=new THREE.Group();head.add(crest);
  // ---- corps arrondi ----
  const body=new THREE.Group();root.add(body);
  const T=P(torsoGeo,fur,[1.05,1,.8],body,[0,-.02,0]);
- P(sph,fur,[.2,.16,.2],body,[0,.32,0]);                      // cou
  P(sph,chest,[.3,.4,.12],body,[0,-.04,-.165]);               // poitrine grise
  for(const s of[-1,1])P(sph,fur,[.26,.22,.24],body,[.17*s,.22,0]); // épaules rondes
  const chain=new THREE.Group();body.add(chain);
