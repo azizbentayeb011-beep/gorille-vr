@@ -161,12 +161,16 @@ const upGeo=lathe(t=>.5*(1-.06*t)),             // haut du bras : tube lisse, bo
       loGeo=lathe(t=>.5*(1-.2*t)), // avant-bras : même épaisseur au coude, s'affine doucement vers le poignet
       fingGeo=lathe(t=>.5*(1-.15*t)*round(t,.55));
 // textures douces : fourrure rouge tachetée et peau grise
+// fourrure propre : couleur unie avec des petits poils fins, raccord sur les bords
 function noiseTex(base,dark,light,n){const c=document.createElement('canvas');c.width=c.height=256;const g=c.getContext('2d');
- g.fillStyle=base;g.fillRect(0,0,256,256);g.filter='blur(1.5px)';
- for(let i=0;i<n;i++){const x=Math.random()*256,y=Math.random()*256,r=3+Math.random()*11;
-  g.fillStyle=Math.random()<.5?dark:light;g.globalAlpha=.12+Math.random()*.25;
-  g.beginPath();g.ellipse(x,y,r,r*.55,Math.random()*3,0,7);g.fill()}
+ g.fillStyle=base;g.fillRect(0,0,256,256);g.lineCap='round';
+ for(let i=0;i<n*3;i++){const x=Math.random()*256,y=Math.random()*256,a=1.35+Math.random()*.45,l=4+Math.random()*7,ex=Math.cos(a)*l,ey=Math.sin(a)*l;
+  g.strokeStyle=Math.random()<.55?dark:light;g.globalAlpha=.07+Math.random()*.1;g.lineWidth=1.2+Math.random()*1.2;
+  for(const dx of x<12?[0,256]:x>244?[0,-256]:[0])for(const dy of y<12?[0,256]:y>244?[0,-256]:[0]){g.beginPath();g.moveTo(x+dx,y+dy);g.lineTo(x+dx+ex,y+dy+ey);g.stroke()}}
  const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;return t}
+// reflet doux sur les bords (contre-jour) pour un rendu plus « pro »
+function rimLight(m,k=.3){m.onBeforeCompile=sh=>{sh.fragmentShader=sh.fragmentShader.replace('#include <dithering_fragment>',
+ '#include <dithering_fragment>\n float rimF=1.0-abs(dot(normalize(vNormal),normalize(vViewPosition)));gl_FragColor.rgb+=pow(rimF,2.5)*'+k.toFixed(2)+'*vec3(1.0,0.93,0.82);')};return m}
 const skinTex=noiseTex('#9ea4ac','#6f757d','#c8ccd2',700);
 // torse arrondi (profil tourné autour de l'axe vertical)
 const uvScale=(g,u,v)=>{const a=g.attributes.uv;for(let i=0;i<a.count;i++)a.setXY(i,a.getX(i)*u,a.getY(i)*v);return g};
@@ -200,9 +204,9 @@ function bendTube(m,a,c,b){ // courbe de Bézier qui passe par le coude
  m.geometry.attributes.position.needsUpdate=true;m.geometry.computeVertexNormals();m.geometry.computeBoundingSphere()}
 const COLORS=[['Rouge','#c8261e'],['Cyan','#2ec4d6'],['Bleu','#1f4fe0'],['Vert','#3cb043'],['Violet','#8a3fd1'],['Rose','#f05aa8'],['Orange','#f07a1a'],['Noir','#2a2a2e']];
 const mix=(h,t,k)=>{const a=parseInt(h.slice(1),16),r=(a>>16)&255,g=(a>>8)&255,b=a&255;return`rgb(${r+(t-r)*k|0},${g+(t-g)*k|0},${b+(t-b)*k|0})`};
-const toonRamp=(()=>{const t=new THREE.DataTexture(new Uint8Array([90,90,90,255,170,170,170,255,255,255,255,255]),3,1,THREE.RGBAFormat);
+const toonRamp=(()=>{const t=new THREE.DataTexture(new Uint8Array([105,105,105,255,165,165,165,255,215,215,215,255,255,255,255,255]),4,1,THREE.RGBAFormat);
  t.minFilter=t.magFilter=THREE.NearestFilter;t.generateMipmaps=false;t.needsUpdate=true;return t})();
-const furMat=new THREE.MeshToonMaterial({gradientMap:toonRamp});
+const furMat=rimLight(new THREE.MeshToonMaterial({gradientMap:toonRamp}));
 // contour noir façon dessin animé : une copie un peu gonflée, vue de l'intérieur
 const outlineMat=new THREE.MeshBasicMaterial({color:0x111216,side:THREE.BackSide});
 outlineMat.onBeforeCompile=sh=>{sh.vertexShader=sh.vertexShader.replace('#include <project_vertex>',
@@ -210,7 +214,7 @@ outlineMat.onBeforeCompile=sh=>{sh.vertexShader=sh.vertexShader.replace('#includ
 function outline(root,mats){const list=[];root.traverse(o=>{if(o.isMesh&&mats.includes(o.material))list.push(o)});
  for(const o of list){const c=new THREE.Mesh(o.geometry,outlineMat);c.frustumCulled=false;o.add(c)}}
 let furColor='#c8261e';try{furColor=localStorage.getItem('gorille-couleur')||furColor}catch(e){}
-function setFur(h){furColor=h;furMat.map?.dispose();furMat.map=noiseTex(h,mix(h,0,.5),mix(h,255,.3),1100);furMat.needsUpdate=true;
+function setFur(h){furColor=h;furMat.map?.dispose();furMat.map=noiseTex(h,mix(h,0,.45),mix(h,255,.35),1100);furMat.needsUpdate=true;
  try{localStorage.setItem('gorille-couleur',h)}catch(e){}
  document.querySelectorAll('#cols button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.c===h))}
 // texture du visage : dessinée une fois, posée sur un morceau de sphère devant la tête
@@ -265,7 +269,8 @@ const ACC_M=(()=>{const tex=(w,h,f)=>{const c=document.createElement('canvas');c
   medal:ph({color:0xffffff,specular:0xfff3c0,shininess:200,map:tex(128,128,g=>{g.fillStyle='#f2b52a';g.fillRect(0,0,128,128);g.strokeStyle='#a87512';g.lineWidth=8;g.beginPath();g.arc(64,64,52,0,7);g.stroke();
    g.fillStyle='#a87512';g.font='900 72px "Baloo 2", sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText('G',64,70)})})}})();
 function makeGorilla(fur=furMat){
- const face=new THREE.MeshToonMaterial({map:skinTex,gradientMap:toonRamp}),chest=face,
+ const face=rimLight(new THREE.MeshToonMaterial({map:skinTex,gradientMap:toonRamp}),.2),chest=face,
+  palmM=new THREE.MeshToonMaterial({map:skinTex,gradientMap:toonRamp,polygonOffset:true,polygonOffsetFactor:-1}),
   white=lam(0xffffff),eyeC=new THREE.MeshPhongMaterial({color:0x1a1410,shininess:90,specular:0x666666}),black=lam(0x16181b),inner=lam(0x7d838b);
  const P=(g,m,s,par,pos,rot)=>{const o=new THREE.Mesh(g,m);o.scale.set(...s);if(pos)o.position.set(...pos);if(rot)o.rotation.set(...rot);par.add(o);return o};
  const root=new THREE.Group();S.add(root);
@@ -325,10 +330,10 @@ const crest=new THREE.Group();head.add(crest);
  const mkHand=side=>{const h=new THREE.Group();root.add(h);
   P(sph,fur,[.115,.105,.115],h,[0,0,.065]);                     // poignet rond, de la taille du bras
   P(sph,fur,[.135,.075,.15],h,[0,0,-.015]);                     // paume ronde
-  P(sph,face,[.09,.02,.1],h,[0,-.032,-.02]);                    // coussinet gris sous la paume
+  P(sph,palmM,[.112,.034,.128],h,[0,-.022,-.018]);              // grise collée dans la paume (même gris que le visage)
   [[-.03,.075],[.03,.07]].forEach(([x,l])=>{
    P(fingGeo,fur,[.046,l/2,.038],h,[x,-.012,-.075-l/2+.015],[-Math.PI/2+.28,0,0]);   // 2 gros doigts un peu pliés
-   P(sph,face,[.03,.012,.024],h,[x,-.04,-.075-l+.03])});        // bout des doigts gris
+   P(sph,palmM,[.04,.022,.05],h,[x,-.024,-.07-l*.55])});         // dessous des doigts gris, collé
   P(fingGeo,fur,[.04,.038,.034],h,[-side*.066,-.008,-.025],[-Math.PI/2+.2,-side*.75,0]); // pouce
   const band=new THREE.Group();band.position.set(0,0,.1);h.add(band);band.userData.acc=1;   // bracelet doré clouté
   P(new THREE.TorusGeometry(.5,.24,10,32),gold,[.11,.11,.11],band);
@@ -629,8 +634,8 @@ function nameTag(n){const c=document.createElement('canvas');c.width=512;c.heigh
 function applyStates(list){const seen=new Set(),names=[];
  for(const raw of list){const s=clean(raw);if(!s)continue;names.push(s.n+(s.id===NET.myId?' (toi)':''));if(s.id===NET.myId)continue;seen.add(s.id);
   let o=others.get(s.id);
-  if(!o){const m=new THREE.MeshToonMaterial({gradientMap:toonRamp});o={mat:m,G:makeGorilla(m),c:'',n:'',a:'',tag:null,tgt:null,cur:null};others.set(s.id,o)}
-  if(o.c!==s.c){o.c=s.c;o.mat.map?.dispose();o.mat.map=noiseTex(s.c,mix(s.c,0,.5),mix(s.c,255,.3),600);o.mat.needsUpdate=true}
+  if(!o){const m=rimLight(new THREE.MeshToonMaterial({gradientMap:toonRamp}));o={mat:m,G:makeGorilla(m),c:'',n:'',a:'',tag:null,tgt:null,cur:null};others.set(s.id,o)}
+  if(o.c!==s.c){o.c=s.c;o.mat.map?.dispose();o.mat.map=noiseTex(s.c,mix(s.c,0,.45),mix(s.c,255,.35),700);o.mat.needsUpdate=true}
   if(o.n!==s.n){o.n=s.n;if(o.tag){S.remove(o.tag);o.tag.material.map.dispose()}o.tag=nameTag(s.n)}
   if(o.a!==s.a){o.a=s.a;ACCS.forEach(([k],i)=>o.G.acc[k].forEach(x=>x.visible=s.a[i]==='1'));o.G.crest.visible=s.a[0]!=='1'&&s.a[2]!=='1'}
   o.tgt=s.p}
