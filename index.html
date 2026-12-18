@@ -209,6 +209,20 @@ const faceMat=(()=>{const c=document.createElement('canvas');c.width=c.height=51
  g.restore();
  const t=new THREE.CanvasTexture(c);
  return new THREE.MeshToonMaterial({map:t,gradientMap:toonRamp,transparent:true,alphaTest:.5,polygonOffset:true,polygonOffsetFactor:-2})})();
+const ACC_M=(()=>{const tex=(w,h,f)=>{const c=document.createElement('canvas');c.width=w;c.height=h;f(c.getContext('2d'));return new THREE.CanvasTexture(c)};
+ const ph=(o)=>new THREE.MeshPhongMaterial(o);
+ return{
+  gold:ph({color:0xf2b52a,specular:0xfff3c0,shininess:220,emissive:0x4a3000}),
+  ruby:ph({color:0xe0193a,specular:0xffffff,shininess:200}),saph:ph({color:0x2a5cff,specular:0xffffff,shininess:200}),emer:ph({color:0x18c46a,specular:0xffffff,shininess:200}),
+  velvet:new THREE.MeshToonMaterial({color:0xa3122e,gradientMap:toonRamp}),
+  cap:new THREE.MeshToonMaterial({color:0x1d1e24,gradientMap:toonRamp,side:THREE.DoubleSide}),
+  capA:new THREE.MeshToonMaterial({color:0xff8a1f,gradientMap:toonRamp,side:THREE.DoubleSide}),
+  frame:ph({color:0x111216,specular:0x666666,shininess:120}),
+  lens:ph({map:tex(64,64,g=>{const gr=g.createLinearGradient(0,0,0,64);gr.addColorStop(0,'#2b0f5c');gr.addColorStop(.55,'#1a4f9c');gr.addColorStop(1,'#19c3b4');g.fillStyle=gr;g.fillRect(0,0,64,64)}),specular:0xffffff,shininess:250}),
+  logo:new THREE.MeshBasicMaterial({transparent:true,alphaTest:.5,map:tex(128,128,g=>{g.fillStyle='#ff8a1f';g.beginPath();g.arc(64,64,58,0,7);g.fill();
+   g.fillStyle='#1d1e24';g.font='900 84px "Baloo 2", sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText('G',64,70)})}),
+  medal:ph({color:0xffffff,specular:0xfff3c0,shininess:200,map:tex(128,128,g=>{g.fillStyle='#f2b52a';g.fillRect(0,0,128,128);g.strokeStyle='#a87512';g.lineWidth=8;g.beginPath();g.arc(64,64,52,0,7);g.stroke();
+   g.fillStyle='#a87512';g.font='900 72px "Baloo 2", sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText('G',64,70)})})}})();
 function makeGorilla(){
  const fur=furMat,face=new THREE.MeshToonMaterial({map:skinTex,gradientMap:toonRamp}),chest=face,
   white=lam(0xffffff),eyeC=new THREE.MeshPhongMaterial({color:0x1a1410,shininess:90,specular:0x666666}),black=lam(0x16181b),inner=lam(0x7d838b);
@@ -217,8 +231,7 @@ function makeGorilla(){
  const head=new THREE.Group();head.scale.setScalar(1.15);root.add(head);
  // ---- tête stylée ; le visage regarde vers -Z ----
  const rim=lam(0x4a4f57),iris=new THREE.MeshPhongMaterial({color:0x7a4320,shininess:80,specular:0x553322}),
-  gold=new THREE.MeshPhongMaterial({color:0xffc83d,shininess:120,specular:0xffffff,emissive:0x3a2600}),
-  lens=new THREE.MeshPhongMaterial({color:0x0d0f14,shininess:160,specular:0xbbbbbb}),capM=lam(0x15161a),capV=lam(0xf2f2f2),gem=new THREE.MeshPhongMaterial({color:0xe0193a,shininess:140,specular:0xffffff});
+  gold=ACC_M.gold,lens=ACC_M.lens,capM=ACC_M.cap,capA=ACC_M.capA,frame=ACC_M.frame,gem=ACC_M.ruby,gemB=ACC_M.saph,gemG=ACC_M.emer,velvet=ACC_M.velvet;
  P(headGeo,fur,[.4,.44,.4],head,[0,.03,.03]);                    // crâne rond
 const crest=new THREE.Group();head.add(crest);
  // visage peint à plat sur la tête (comme un décalque collé dessus)
@@ -227,16 +240,32 @@ const crest=new THREE.Group();head.add(crest);
   P(sph,face,[.1,.12,.05],head,[.215*s,.03,.02],[0,s*.5,0]);  // oreille
   P(sph,rim,[.06,.08,.03],head,[.22*s,.03,.002],[0,s*.5,0])}
  // ---- accessoires ----
+ const B=new THREE.BoxGeometry(1,1,1);
+ // casquette snapback portée à l'envers : visière derrière, logo mangue au-dessus, patte orange sur le front
  const cap=new THREE.Group();head.add(cap);
- P(domeGeo,capM,[.5,.42,.5],cap,[0,.1,.03]);P(sph,capM,[.03,.02,.03],cap,[0,.31,.03]);
- P(new THREE.BoxGeometry(1,1,1),capV,[.2,.014,.13],cap,[0,.12,.29],[-.12,0,0]);       // visière à l'envers
+ P(domeGeo,capM,[.5,.38,.5],cap,[0,.1,.03]);
+ P(new THREE.TorusGeometry(.5,.045,8,48),capA,[.505,.505,.505],cap,[0,.105,.03],[Math.PI/2,0,0]);      // liseré orange
+ P(sph,capA,[.035,.022,.035],cap,[0,.29,.03]);                                                       // bouton
+ for(let i=0;i<3;i++){const a=(i-1)*.55;P(B,frame,[.006,.004,.2],cap,[Math.sin(a)*.12,.24,.03+Math.cos(a)*.0],[0,a,0])} // coutures
+ const brim=new THREE.RingGeometry(1,1.5,28,1,Math.PI*1.5-.95,1.9);
+ P(brim,capM,[.25,.25,.25],cap,[0,.1,.03],[-Math.PI/2+.12,0,0]);
+ P(brim,capA,[.25,.25,.25],cap,[0,.095,.03],[-Math.PI/2+.12,0,0]);                                   // dessous de visière orange
+ P(new THREE.PlaneGeometry(1,1),ACC_M.logo,[.09,.09,1],cap,[0,.19,.245],[-.55,0,0]);                  // logo
+ // lunettes de sport : verres irisés, monture noire fine
  const glasses=new THREE.Group();head.add(glasses);
- for(const s of[-1,1]){P(sph,lens,[.11,.08,.03],glasses,[.062*s,.05,-.19]);P(new THREE.BoxGeometry(1,1,1),gold,[.008,.012,.1],glasses,[.205*s,.06,-.12])}
- P(new THREE.BoxGeometry(1,1,1),gold,[.05,.01,.01],glasses,[0,.065,-.195]);
+ for(const s of[-1,1]){
+  P(sph,lens,[.11,.08,.025],glasses,[.063*s,.05,-.192]);
+  P(new THREE.TorusGeometry(.5,.06,8,32),frame,[.112,.082,.1],glasses,[.063*s,.05,-.19]);
+  P(B,frame,[.008,.012,.13],glasses,[.112*s,.06,-.13],[0,s*.25,0])}
+ P(new THREE.TorusGeometry(.5,.12,8,16,Math.PI),frame,[.03,.025,.05],glasses,[0,.06,-.197]);           // pont
+ // couronne : bandeau doré, pointes à boules, pierres de couleur, velours rouge
  const crown=new THREE.Group();head.add(crown);
- P(new THREE.CylinderGeometry(.5,.55,1,24,1,true),gold,[.22,.07,.22],crown,[0,.27,.03]);
- for(let i=0;i<6;i++){const a=i/6*Math.PI*2;P(coneGeo,gold,[.04,.06,.04],crown,[Math.sin(a)*.105,.33,.03-Math.cos(a)*.105])}
- P(sph,gem,[.035,.035,.02],crown,[0,.27,-.095]);
+ P(new THREE.CylinderGeometry(.5,.53,1,32,1,true),gold,[.21,.075,.21],crown,[0,.275,.03]);
+ P(new THREE.TorusGeometry(.5,.08,8,40),gold,[.212,.212,.212],crown,[0,.24,.03],[Math.PI/2,0,0]);
+ P(domeGeo,velvet,[.2,.13,.2],crown,[0,.27,.03]);
+ for(let i=0;i<8;i++){const a=i/8*Math.PI*2,x=Math.sin(a)*.104,z=.03-Math.cos(a)*.104;
+  P(coneGeo,gold,[.04,.07,.04],crown,[x,.345,z]);P(sph,gold,[.022,.022,.022],crown,[x,.385,z]);
+  P(sph,[gem,gemB,gemG][i%3],[.03,.03,.016],crown,[Math.sin(a)*.112,.272,.03-Math.cos(a)*.112],[0,-a,0])}
  // ---- corps arrondi ----
  const body=new THREE.Group();root.add(body);
  const T=P(torsoGeo,fur,[1.05,1,.8],body,[0,-.02,0]);
@@ -245,8 +274,12 @@ const crest=new THREE.Group();head.add(crest);
  P(sph,chest,[.3,.4,.12],body,[0,-.04,-.165]);               // poitrine grise
  for(const s of[-1,1])P(sph,fur,[.26,.22,.24],body,[.17*s,.22,0]); // épaules rondes
  const chain=new THREE.Group();body.add(chain);
- P(new THREE.TorusGeometry(.5,.08,8,40),gold,[.27,.27,.27],chain,[0,.25,-.03],[Math.PI/2-.45,0,0]);
- P(new THREE.CylinderGeometry(.5,.5,.2,24),gold,[.08,.08,.08],chain,[0,.12,-.2],[Math.PI/2-.2,0,0]);   // médaillon
+ // grosse chaîne à maillons + médaillon gravé
+ const ring=new THREE.Group();ring.position.set(0,.25,-.01);ring.rotation.x=-.5;chain.add(ring);
+ const link=new THREE.TorusGeometry(.5,.16,6,14);
+ for(let i=0;i<30;i++){const a=i/30*Math.PI*2;P(link,gold,[.042,.03,.042],ring,[Math.sin(a)*.215,0,Math.cos(a)*.185],[i%2?Math.PI/2:0,a,0])}
+ for(let i=1;i<=3;i++)P(link,gold,[.038,.028,.038],chain,[0,.17-i*.035,-.205-i*.006],[0,0,i%2?Math.PI/2:0]);
+ P(new THREE.CylinderGeometry(.5,.5,.18,28),[gold,ACC_M.medal,gold],[.13,.13,.13],chain,[0,.02,-.225],[Math.PI/2-.15,0,0]);
  // ---- main plate dans le prolongement du bras : doigts serrés vers l'avant (-Z), pouce sur le côté ----
  const mkHand=side=>{const h=new THREE.Group();root.add(h);
   P(sph,fur,[.1,.075,.1],h,[0,0,.06]);                          // poignet
@@ -254,7 +287,9 @@ const crest=new THREE.Group();head.add(crest);
   [[-.036,.07],[-.012,.085],[.012,.082],[.036,.066]].forEach(([x,l])=>
    P(fingGeo,fur,[.027,l/2,.024],h,[x,-.003,-.08-l/2+.01],[-Math.PI/2,0,0]));   // 4 doigts droits et serrés
   P(fingGeo,fur,[.028,.035,.026],h,[-side*.06,-.004,-.03],[-Math.PI/2,-side*.7,0]); // pouce
-  const band=P(new THREE.TorusGeometry(.5,.22,10,28),gold,[.11,.11,.11],h,[0,0,.1]);band.userData.acc=1;
+  const band=new THREE.Group();band.position.set(0,0,.1);h.add(band);band.userData.acc=1;   // bracelet doré clouté
+  P(new THREE.TorusGeometry(.5,.24,10,32),gold,[.11,.11,.11],band);
+  for(let i=0;i<8;i++){const a=i/8*Math.PI*2;P(sph,ACC_M.ruby,[.016,.016,.016],band,[Math.cos(a)*.075,Math.sin(a)*.075,0])}
   h.scale.setScalar(1.45);return h};
  const mkArm=side=>({tube:(()=>{const m=makeTube(fur);root.add(m);return m})(),sh:P(sph,fur,[.21,.21,.21],root),el:new THREE.Object3D(),
   bulge:new THREE.Object3D(),hand:mkHand(side)});
