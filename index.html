@@ -152,7 +152,7 @@ glass.position.set(0,1.6,MZ);S.add(glass);
 
 
 // ================= ton gorille (repris de GorillaAvatar.cs) =================
-const CFG={fur:0xc8261e,face:0x9ea4ac,chest:0x9ea4ac,hand:.16,bodyDrop:.5,shoulderW:.22,shoulderH:.28,seg:.4};
+const CFG={fur:0xc8261e,face:0x9ea4ac,chest:0x9ea4ac,hand:.16,bodyDrop:.36,shoulderW:.16,shoulderH:.2,seg:.4};
 const sph=new THREE.SphereGeometry(.5,28,20);
 // segments arrondis : profil tourné, bouts ronds, muscle bombé (y de -1 à 1, rayon max .5)
 const lathe=f=>new THREE.LatheGeometry(Array.from({length:25},(_,i)=>{const t=i/24;return new THREE.Vector2(Math.max(.001,f(t)),-1+2*t)}),32);
@@ -180,7 +180,7 @@ const mouthGeo=new THREE.TorusGeometry(.045,.007,6,20,Math.PI*.7),coneGeo=new TH
 function lam(c){return new THREE.MeshLambertMaterial({color:c})}
 // bras rond et souple : un seul tube qui suit une courbe épaule -> coude -> main
 const AS=28,AR=20;
-const armR=t=>{const b=.074-.014*t,e=Math.min(1,Math.max(0,(t-.84)/.16));return b+(.052-b)*(1-Math.cos(e*Math.PI))/2}; // bras rond et épais jusqu'au poignet
+const armR=t=>{const b=.05-.008*t,e=Math.min(1,Math.max(0,(t-.84)/.16));return b+(.04-b)*(1-Math.cos(e*Math.PI))/2}; // bras rond et épais jusqu'au poignet
 function makeTube(mat){
  const g=new THREE.BufferGeometry(),n=(AS+1)*(AR+1),pos=new Float32Array(n*3),uv=new Float32Array(n*2),idx=[];
  for(let i=0;i<=AS;i++)for(let j=0;j<=AR;j++){const k=i*(AR+1)+j;uv[k*2]=j/AR*2;uv[k*2+1]=i/AS*3;
@@ -274,7 +274,7 @@ function makeGorilla(fur=furMat){
   white=lam(0xffffff),eyeC=new THREE.MeshPhongMaterial({color:0x1a1410,shininess:90,specular:0x666666}),black=lam(0x16181b),inner=lam(0x7d838b);
  const P=(g,m,s,par,pos,rot)=>{const o=new THREE.Mesh(g,m);o.scale.set(...s);if(pos)o.position.set(...pos);if(rot)o.rotation.set(...rot);par.add(o);return o};
  const root=new THREE.Group();S.add(root);
- const head=new THREE.Group();head.scale.setScalar(1.15);root.add(head);
+ const head=new THREE.Group();head.scale.setScalar(.64);root.add(head);   // tête bien plus petite
  // ---- tête stylée ; le visage regarde vers -Z ----
  const rim=lam(0x4a4f57),iris=new THREE.MeshPhongMaterial({color:0x7a4320,shininess:80,specular:0x553322}),
   gold=ACC_M.gold,lens=ACC_M.lens,capM=ACC_M.cap,capA=ACC_M.capA,frame=ACC_M.frame,gem=ACC_M.ruby,gemB=ACC_M.saph,gemG=ACC_M.emer,velvet=ACC_M.velvet;
@@ -313,7 +313,7 @@ const crest=new THREE.Group();head.add(crest);
   P(coneGeo,gold,[.04,.07,.04],crown,[x,.345,z]);P(sph,gold,[.022,.022,.022],crown,[x,.385,z]);
   P(sph,[gem,gemB,gemG][i%3],[.03,.03,.016],crown,[Math.sin(a)*.112,.272,.03-Math.cos(a)*.112],[0,-a,0])}
  // ---- corps arrondi ----
- const body=new THREE.Group();root.add(body);
+ const body=new THREE.Group();body.scale.setScalar(.72);root.add(body);   // petit corps
  const T=P(torsoGeo,fur,[1.05,1,.8],body,[0,-.02,0]);
  // cou épais qui relie la tête au corps, plus large en bas
  P(uvScale(new THREE.LatheGeometry([[.001,.16],[.12,.18],[.15,.22],[.135,.27],[.115,.32],[.105,.37],[.1,.41],[.07,.44],[.001,.45]].map(([x,y])=>new THREE.Vector2(x,y)),32),3,1),fur,[1,1,.9],body,[0,0,.01]);
@@ -332,14 +332,14 @@ const crest=new THREE.Group();head.add(crest);
   P(sph,fur,[.135,.075,.15],h,[0,0,-.015]);                     // paume ronde
   P(sph,palmM,[.112,.034,.128],h,[0,-.022,-.018]);              // grise collée dans la paume (même gris que le visage)
   [[-.03,.075],[.03,.07]].forEach(([x,l])=>{
-   P(fingGeo,fur,[.046,l/2,.038],h,[x,-.012,-.075-l/2+.015],[-Math.PI/2+.28,0,0]);   // 2 gros doigts un peu pliés
+   P(fingGeo,fur,[.036,l/2,.03],h,[x,-.012,-.075-l/2+.015],[-Math.PI/2+.28,0,0]);   // 2 gros doigts un peu pliés
    P(sph,palmM,[.04,.022,.05],h,[x,-.024,-.07-l*.55])});         // dessous des doigts gris, collé
-  P(fingGeo,fur,[.04,.038,.034],h,[-side*.066,-.008,-.025],[-Math.PI/2+.2,-side*.75,0]); // pouce
+  P(fingGeo,fur,[.032,.034,.028],h,[-side*.066,-.008,-.025],[-Math.PI/2+.2,-side*.75,0]); // pouce
   const band=new THREE.Group();band.position.set(0,0,.1);h.add(band);band.userData.acc=1;   // bracelet doré clouté
   P(new THREE.TorusGeometry(.5,.24,10,32),gold,[.11,.11,.11],band);
   for(let i=0;i<8;i++){const a=i/8*Math.PI*2;P(sph,ACC_M.ruby,[.016,.016,.016],band,[Math.cos(a)*.075,Math.sin(a)*.075,0])}
-  h.scale.setScalar(1.05);return h};   // mains plus petites
- const mkArm=side=>({tube:(()=>{const m=makeTube(fur);root.add(m);return m})(),sh:P(sph,fur,[.21,.21,.21],root),el:new THREE.Object3D(),
+  h.scale.setScalar(.8);return h};   // mains petites et fines
+ const mkArm=side=>({tube:(()=>{const m=makeTube(fur);root.add(m);return m})(),sh:P(sph,fur,[.13,.13,.13],root),el:new THREE.Object3D(),
   bulge:new THREE.Object3D(),hand:mkHand(side)});
  const L=mkArm(-1),Rt=mkArm(1);
  const bands=[L,Rt].map(A=>A.hand.children.find(o=>o.userData.acc));
@@ -377,8 +377,7 @@ const swatches=COLORS.map(([n,c],i)=>{const m=new THREE.Mesh(new THREE.SphereGeo
 let colCool=0;
 setFur(furColor);
 const ACCS=[['casquette','Casquette'],['lunettes','Lunettes'],['couronne','Couronne'],['chaine','Chaîne'],['bracelets','Bracelets']];
-let ACC={casquette:true,lunettes:true,couronne:false,chaine:true,bracelets:true};
-try{Object.assign(ACC,JSON.parse(localStorage.getItem('gorille-acc')||'{}'))}catch(e){}
+let ACC={casquette:false,lunettes:false,couronne:false,chaine:false,bracelets:false};   // plus d'accessoires
 function applyAcc(){for(const G of[me,mirror]){for(const k in G.acc)G.acc[k].forEach(o=>o.visible=!!ACC[k]);G.crest.visible=!ACC.casquette&&!ACC.couronne}
  try{localStorage.setItem('gorille-acc',JSON.stringify(ACC))}catch(e){}
  document.querySelectorAll('#accs button').forEach(b=>b.setAttribute('aria-pressed',!!ACC[b.dataset.a]));
@@ -392,7 +391,7 @@ const accTiles=ACCS.map(([k,n],i)=>{const c=document.createElement('canvas');c.w
  g.strokeStyle='#f2b52a';g.lineWidth=6;g.strokeRect(5,5,246,86);g.shadowColor='#ff3fb4';g.shadowBlur=14;
  g.fillStyle='#ffe9a8';g.font='800 42px "Baloo 2", sans-serif';g.textAlign='center';g.fillText(n,128,62);
  const m=new THREE.Mesh(new THREE.BoxGeometry(.4,.15,.04),new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(c)}));
- m.position.set(-1.04+i*.52,.82,MZ+.55);m.userData.a=k;S.add(m);return m});
+ m.position.set(-1.04+i*.52,.82,MZ+.55);m.userData.a=k;m.visible=false;S.add(m);return m});   // accessoires retirés
 applyAcc();
 // ---- la boutique devant le miroir : comptoir noir et or, néons, présentoirs
 {const Z0=MZ+.55,neon=c=>new THREE.MeshBasicMaterial({color:c}),gold=ACC_M.gold;
@@ -440,7 +439,7 @@ for(let i=0;i<2;i++){const g=R.xr.getControllerGrip(i);rig.add(g);
 const buzz=(h,v,ms)=>{try{h.src?.gamepad?.hapticActuators?.[0]?.pulse(v,ms)}catch(e){}};
 
 // ================= physique : avancer avec les bras =================
-const HR=.09,MARGIN=.05,MAXV=7,FLING=1.2,ARM=1.35;
+const HR=.09,MARGIN=.05,MAXV=7,FLING=1.2,ARM=1.45;
 // bras de gorille : les mains vont un peu plus loin que tes vraies mains, pour pousser le sol facilement
 const handAt=h=>h.grip.position.clone().sub(cam.position).multiplyScalar(ARM).add(cam.position).add(rig.position);
 function hit(p,r){for(const b of cols)if(p.x>b.min.x-r&&p.x<b.max.x+r&&p.y>b.min.y-r&&p.y<b.max.y+r&&p.z>b.min.z-r&&p.z<b.max.z+r)return b;return null}
@@ -467,7 +466,7 @@ function physics(dt){
  // corps : tête + torse ne rentrent pas dans le décor
  rig.updateMatrixWorld(true);
  const hp=headWorld();
- for(const[off,r]of[[0,.2],[-.45,.26],[-.74,.26]]){const c=new V3(hp.x,hp.y+off,hp.z);
+ for(const[off,r]of[[0,.15],[-.34,.19],[-.58,.2]]){const c=new V3(hp.x,hp.y+off,hp.z);
   for(let it=0;it<3;it++){const b=hit(c,r);if(!b)break;const p=c.clone(),ax=pushOut(p,b,r),d=p.sub(c);
    rig.position.add(d);c.add(d);hp.add(d);
    const a='xxyyzz'[ax];if(Math.sign(vel[a])!==Math.sign(d[a]))vel[a]=0;
@@ -478,7 +477,7 @@ function physics(dt){
  for(const k in hands){const h=hands[k];if(!h.grip)continue;
   h.vis.copy(h.touch?h.anchor:handAt(h));h.grip.getWorldQuaternion(h.q)}}
 function respawn(){vel.set(0,0,0);hist.length=0;for(const k in hands)hands[k].touch=false;
- const sp=[0,1.0,1.5];   // petit gorille : la tête à 1,10 m, le sol est tout près des mains
+ const sp=[0,.78,1.5];   // petit gorille : la tête à 78 cm, les mains touchent le sol facilement
  rig.position.set(sp[0]-cam.position.x,sp[1]-cam.position.y,sp[2]-cam.position.z);snd(200,.3,'sine',.1)}
 // changer de carte : brouillard, lumière et bourdonnement des néons
 let hum=null;
@@ -637,7 +636,7 @@ function applyStates(list){const seen=new Set(),names=[];
   if(!o){const m=rimLight(new THREE.MeshToonMaterial({gradientMap:toonRamp}));o={mat:m,G:makeGorilla(m),c:'',n:'',a:'',tag:null,tgt:null,cur:null};others.set(s.id,o)}
   if(o.c!==s.c){o.c=s.c;o.mat.map?.dispose();o.mat.map=noiseTex(s.c,mix(s.c,0,.45),mix(s.c,255,.35),700);o.mat.needsUpdate=true}
   if(o.n!==s.n){o.n=s.n;if(o.tag){S.remove(o.tag);o.tag.material.map.dispose()}o.tag=nameTag(s.n)}
-  if(o.a!==s.a){o.a=s.a;ACCS.forEach(([k],i)=>o.G.acc[k].forEach(x=>x.visible=s.a[i]==='1'));o.G.crest.visible=s.a[0]!=='1'&&s.a[2]!=='1'}
+  if(o.a!==s.a){o.a=s.a;ACCS.forEach(([k])=>o.G.acc[k].forEach(x=>x.visible=false));o.G.crest.visible=true}
   o.tgt=s.p}
  for(const[id,o]of others)if(!seen.has(id))dropOther(id);
  const key=names.join(',');if(key!==players.join(',')){players=names;drawPC()}}
@@ -687,19 +686,19 @@ R.setAnimationLoop(()=>{
   poseGorilla(me,hp,hq,lp,L.q,rp,Rr.q,dt);
   pv.hp.copy(hp);pv.hq.copy(hq);pv.lp.copy(lp);pv.rp.copy(rp);pv.lq.copy(L.q);pv.rq.copy(Rr.q);
   colCool-=dt;
-  if(colCool<=0)for(const p of[lp,rp])for(const t of accTiles)if(Math.abs(p.x-t.position.x)<.22&&Math.abs(p.y-t.position.y)<.12&&Math.abs(p.z-t.position.z)<.12){colCool=.6;toggleAcc(t.userData.a);snd(520,.12,'sine',.1);for(const k in hands)buzz(hands[k],.6,40)}
+  if(colCool<=0&&false)for(const p of[lp,rp])for(const t of accTiles)if(Math.abs(p.x-t.position.x)<.22&&Math.abs(p.y-t.position.y)<.12&&Math.abs(p.z-t.position.z)<.12){colCool=.6;toggleAcc(t.userData.a);snd(520,.12,'sine',.1);for(const k in hands)buzz(hands[k],.6,40)}
   if(colCool<=0)for(const p of[lp,rp])for(const w of swatches)if(p.distanceTo(w.position)<.16){colCool=.6;setFur(w.userData.c);RGB=rgb9();drawPC();snd(660,.12,'sine',.1);for(const k in hands)buzz(hands[k],.6,40)}
   pcTouch([lp,rp],dt);
  }else{
   // aperçu : le gorille respire et balance les bras, la caméra tourne autour
-  const hp=new V3(0,1.35+Math.sin(t*2)*.02,-1.2);
+  const hp=new V3(0,.95+Math.sin(t*2)*.015,-1.2);
   const hq=new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.sin(t*.7)*.15,Math.PI+Math.sin(t*.5)*.4,0,'YXZ'));
   const sw=Math.sin(t*3)*.25;
-  const sw2=sw*.25;pv.lp.set(.98,1.05+sw2,-1.2);pv.rp.set(-.98,1.05-sw2,-1.2);
+  const sw2=sw*.25;pv.lp.set(.62,.74+sw2,-1.2);pv.rp.set(-.62,.74-sw2,-1.2);
   pv.lq.copy(qOutL);pv.rq.copy(qOutR);pv.hp.copy(hp);pv.hq.copy(hq);
   me.yaw=Math.PI;poseGorilla(me,hp,hq,pv.lp,pv.lq,pv.rp,pv.rq,dt);
   if(drag===null)orbit+=dt*.15;
-  cam.position.set(Math.sin(orbit)*2.6,1.5,-1.2+Math.cos(orbit)*2.6);cam.lookAt(0,1,-1.2);
+  cam.position.set(Math.sin(orbit)*2,1.2,-1.2+Math.cos(orbit)*2);cam.lookAt(0,.75,-1.2);
  }
 
  netUpdate(dt);renderOthers(dt);
