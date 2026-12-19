@@ -442,7 +442,7 @@ for(let i=0;i<2;i++){const g=R.xr.getControllerGrip(i);rig.add(g);
 const buzz=(h,v,ms)=>{try{h.src?.gamepad?.hapticActuators?.[0]?.pulse(v,ms)}catch(e){}};
 
 // ================= physique : avancer avec les bras =================
-const HR=.09,MARGIN=.015,MAXV=7,FLING=1.2,ARM=1.25,REACH=CFG.reach,SLAP=3.4,SLAPK=.75,SLAPMAX=5.5;
+const HR=.09,MARGIN=.015,MAXV=7,FLING=1.35,ARM=1.25,REACH=CFG.reach,SLAP=3.4,SLAPK=.75,SLAPMAX=5.5;
 // bras de gorille : les mains vont un peu plus loin que tes vraies mains, pour pousser le sol facilement
 // bras de taille moyenne : la main ne va jamais plus loin que REACH depuis l'épaule
 const handAt=h=>{const side=h===hands.left?-1:1,fw=new V3(0,0,-1).applyQuaternion(cam.quaternion),yaw=Math.atan2(-fw.x,-fw.z);
@@ -453,31 +453,34 @@ function hit(p,r){for(const b of cols)if(p.x>b.min.x-r&&p.x<b.max.x+r&&p.y>b.min
 function pushOut(p,b,r){const d=[p.x-(b.min.x-r),(b.max.x+r)-p.x,p.y-(b.min.y-r),(b.max.y+r)-p.y,p.z-(b.min.z-r),(b.max.z+r)-p.z];
  let k=0;for(let i=1;i<6;i++)if(d[i]<d[k])k=i;
  if(k==0)p.x=b.min.x-r;else if(k==1)p.x=b.max.x+r;else if(k==2)p.y=b.min.y-r;else if(k==3)p.y=b.max.y+r;else if(k==4)p.z=b.min.z-r;else p.z=b.max.z+r;return k}
-const vel=new V3(),hist=[];let wasTouch=false;
+const vel=new V3(),hist=[],LIFT=.45,LIFTMAX=1.8;let wasTouch=false,wasFloor=false;
 function headWorld(){return new V3().setFromMatrixPosition(cam.matrixWorld)}
 function physics(dt){
- const move=new V3(),slap=new V3();let n=0;
+ const move=new V3(),slap=new V3();let n=0,flo=false;
  for(const k in hands){const h=hands[k];if(!h.grip)continue;
   const t=handAt(h),loc=t.clone().sub(rig.position);
   if(!h.prev){h.prev=loc.clone();h.hv=new V3();h.cool=0}
   h.hv.copy(loc).sub(h.prev).divideScalar(Math.max(dt,.005));h.prev.copy(loc);h.cool=Math.max(0,h.cool-dt);
   if(h.cool>0)continue;
   if(h.touch){
-   if(hit(t,HR+MARGIN)){move.add(h.anchor.clone().sub(t));n++}else h.touch=false}
+   if(hit(t,HR+MARGIN)){move.add(h.anchor.clone().sub(t));n++;if(h.anchor.y<.2)flo=true}else h.touch=false}
   else{const b=hit(t,HR);
    // frappe rapide sur le sol ou un mur : ça te propulse dans l'autre sens
    const nrm=b?[[-1,0,0],[1,0,0],[0,-1,0],[0,1,0],[0,0,-1],[0,0,1]][pushOut(t.clone(),b,HR)]:null,into=b?-h.hv.dot(new V3(...nrm)):0;
    if(b&&into>SLAP){const n3=new V3(...nrm),tang=h.hv.clone().addScaledVector(n3,into);   // vitesse qui rentre dans la surface
     const imp=n3.multiplyScalar(into*SLAPK).addScaledVector(tang,-SLAPK*.6);if(imp.length()>SLAPMAX)imp.setLength(SLAPMAX);
     slap.add(imp);h.cool=.22;buzz(h,1,60);snd(90,.15,'sine',.22);dust(t.clone().setY(Math.max(.05,t.y)),14);if(nrm[1]===1)shock(t);continue}
-   if(b){h.touch=true;h.anchor.copy(t);pushOut(h.anchor,b,HR);move.add(h.anchor.clone().sub(t));n++;
+   if(b){h.touch=true;h.anchor.copy(t);pushOut(h.anchor,b,HR);move.add(h.anchor.clone().sub(t));n++;if(h.anchor.y<.2)flo=true;
     if(performance.now()-(h.offT||0)>150){if(h.anchor.y<.2)dust(h.anchor.clone(),5);const sp=Math.min(1,vel.length()/5+.25);buzz(h,sp*.6,25);snd(120+Math.random()*40,.08,'sine',.05+sp*.1)}}}
   if(!h.touch)h.offT=performance.now();
   }
  if(n){move.divideScalar(n);rig.position.add(move);
-  hist.push(move.clone().divideScalar(Math.max(dt,.005)));if(hist.length>5)hist.shift();vel.set(0,0,0)}
+  hist.push(move.clone().divideScalar(Math.max(dt,.005)));if(hist.length>5)hist.shift();vel.set(0,0,0);wasFloor=flo}
  else{
-  if(wasTouch&&hist.length){vel.set(0,0,0);hist.forEach(v=>vel.add(v));vel.divideScalar(hist.length).multiplyScalar(FLING);if(vel.length()>MAXV)vel.setLength(MAXV)}
+  if(wasTouch&&hist.length){vel.set(0,0,0);hist.forEach(v=>vel.add(v));vel.divideScalar(hist.length).multiplyScalar(FLING);
+   // comme dans les jeux de gorille : en poussant le sol avec les mains tu décolles un peu
+   if(wasFloor){const hz=Math.hypot(vel.x,vel.z);vel.y=Math.max(vel.y,0)*1.5+Math.min(LIFTMAX,hz*LIFT)}
+   if(vel.length()>MAXV)vel.setLength(MAXV)}
   if(slap.lengthSq()){vel.add(slap);if(vel.length()>MAXV)vel.setLength(MAXV)}
   hist.length=0;vel.y-=9.8*dt;rig.position.addScaledVector(vel,dt)}
  wasTouch=n>0;
@@ -488,7 +491,7 @@ function physics(dt){
   for(let it=0;it<3;it++){const b=hit(c,r);if(!b)break;const p=c.clone(),ax=pushOut(p,b,r),d=p.sub(c);
    rig.position.add(d);c.add(d);hp.add(d);
    const a='xxyyzz'[ax];if(Math.sign(vel[a])!==Math.sign(d[a]))vel[a]=0;
-   if(ax==3){vel.x*=1-Math.min(1,6*dt);vel.z*=1-Math.min(1,6*dt)}}}
+   if(ax==3&&vel.y<=.1){vel.x*=1-Math.min(1,3*dt);vel.z*=1-Math.min(1,3*dt)}}}
  if(rig.position.y+cam.position.y<-3)respawn();
  // mains visibles : collées à la surface quand elles poussent
  rig.updateMatrixWorld(true);
