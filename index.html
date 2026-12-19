@@ -357,7 +357,9 @@ function arm(A,sh,hand,q,side,yaw){
  A.sh.position.copy(sh);A.el.position.copy(elbow);
  bendTube(A.tube,sh,elbow,hand);
  // la main suit la direction de l'avant-bras (bien droite) et tourne avec la manette
- const zf=new V3(0,0,1).applyQuaternion(q),uh=new V3(0,1,0).applyQuaternion(q);   // la main pointe là où pointe la manette
+ // la main reste dans le prolongement du bras (elle peut juste plier un peu au poignet, vers la manette)
+ const za=sh.clone().sub(hand).normalize(),zc=new V3(0,0,1).applyQuaternion(q),qa=new THREE.Quaternion().setFromUnitVectors(za,zc),ang=2*Math.acos(Math.min(1,Math.abs(qa.w)));
+ const zf=za.clone().applyQuaternion(new THREE.Quaternion().slerp(qa,ang>.6?.6/ang:1)),uh=new V3(0,1,0).applyQuaternion(q);
  let xa=uh.clone().cross(zf);if(xa.lengthSq()<1e-6)xa.set(1,0,0);xa.normalize();
  A.hand.position.copy(hand);A.hand.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(xa,zf.clone().cross(xa),zf))}
 function poseGorilla(G,hp,hq,lp,lq,rp,rq,dt){
@@ -439,9 +441,10 @@ for(let i=0;i<2;i++){const g=R.xr.getControllerGrip(i);rig.add(g);
 const buzz=(h,v,ms)=>{try{h.src?.gamepad?.hapticActuators?.[0]?.pulse(v,ms)}catch(e){}};
 
 // ================= physique : avancer avec les bras =================
-const HR=.09,MARGIN=.05,MAXV=7,FLING=1.2,ARM=1.45,SLAP=3.4,SLAPK=.75,SLAPMAX=5.5;
+const HR=.09,MARGIN=.015,MAXV=7,FLING=1.2,ARM=1.3,REACH=.92,SLAP=3.4,SLAPK=.75,SLAPMAX=5.5;
 // bras de gorille : les mains vont un peu plus loin que tes vraies mains, pour pousser le sol facilement
-const handAt=h=>h.grip.position.clone().sub(cam.position).multiplyScalar(ARM).add(cam.position).add(rig.position);
+const handAt=h=>{const o=h.grip.position.clone().sub(cam.position).multiplyScalar(ARM);if(o.length()>REACH)o.setLength(REACH);   // bras de taille fixe : ils ne s'étirent pas
+ return o.add(cam.position).add(rig.position)};
 function hit(p,r){for(const b of cols)if(p.x>b.min.x-r&&p.x<b.max.x+r&&p.y>b.min.y-r&&p.y<b.max.y+r&&p.z>b.min.z-r&&p.z<b.max.z+r)return b;return null}
 function pushOut(p,b,r){const d=[p.x-(b.min.x-r),(b.max.x+r)-p.x,p.y-(b.min.y-r),(b.max.y+r)-p.y,p.z-(b.min.z-r),(b.max.z+r)-p.z];
  let k=0;for(let i=1;i<6;i++)if(d[i]<d[k])k=i;
@@ -464,7 +467,9 @@ function physics(dt){
     const imp=n3.multiplyScalar(into*SLAPK).addScaledVector(tang,-SLAPK*.6);if(imp.length()>SLAPMAX)imp.setLength(SLAPMAX);
     slap.add(imp);h.cool=.22;buzz(h,1,60);snd(90,.15,'sine',.22);continue}
    if(b){h.touch=true;h.anchor.copy(t);pushOut(h.anchor,b,HR);move.add(h.anchor.clone().sub(t));n++;
-    const sp=Math.min(1,vel.length()/5+.25);buzz(h,sp*.6,25);snd(120+Math.random()*40,.08,'sine',.05+sp*.1)}}}
+    if(performance.now()-(h.offT||0)>150){const sp=Math.min(1,vel.length()/5+.25);buzz(h,sp*.6,25);snd(120+Math.random()*40,.08,'sine',.05+sp*.1)}}}
+  if(!h.touch)h.offT=performance.now();
+  }
  if(n){move.divideScalar(n);rig.position.add(move);
   hist.push(move.clone().divideScalar(Math.max(dt,.005)));if(hist.length>5)hist.shift();vel.set(0,0,0)}
  else{
