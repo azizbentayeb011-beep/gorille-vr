@@ -152,6 +152,9 @@ glass.position.set(0,1.6,MZ);S.add(glass);
 
 
 // ================= ton gorille (repris de GorillaAvatar.cs) =================
+// longueur de bras limitée ; quand tu appuies fort vers le bas, la main ne glisse pas sur le côté
+function clampArm(o){const R=CFG.reach;if(o.lengthSq()<=R*R)return o;o.y=Math.max(-R*.97,Math.min(R*.97,o.y));
+ const hm=Math.sqrt(R*R-o.y*o.y),hl=Math.hypot(o.x,o.z);if(hl>hm){o.x*=hm/hl;o.z*=hm/hl}return o}
 const CFG={fur:0xc8261e,face:0x9ea4ac,chest:0x9ea4ac,hand:.16,bodyDrop:.28,shoulderW:.12,shoulderH:.155,seg:.4,reach:.7};
 const sph=new THREE.SphereGeometry(.5,28,20);
 // segments arrondis : profil tourné, bouts ronds, muscle bombé (y de -1 à 1, rayon max .5)
@@ -369,7 +372,7 @@ function poseGorilla(G,hp,hq,lp,lq,rp,rq,dt){
  G.body.position.set(hp.x,hp.y-CFG.bodyDrop,hp.z);G.body.rotation.set(0,G.yaw,0);
  const sL=new V3(-CFG.shoulderW,CFG.shoulderH,.05).applyAxisAngle(up,G.yaw).add(G.body.position);
  const sR=new V3(CFG.shoulderW,CFG.shoulderH,.05).applyAxisAngle(up,G.yaw).add(G.body.position);
- const lim=(s,p)=>{const o=p.clone().sub(s);if(o.length()>CFG.reach)o.setLength(CFG.reach);return o.add(s)};   // le bras visible ne s'étire jamais
+ const lim=(s,p)=>clampArm(p.clone().sub(s)).add(s);   // le bras visible ne s'étire jamais
  arm(G.L,sL,lim(sL,lp),lq,-1,G.yaw);arm(G.Rt,sR,lim(sR,rp),rq,1,G.yaw)}
 const me=makeGorilla(),mirror=makeGorilla();
 // couleurs : boutons dans le menu + boules à toucher en VR devant le miroir
@@ -442,28 +445,34 @@ for(let i=0;i<2;i++){const g=R.xr.getControllerGrip(i);rig.add(g);
 const buzz=(h,v,ms)=>{try{h.src?.gamepad?.hapticActuators?.[0]?.pulse(v,ms)}catch(e){}};
 
 // ================= physique : avancer avec les bras =================
-const HR=.09,MARGIN=.015,MAXV=7,FLING=1.35,ARM=1.25,REACH=CFG.reach,SLAP=2.0,SLAPK=.75,SLAPMAX=5.5;
+const HR=.09,MARGIN=.015,MAXV=8,FLING=1.35,ARM=1.25,REACH=CFG.reach,SLAP=3.0,SLAPK=.75,SLAPMAX=5.5;
 // bras de gorille : les mains vont un peu plus loin que tes vraies mains, pour pousser le sol facilement
 // bras de taille moyenne : la main ne va jamais plus loin que REACH depuis l'épaule
 const handAt=h=>{const side=h===hands.left?-1:1,fw=new V3(0,0,-1).applyQuaternion(cam.quaternion),yaw=Math.atan2(-fw.x,-fw.z);
  const sh=new V3(side*CFG.shoulderW,CFG.shoulderH-CFG.bodyDrop,.05).applyAxisAngle(new V3(0,1,0),yaw).add(cam.position);
- const o=h.grip.position.clone().sub(cam.position).multiplyScalar(ARM).add(cam.position).sub(sh);if(o.length()>REACH)o.setLength(REACH);
+ const o=clampArm(h.grip.position.clone().sub(cam.position).multiplyScalar(ARM).add(cam.position).sub(sh));
  return o.add(sh).add(rig.position)};
+const handAtU=h=>h.grip.position.clone().sub(cam.position).multiplyScalar(ARM).add(cam.position).add(rig.position);   // sans limite (pour pousser)
 function hit(p,r){for(const b of cols)if(p.x>b.min.x-r&&p.x<b.max.x+r&&p.y>b.min.y-r&&p.y<b.max.y+r&&p.z>b.min.z-r&&p.z<b.max.z+r)return b;return null}
 function pushOut(p,b,r){const d=[p.x-(b.min.x-r),(b.max.x+r)-p.x,p.y-(b.min.y-r),(b.max.y+r)-p.y,p.z-(b.min.z-r),(b.max.z+r)-p.z];
  let k=0;for(let i=1;i<6;i++)if(d[i]<d[k])k=i;
  if(k==0)p.x=b.min.x-r;else if(k==1)p.x=b.max.x+r;else if(k==2)p.y=b.min.y-r;else if(k==3)p.y=b.max.y+r;else if(k==4)p.z=b.min.z-r;else p.z=b.max.z+r;return k}
-const vel=new V3(),hist=[],LIFT=.45,LIFTMAX=1.8;let wasTouch=false,wasFloor=false;
+const vel=new V3(),hist=[],carry=new V3(),LIFT=.3,LIFTMAX=1.2;let wasTouch=false,wasFloor=false;
 function headWorld(){return new V3().setFromMatrixPosition(cam.matrixWorld)}
 function physics(dt){
  const move=new V3(),slap=new V3();let n=0,flo=false,ns=0;
+ // élan : quand une main se pose pendant que tu cours, tu gardes ta vitesse (la main posée glisse un peu puis accroche)
+ if(wasTouch)carry.multiplyScalar(Math.exp(-4*dt));else carry.set(vel.x,0,vel.z);
+ const cst=carry.clone().multiplyScalar(dt);
  for(const k in hands){const h=hands[k];if(!h.grip)continue;
-  const t=handAt(h),loc=t.clone().sub(rig.position);
+  const t=handAt(h),tu=handAtU(h),loc=t.clone().sub(rig.position);
   if(!h.prev){h.prev=loc.clone();h.hv=new V3();h.cool=0}
   h.hv.copy(loc).sub(h.prev).divideScalar(Math.max(dt,.005));h.prev.copy(loc);h.cool=Math.max(0,h.cool-dt);
   if(h.cool>0)continue;
   if(h.touch){
-   if(hit(t,HR+MARGIN)){move.add(h.anchor.clone().sub(t));n++;if(h.anchor.y<.2)flo=true}else h.touch=false}
+   if(h.anchor.y<.2)h.anchor.add(cst);
+   const vh=tu.clone().add(h.off);   // main « virtuelle » qui suit exactement ta vraie main
+   if(hit(vh,HR+MARGIN)){move.add(h.anchor.clone().sub(vh));n++;if(h.anchor.y<.2)flo=true}else h.touch=false}
   else{const b=hit(t,HR);
    // frappe rapide sur le sol ou un mur : ça te propulse dans l'autre sens
    const nrm=b?[[-1,0,0],[1,0,0],[0,-1,0],[0,1,0],[0,0,-1],[0,0,1]][pushOut(t.clone(),b,HR)]:null,into=b?-h.hv.dot(new V3(...nrm)):0;
@@ -476,7 +485,7 @@ function physics(dt){
     else imp=n3.multiplyScalar(into*SLAPK).addScaledVector(tang,-SLAPK*.6);
     if(imp.length()>SLAPMAX)imp.setLength(SLAPMAX);
     slap.add(imp);ns++;h.cool=.16;buzz(h,.8,40);snd(90,.12,'sine',.16);dust(t.clone().setY(Math.max(.05,t.y)),10);if(nrm[1]===1)shock(t);continue}
-   if(b){h.touch=true;h.anchor.copy(t);pushOut(h.anchor,b,HR);move.add(h.anchor.clone().sub(t));n++;if(h.anchor.y<.2)flo=true;
+   if(b){h.touch=true;h.anchor.copy(t);pushOut(h.anchor,b,HR);h.off=t.clone().sub(tu);move.add(h.anchor.clone().sub(t));n++;if(h.anchor.y<.2)flo=true;
     if(performance.now()-(h.offT||0)>150){if(h.anchor.y<.2)dust(h.anchor.clone(),5);const sp=Math.min(1,vel.length()/5+.25);buzz(h,sp*.6,25);snd(120+Math.random()*40,.08,'sine',.05+sp*.1)}}}
   if(!h.touch)h.offT=performance.now();
   }
