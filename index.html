@@ -152,7 +152,7 @@ glass.position.set(0,1.6,MZ);S.add(glass);
 
 
 // ================= ton gorille (repris de GorillaAvatar.cs) =================
-const CFG={fur:0xc8261e,face:0x9ea4ac,chest:0x9ea4ac,hand:.16,bodyDrop:.28,shoulderW:.12,shoulderH:.155,seg:.4,reach:.74};
+const CFG={fur:0xc8261e,face:0x9ea4ac,chest:0x9ea4ac,hand:.16,bodyDrop:.28,shoulderW:.12,shoulderH:.155,seg:.4,reach:.7};
 const sph=new THREE.SphereGeometry(.5,28,20);
 // segments arrondis : profil tourné, bouts ronds, muscle bombé (y de -1 à 1, rayon max .5)
 const lathe=f=>new THREE.LatheGeometry(Array.from({length:25},(_,i)=>{const t=i/24;return new THREE.Vector2(Math.max(.001,f(t)),-1+2*t)}),32);
@@ -442,7 +442,7 @@ for(let i=0;i<2;i++){const g=R.xr.getControllerGrip(i);rig.add(g);
 const buzz=(h,v,ms)=>{try{h.src?.gamepad?.hapticActuators?.[0]?.pulse(v,ms)}catch(e){}};
 
 // ================= physique : avancer avec les bras =================
-const HR=.09,MARGIN=.015,MAXV=7,FLING=1.35,ARM=1.25,REACH=CFG.reach,SLAP=3.4,SLAPK=.75,SLAPMAX=5.5;
+const HR=.09,MARGIN=.015,MAXV=7,FLING=1.35,ARM=1.25,REACH=CFG.reach,SLAP=2.0,SLAPK=.75,SLAPMAX=5.5;
 // bras de gorille : les mains vont un peu plus loin que tes vraies mains, pour pousser le sol facilement
 // bras de taille moyenne : la main ne va jamais plus loin que REACH depuis l'épaule
 const handAt=h=>{const side=h===hands.left?-1:1,fw=new V3(0,0,-1).applyQuaternion(cam.quaternion),yaw=Math.atan2(-fw.x,-fw.z);
@@ -456,7 +456,7 @@ function pushOut(p,b,r){const d=[p.x-(b.min.x-r),(b.max.x+r)-p.x,p.y-(b.min.y-r)
 const vel=new V3(),hist=[],LIFT=.45,LIFTMAX=1.8;let wasTouch=false,wasFloor=false;
 function headWorld(){return new V3().setFromMatrixPosition(cam.matrixWorld)}
 function physics(dt){
- const move=new V3(),slap=new V3();let n=0,flo=false;
+ const move=new V3(),slap=new V3();let n=0,flo=false,ns=0;
  for(const k in hands){const h=hands[k];if(!h.grip)continue;
   const t=handAt(h),loc=t.clone().sub(rig.position);
   if(!h.prev){h.prev=loc.clone();h.hv=new V3();h.cool=0}
@@ -468,12 +468,19 @@ function physics(dt){
    // frappe rapide sur le sol ou un mur : ça te propulse dans l'autre sens
    const nrm=b?[[-1,0,0],[1,0,0],[0,-1,0],[0,1,0],[0,0,-1],[0,0,1]][pushOut(t.clone(),b,HR)]:null,into=b?-h.hv.dot(new V3(...nrm)):0;
    if(b&&into>SLAP){const n3=new V3(...nrm),tang=h.hv.clone().addScaledVector(n3,into);   // vitesse qui rentre dans la surface
-    const imp=n3.multiplyScalar(into*SLAPK).addScaledVector(tang,-SLAPK*.6);if(imp.length()>SLAPMAX)imp.setLength(SLAPMAX);
-    slap.add(imp);h.cool=.22;buzz(h,1,60);snd(90,.15,'sine',.22);dust(t.clone().setY(Math.max(.05,t.y)),14);if(nrm[1]===1)shock(t);continue}
+    let imp;
+    if(nrm[1]===1){   // petit coup de main par terre : un petit bond vers l'avant (comme si tu n'avais pas de jambes)
+     const th=new V3(-tang.x,0,-tang.z),fw=new V3(0,0,-1).applyQuaternion(cam.quaternion).setY(0).normalize();
+     const dir=th.length()>.6?th.normalize().lerp(fw,.4).normalize():fw;
+     imp=new V3(0,Math.min(2.6,.5+into*.55),0).addScaledVector(dir,Math.min(2.4,.4+into*.6))}
+    else imp=n3.multiplyScalar(into*SLAPK).addScaledVector(tang,-SLAPK*.6);
+    if(imp.length()>SLAPMAX)imp.setLength(SLAPMAX);
+    slap.add(imp);ns++;h.cool=.16;buzz(h,.8,40);snd(90,.12,'sine',.16);dust(t.clone().setY(Math.max(.05,t.y)),10);if(nrm[1]===1)shock(t);continue}
    if(b){h.touch=true;h.anchor.copy(t);pushOut(h.anchor,b,HR);move.add(h.anchor.clone().sub(t));n++;if(h.anchor.y<.2)flo=true;
     if(performance.now()-(h.offT||0)>150){if(h.anchor.y<.2)dust(h.anchor.clone(),5);const sp=Math.min(1,vel.length()/5+.25);buzz(h,sp*.6,25);snd(120+Math.random()*40,.08,'sine',.05+sp*.1)}}}
   if(!h.touch)h.offT=performance.now();
   }
+ if(slap.lengthSq()&&n){for(const k in hands)hands[k].touch=false;n=0;wasTouch=false;hist.length=0}   // un coup de main l'emporte sur la main posée
  if(n){move.divideScalar(n);rig.position.add(move);
   hist.push(move.clone().divideScalar(Math.max(dt,.005)));if(hist.length>5)hist.shift();vel.set(0,0,0);wasFloor=flo}
  else{
@@ -481,7 +488,7 @@ function physics(dt){
    // comme dans les jeux de gorille : en poussant le sol avec les mains tu décolles un peu
    if(wasFloor){const hz=Math.hypot(vel.x,vel.z);vel.y=Math.max(vel.y,0)*1.5+Math.min(LIFTMAX,hz*LIFT)}
    if(vel.length()>MAXV)vel.setLength(MAXV)}
-  if(slap.lengthSq()){vel.add(slap);if(vel.length()>MAXV)vel.setLength(MAXV)}
+  if(slap.lengthSq()){slap.multiplyScalar(ns>1?.6:1);if(slap.y>0&&vel.y<0)vel.y=0;vel.add(slap);if(vel.length()>MAXV)vel.setLength(MAXV)}
   hist.length=0;vel.y-=9.8*dt;rig.position.addScaledVector(vel,dt)}
  wasTouch=n>0;
  // corps : tête + torse ne rentrent pas dans le décor
