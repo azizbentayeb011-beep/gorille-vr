@@ -171,7 +171,7 @@ function noiseTex(base,dark,light,n){const c=document.createElement('canvas');c.
 // reflet doux sur les bords (contre-jour) pour un rendu plus « pro »
 function rimLight(m,k=.3){m.onBeforeCompile=sh=>{sh.fragmentShader=sh.fragmentShader.replace('#include <dithering_fragment>',
  '#include <dithering_fragment>\n float rimF=1.0-abs(dot(normalize(vNormal),normalize(vViewPosition)));gl_FragColor.rgb+=pow(rimF,2.5)*'+k.toFixed(2)+'*vec3(1.0,0.93,0.82);')};return m}
-const skinTex=noiseTex('#9ea4ac','#6f757d','#c8ccd2',700);
+const skinTex=noiseTex('#5f656f','#40454d','#8a909a',700);
 // torse arrondi (profil tourné autour de l'axe vertical)
 const uvScale=(g,u,v)=>{const a=g.attributes.uv;for(let i=0;i<a.count;i++)a.setXY(i,a.getX(i)*u,a.getY(i)*v);return g};
 // même taille de taches que sur les bras
@@ -206,7 +206,7 @@ const COLORS=[['Rouge','#c8261e'],['Cyan','#2ec4d6'],['Bleu','#1f4fe0'],['Vert',
 const mix=(h,t,k)=>{const a=parseInt(h.slice(1),16),r=(a>>16)&255,g=(a>>8)&255,b=a&255;return`rgb(${r+(t-r)*k|0},${g+(t-g)*k|0},${b+(t-b)*k|0})`};
 const toonRamp=(()=>{const t=new THREE.DataTexture(new Uint8Array([105,105,105,255,165,165,165,255,215,215,215,255,255,255,255,255]),4,1,THREE.RGBAFormat);
  t.minFilter=t.magFilter=THREE.NearestFilter;t.generateMipmaps=false;t.needsUpdate=true;return t})();
-const furMat=rimLight(new THREE.MeshToonMaterial({gradientMap:toonRamp}));
+const furMat=rimLight(new THREE.MeshToonMaterial({gradientMap:toonRamp}),.5);
 // contour noir façon dessin animé : une copie un peu gonflée, vue de l'intérieur
 const outlineMat=new THREE.MeshBasicMaterial({color:0x111216,side:THREE.BackSide});
 outlineMat.onBeforeCompile=sh=>{sh.vertexShader=sh.vertexShader.replace('#include <project_vertex>',
@@ -228,32 +228,41 @@ const headShape=g=>{const p=g.attributes.position,v=new V3();
  g.computeVertexNormals();return g};
 const headGeo=headShape(new THREE.SphereGeometry(.5,18,14));
 const faceGeo=headShape(new THREE.SphereGeometry(.5,40,32,Math.PI*1.5-1.18,2.36,Math.PI/2-1.12,2.3));
-const faceMat=(()=>{const c=document.createElement('canvas');c.width=c.height=512;const g=c.getContext('2d');
- // le contour suit la forme de l'avant de la tête (plus large en bas), avec une bordure de fourrure autour
- const shape=k=>{g.beginPath();for(let i=0;i<=72;i++){const q=i/72*Math.PI*2,c=Math.cos(q),n=Math.sin(q);
-   const d=Math.pow(Math.pow(Math.abs(c),3)+Math.pow(Math.abs(n),3),-1/3);   // même « boîte arrondie » que la tête
-   g[i?"lineTo":"moveTo"](256+c*d*(150+k)*(1+.12*n),255+n*d*(168+k))}g.fill()};
- g.save();g.translate(256,256);g.scale(.88,.88);g.translate(-256,-256);   // visage un peu plus petit
- g.fillStyle='#1b1d21';shape(16);g.fillStyle='#a3a8b0';shape(0);
+const faceMat=(()=>{const mk=()=>{const c=document.createElement('canvas');c.width=c.height=512;return c};
+ const c=mk(),g=c.getContext('2d'),ce=mk(),ge=ce.getContext('2d');ge.fillStyle='#000';ge.fillRect(0,0,512,512);
+ // visage stylé : peau ardoise foncée, regard déterminé, yeux ambrés qui brillent un peu
+ const shape=(k,ctx=g)=>{ctx.beginPath();for(let i=0;i<=72;i++){const q=i/72*Math.PI*2,c=Math.cos(q),n=Math.sin(q);
+   const d=Math.pow(Math.pow(Math.abs(c),3)+Math.pow(Math.abs(n),3),-1/3);
+   ctx[i?"lineTo":"moveTo"](256+c*d*(150+k)*(1+.1*n),255+n*d*(168+k))}ctx.fill()};
+ for(const ctx of[g,ge]){ctx.save();ctx.translate(256,256);ctx.scale(.88,.88);ctx.translate(-256,-256)}
+ g.fillStyle='#14161a';shape(14);
+ const gr=g.createRadialGradient(256,230,30,256,255,210);gr.addColorStop(0,'#737a85');gr.addColorStop(1,'#4a5059');g.fillStyle=gr;shape(0);
  g.globalCompositeOperation='source-atop';
- for(let i=0;i<1500;i++){g.fillStyle=Math.random()<.5?'rgba(80,84,92,.18)':'rgba(220,224,230,.18)';g.beginPath();g.arc(Math.random()*512,Math.random()*512,2+Math.random()*6,0,7);g.fill()}
+ for(let i=0;i<1300;i++){g.fillStyle=Math.random()<.5?'rgba(30,33,38,.16)':'rgba(170,176,186,.13)';g.beginPath();g.arc(Math.random()*512,Math.random()*512,2+Math.random()*5,0,7);g.fill()}
+ // arcade sourcilière sombre
+ g.fillStyle='rgba(20,22,26,.35)';g.beginPath();g.ellipse(256,176,150,40,0,0,7);g.fill();
  g.globalCompositeOperation='source-over';
- const eye=(x,y,dir)=>{
-  g.save();g.beginPath();g.ellipse(x,y,48,42,0,0,7);g.fillStyle='#fff';g.fill();g.clip();
-  g.fillStyle='#7a4320';g.beginPath();g.arc(x+4*dir,y+8,27,0,7);g.fill();             // iris
-  g.fillStyle='#111';g.beginPath();g.arc(x+4*dir,y+8,14,0,7);g.fill();                // pupille
-  g.fillStyle='#fff';g.beginPath();g.arc(x+4*dir+11,y-2,7,0,7);g.fill();g.beginPath();g.arc(x+4*dir-9,y+18,3.5,0,7);g.fill();
-  g.fillStyle='#a3a8b0';g.beginPath();g.moveTo(x-60,y-50);g.lineTo(x+60,y-50);g.lineTo(x+60,y-12+dir*4);g.lineTo(x-60,y-12-dir*4);g.fill(); // paupière
+ const eye=(x,y,d)=>{   // œil en amande, plissé vers le centre
+  const path=ctx=>{ctx.beginPath();ctx.moveTo(x-46*d,y+4);ctx.quadraticCurveTo(x,y-34,x+46*d,y-14);ctx.quadraticCurveTo(x+6*d,y+34,x-46*d,y+4);ctx.closePath()};
+  g.save();path(g);g.fillStyle='#f4f1ea';g.fill();g.clip();
+  const ir=g.createRadialGradient(x+2*d,y,2,x+2*d,y,26);ir.addColorStop(0,'#fff1a8');ir.addColorStop(.45,'#ffb21f');ir.addColorStop(1,'#a8520a');
+  g.fillStyle=ir;g.beginPath();g.arc(x+2*d,y,25,0,7);g.fill();
+  g.fillStyle='#0d0d0f';g.beginPath();g.ellipse(x+2*d,y,7,13,0,0,7);g.fill();                    // pupille fendue
+  g.fillStyle='#fff';g.beginPath();g.arc(x+2*d+9,y-9,5,0,7);g.fill();
   g.restore();
-  g.strokeStyle='#1b1d21';g.lineWidth=6;g.beginPath();g.ellipse(x,y,48,42,0,0,7);g.stroke();
-  g.lineWidth=7;g.beginPath();g.moveTo(x-46,y-12-dir*4);g.lineTo(x+46,y-12+dir*4);g.stroke();
-  g.lineWidth=14;g.lineCap='round';g.beginPath();g.moveTo(x-40*dir,y-62);g.lineTo(x+42*dir,y-48);g.stroke()}; // sourcil
- eye(190,212,-1);eye(322,212,1);
- g.fillStyle='#1b1d21';for(const x of[234,278]){g.beginPath();g.ellipse(x,305,11,8,0,0,7);g.fill()}   // narines
- g.strokeStyle='#1b1d21';g.lineWidth=8;g.lineCap='round';g.beginPath();g.moveTo(205,372);g.quadraticCurveTo(255,392,312,360);g.stroke(); // sourire en coin
- g.restore();
- const t=new THREE.CanvasTexture(c);
- return new THREE.MeshToonMaterial({map:t,gradientMap:toonRamp,transparent:true,alphaTest:.5,polygonOffset:true,polygonOffsetFactor:-2})})();
+  ge.save();path(ge);ge.clip();const ie=ge.createRadialGradient(x+2*d,y,2,x+2*d,y,26);ie.addColorStop(0,'#ffd76a');ie.addColorStop(1,'#5a2a00');
+  ge.fillStyle=ie;ge.beginPath();ge.arc(x+2*d,y,25,0,7);ge.fill();ge.fillStyle='#000';ge.beginPath();ge.ellipse(x+2*d,y,7,13,0,0,7);ge.fill();ge.restore();
+  g.strokeStyle='#121317';g.lineWidth=6;g.lineJoin='round';path(g);g.stroke();
+  // sourcil épais en pointe, froncé
+  g.fillStyle='#121317';g.beginPath();g.moveTo(x-58*d,y-30);g.lineTo(x+52*d,y-58);g.lineTo(x+58*d,y-40);g.lineTo(x-50*d,y-16);g.closePath();g.fill()};
+ eye(186,222,-1);eye(326,222,1);
+ g.fillStyle='#16181c';for(const x of[238,274]){g.beginPath();g.ellipse(x,300,9,6,x<256?.4:-.4,0,7);g.fill()}   // narines
+ g.strokeStyle='#16181c';g.lineWidth=7;g.lineCap='round';g.beginPath();g.moveTo(222,360);g.quadraticCurveTo(262,372,300,350);g.stroke(); // sourire en coin
+ g.beginPath();g.moveTo(300,350);g.lineTo(309,342);g.stroke();
+ g.strokeStyle='rgba(200,206,214,.5)';g.lineWidth=4;g.beginPath();g.moveTo(352,150);g.lineTo(372,206);g.stroke();   // petite cicatrice
+ g.restore();ge.restore();
+ const t=new THREE.CanvasTexture(c),te=new THREE.CanvasTexture(ce);
+ return new THREE.MeshToonMaterial({map:t,emissive:0xffffff,emissiveMap:te,emissiveIntensity:.9,gradientMap:toonRamp,transparent:true,alphaTest:.5,polygonOffset:true,polygonOffsetFactor:-2})})();
 const ACC_M=(()=>{const tex=(w,h,f)=>{const c=document.createElement('canvas');c.width=w;c.height=h;f(c.getContext('2d'));return new THREE.CanvasTexture(c)};
  const ph=(o)=>new THREE.MeshPhongMaterial(o);
  return{
@@ -280,6 +289,10 @@ function makeGorilla(fur=furMat){
   gold=ACC_M.gold,lens=ACC_M.lens,capM=ACC_M.cap,capA=ACC_M.capA,frame=ACC_M.frame,gem=ACC_M.ruby,gemB=ACC_M.saph,gemG=ACC_M.emer,velvet=ACC_M.velvet;
  P(headGeo,fur,[.4,.44,.4],head,[0,.03,.03]);                    // crâne rond
 const crest=new THREE.Group();head.add(crest);
+ // crête de fourrure plaquée vers l'arrière : look stylé
+ for(let i=0;i<4;i++){const z=-.1+i*.08;
+  P(coneGeo,fur,[.07-i*.008,.2-i*.02,.045],crest,[0,.25-i*.012,z+.04],[.95+i*.15,0,0])}
+ for(const s of[-1,1])P(coneGeo,fur,[.05,.15,.035],crest,[.075*s,.235,.0],[1.05,0,-s*.4]);
  // visage peint à plat sur la tête (comme un décalque collé dessus)
  P(faceGeo,faceMat,[.403,.443,.403],head,[0,.03,.03]);
  for(const s of[-1,1]){
@@ -669,7 +682,7 @@ function nameTag(n){const c=document.createElement('canvas');c.width=512;c.heigh
 function applyStates(list){const seen=new Set(),names=[];
  for(const raw of list){const s=clean(raw);if(!s)continue;names.push(s.n+(s.id===NET.myId?' (toi)':''));if(s.id===NET.myId)continue;seen.add(s.id);
   let o=others.get(s.id);
-  if(!o){const m=rimLight(new THREE.MeshToonMaterial({gradientMap:toonRamp}));o={mat:m,G:makeGorilla(m),c:'',n:'',a:'',tag:null,tgt:null,cur:null};others.set(s.id,o)}
+  if(!o){const m=rimLight(new THREE.MeshToonMaterial({gradientMap:toonRamp}),.5);o={mat:m,G:makeGorilla(m),c:'',n:'',a:'',tag:null,tgt:null,cur:null};others.set(s.id,o)}
   if(o.c!==s.c){o.c=s.c;o.mat.map?.dispose();o.mat.map=noiseTex(s.c,mix(s.c,0,.45),mix(s.c,255,.35),700);o.mat.needsUpdate=true}
   if(o.n!==s.n){o.n=s.n;if(o.tag){S.remove(o.tag);o.tag.material.map.dispose()}o.tag=nameTag(s.n)}
   if(o.a!==s.a){o.a=s.a;ACCS.forEach(([k])=>o.G.acc[k].forEach(x=>x.visible=false));o.G.crest.visible=true}
