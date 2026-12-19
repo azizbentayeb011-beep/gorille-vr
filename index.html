@@ -339,7 +339,7 @@ const crest=new THREE.Group();head.add(crest);
   P(new THREE.TorusGeometry(.5,.24,10,32),gold,[.11,.11,.11],band);
   for(let i=0;i<8;i++){const a=i/8*Math.PI*2;P(sph,ACC_M.ruby,[.016,.016,.016],band,[Math.cos(a)*.075,Math.sin(a)*.075,0])}
   h.scale.setScalar(.8);return h};   // mains petites et fines
- const mkArm=side=>({tube:(()=>{const m=makeTube(fur);root.add(m);return m})(),sh:P(sph,fur,[.13,.13,.13],root),el:new THREE.Object3D(),
+ const mkArm=side=>({tube:(()=>{const m=makeTube(fur);root.add(m);return m})(),sh:P(sph,fur,[.105,.105,.105],root),el:new THREE.Object3D(),
   bulge:new THREE.Object3D(),hand:mkHand(side)});
  const L=mkArm(-1),Rt=mkArm(1);
  const bands=[L,Rt].map(A=>A.hand.children.find(o=>o.userData.acc));
