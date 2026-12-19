@@ -152,7 +152,7 @@ glass.position.set(0,1.6,MZ);S.add(glass);
 
 
 // ================= ton gorille (repris de GorillaAvatar.cs) =================
-const CFG={fur:0xc8261e,face:0x9ea4ac,chest:0x9ea4ac,hand:.16,bodyDrop:.28,shoulderW:.12,shoulderH:.155,seg:.4};
+const CFG={fur:0xc8261e,face:0x9ea4ac,chest:0x9ea4ac,hand:.16,bodyDrop:.28,shoulderW:.12,shoulderH:.155,seg:.4,reach:.74};
 const sph=new THREE.SphereGeometry(.5,28,20);
 // segments arrondis : profil tourné, bouts ronds, muscle bombé (y de -1 à 1, rayon max .5)
 const lathe=f=>new THREE.LatheGeometry(Array.from({length:25},(_,i)=>{const t=i/24;return new THREE.Vector2(Math.max(.001,f(t)),-1+2*t)}),32);
@@ -369,7 +369,8 @@ function poseGorilla(G,hp,hq,lp,lq,rp,rq,dt){
  G.body.position.set(hp.x,hp.y-CFG.bodyDrop,hp.z);G.body.rotation.set(0,G.yaw,0);
  const sL=new V3(-CFG.shoulderW,CFG.shoulderH,.05).applyAxisAngle(up,G.yaw).add(G.body.position);
  const sR=new V3(CFG.shoulderW,CFG.shoulderH,.05).applyAxisAngle(up,G.yaw).add(G.body.position);
- arm(G.L,sL,lp,lq,-1,G.yaw);arm(G.Rt,sR,rp,rq,1,G.yaw)}
+ const lim=(s,p)=>{const o=p.clone().sub(s);if(o.length()>CFG.reach)o.setLength(CFG.reach);return o.add(s)};   // le bras visible ne s'étire jamais
+ arm(G.L,sL,lim(sL,lp),lq,-1,G.yaw);arm(G.Rt,sR,lim(sR,rp),rq,1,G.yaw)}
 const me=makeGorilla(),mirror=makeGorilla();
 // couleurs : boutons dans le menu + boules à toucher en VR devant le miroir
 $('cols').innerHTML=COLORS.map(([n,c])=>`<button data-c="${c}" style="background:${c}" aria-label="${n}" title="${n}"></button>`).join('');
@@ -441,10 +442,13 @@ for(let i=0;i<2;i++){const g=R.xr.getControllerGrip(i);rig.add(g);
 const buzz=(h,v,ms)=>{try{h.src?.gamepad?.hapticActuators?.[0]?.pulse(v,ms)}catch(e){}};
 
 // ================= physique : avancer avec les bras =================
-const HR=.09,MARGIN=.015,MAXV=7,FLING=1.2,ARM=1.3,REACH=.92,SLAP=3.4,SLAPK=.75,SLAPMAX=5.5;
+const HR=.09,MARGIN=.015,MAXV=7,FLING=1.2,ARM=1.25,REACH=CFG.reach,SLAP=3.4,SLAPK=.75,SLAPMAX=5.5;
 // bras de gorille : les mains vont un peu plus loin que tes vraies mains, pour pousser le sol facilement
-const handAt=h=>{const o=h.grip.position.clone().sub(cam.position).multiplyScalar(ARM);if(o.length()>REACH)o.setLength(REACH);   // bras de taille fixe : ils ne s'étirent pas
- return o.add(cam.position).add(rig.position)};
+// bras de taille moyenne : la main ne va jamais plus loin que REACH depuis l'épaule
+const handAt=h=>{const side=h===hands.left?-1:1,fw=new V3(0,0,-1).applyQuaternion(cam.quaternion),yaw=Math.atan2(-fw.x,-fw.z);
+ const sh=new V3(side*CFG.shoulderW,CFG.shoulderH-CFG.bodyDrop,.05).applyAxisAngle(new V3(0,1,0),yaw).add(cam.position);
+ const o=h.grip.position.clone().sub(cam.position).multiplyScalar(ARM).add(cam.position).sub(sh);if(o.length()>REACH)o.setLength(REACH);
+ return o.add(sh).add(rig.position)};
 function hit(p,r){for(const b of cols)if(p.x>b.min.x-r&&p.x<b.max.x+r&&p.y>b.min.y-r&&p.y<b.max.y+r&&p.z>b.min.z-r&&p.z<b.max.z+r)return b;return null}
 function pushOut(p,b,r){const d=[p.x-(b.min.x-r),(b.max.x+r)-p.x,p.y-(b.min.y-r),(b.max.y+r)-p.y,p.z-(b.min.z-r),(b.max.z+r)-p.z];
  let k=0;for(let i=1;i<6;i++)if(d[i]<d[k])k=i;
