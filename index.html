@@ -439,7 +439,7 @@ for(let i=0;i<2;i++){const g=R.xr.getControllerGrip(i);rig.add(g);
 const buzz=(h,v,ms)=>{try{h.src?.gamepad?.hapticActuators?.[0]?.pulse(v,ms)}catch(e){}};
 
 // ================= physique : avancer avec les bras =================
-const HR=.09,MARGIN=.05,MAXV=7,FLING=1.2,ARM=1.45;
+const HR=.09,MARGIN=.05,MAXV=7,FLING=1.2,ARM=1.45,SLAP=3.4,SLAPK=.75,SLAPMAX=5.5;
 // bras de gorille : les mains vont un peu plus loin que tes vraies mains, pour pousser le sol facilement
 const handAt=h=>h.grip.position.clone().sub(cam.position).multiplyScalar(ARM).add(cam.position).add(rig.position);
 function hit(p,r){for(const b of cols)if(p.x>b.min.x-r&&p.x<b.max.x+r&&p.y>b.min.y-r&&p.y<b.max.y+r&&p.z>b.min.z-r&&p.z<b.max.z+r)return b;return null}
@@ -449,18 +449,27 @@ function pushOut(p,b,r){const d=[p.x-(b.min.x-r),(b.max.x+r)-p.x,p.y-(b.min.y-r)
 const vel=new V3(),hist=[];let wasTouch=false;
 function headWorld(){return new V3().setFromMatrixPosition(cam.matrixWorld)}
 function physics(dt){
- const move=new V3();let n=0;
+ const move=new V3(),slap=new V3();let n=0;
  for(const k in hands){const h=hands[k];if(!h.grip)continue;
-  const t=handAt(h);
+  const t=handAt(h),loc=t.clone().sub(rig.position);
+  if(!h.prev){h.prev=loc.clone();h.hv=new V3();h.cool=0}
+  h.hv.copy(loc).sub(h.prev).divideScalar(Math.max(dt,.005));h.prev.copy(loc);h.cool=Math.max(0,h.cool-dt);
+  if(h.cool>0)continue;
   if(h.touch){
    if(hit(t,HR+MARGIN)){move.add(h.anchor.clone().sub(t));n++}else h.touch=false}
   else{const b=hit(t,HR);
+   // frappe rapide sur le sol ou un mur : ça te propulse dans l'autre sens
+   const nrm=b?[[-1,0,0],[1,0,0],[0,-1,0],[0,1,0],[0,0,-1],[0,0,1]][pushOut(t.clone(),b,HR)]:null,into=b?-h.hv.dot(new V3(...nrm)):0;
+   if(b&&into>SLAP){const n3=new V3(...nrm),tang=h.hv.clone().addScaledVector(n3,into);   // vitesse qui rentre dans la surface
+    const imp=n3.multiplyScalar(into*SLAPK).addScaledVector(tang,-SLAPK*.6);if(imp.length()>SLAPMAX)imp.setLength(SLAPMAX);
+    slap.add(imp);h.cool=.22;buzz(h,1,60);snd(90,.15,'sine',.22);continue}
    if(b){h.touch=true;h.anchor.copy(t);pushOut(h.anchor,b,HR);move.add(h.anchor.clone().sub(t));n++;
     const sp=Math.min(1,vel.length()/5+.25);buzz(h,sp*.6,25);snd(120+Math.random()*40,.08,'sine',.05+sp*.1)}}}
  if(n){move.divideScalar(n);rig.position.add(move);
   hist.push(move.clone().divideScalar(Math.max(dt,.005)));if(hist.length>5)hist.shift();vel.set(0,0,0)}
  else{
   if(wasTouch&&hist.length){vel.set(0,0,0);hist.forEach(v=>vel.add(v));vel.divideScalar(hist.length).multiplyScalar(FLING);if(vel.length()>MAXV)vel.setLength(MAXV)}
+  if(slap.lengthSq()){vel.add(slap);if(vel.length()>MAXV)vel.setLength(MAXV)}
   hist.length=0;vel.y-=9.8*dt;rig.position.addScaledVector(vel,dt)}
  wasTouch=n>0;
  // corps : tête + torse ne rentrent pas dans le décor
