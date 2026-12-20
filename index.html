@@ -476,8 +476,10 @@ function pushOut(p,b,r){const d=[p.x-(b.min.x-r),(b.max.x+r)-p.x,p.y-(b.min.y-r)
  if(k==0)p.x=b.min.x-r;else if(k==1)p.x=b.max.x+r;else if(k==2)p.y=b.min.y-r;else if(k==3)p.y=b.max.y+r;else if(k==4)p.z=b.min.z-r;else p.z=b.max.z+r;return k}
 const vel=new V3(),hist=[],LIFT=.3,LIFTMAX=1.2;let wasTouch=false,wasFloor=false;
 function headWorld(){return new V3().setFromMatrixPosition(cam.matrixWorld)}
+// main sur un mur : elle glisse librement en hauteur (pas d'accroche) et pousse seulement pour t'éloigner du mur
+function wallPush(h,t,acc){h.anchor.y=t.y;const d=h.anchor.clone().sub(t),dn=d.dot(h.n);if(dn<0)d.addScaledVector(h.n,-dn);acc.add(d)}
 function physics(dt){
- const move=new V3(),slap=new V3();let n=0,flo=false,ns=0;
+ const move=new V3(),slap=new V3(),wmove=new V3();let n=0,flo=false,ns=0,nw=0;
 
  for(const k in hands){const h=hands[k];if(!h.grip)continue;
   const t=handAt(h),loc=t.clone().sub(rig.position);
@@ -485,7 +487,9 @@ function physics(dt){
   h.hv.copy(loc).sub(h.prev).divideScalar(Math.max(dt,.005));h.prev.copy(loc);h.cool=Math.max(0,h.cool-dt);
   if(h.cool>0)continue;
   if(h.touch){
-   if(hit(t,HR+MARGIN)){move.add(h.anchor.clone().sub(t));n++;if(h.anchor.y<.2)flo=true}else h.touch=false}
+   if(!hit(t,HR+MARGIN))h.touch=false;
+   else if(h.wall){wallPush(h,t,wmove);nw++}   // mur : la main pousse mais ne t'accroche pas
+   else{move.add(h.anchor.clone().sub(t));n++;if(h.anchor.y<.2)flo=true}}
   else{const b=hit(t,HR);
    // frappe rapide sur le sol ou un mur : ça te propulse dans l'autre sens
    const nrm=b?[[-1,0,0],[1,0,0],[0,-1,0],[0,1,0],[0,0,-1],[0,0,1]][pushOut(t.clone(),b,HR)]:null,into=b?-h.hv.dot(new V3(...nrm)):0;
@@ -498,13 +502,17 @@ function physics(dt){
     else imp=n3.multiplyScalar(into*SLAPK).addScaledVector(tang,-SLAPK*.6);
     if(imp.length()>SLAPMAX)imp.setLength(SLAPMAX);
     slap.add(imp);ns++;h.cool=.16;buzz(h,.8,40);snd(90,.12,'sine',.16);dust(t.clone().setY(Math.max(.05,t.y)),10);if(nrm[1]===1)shock(t);continue}
-   if(b){h.touch=true;h.anchor.copy(t);pushOut(h.anchor,b,HR);move.add(h.anchor.clone().sub(t));n++;if(h.anchor.y<.2)flo=true;
+   if(b){h.touch=true;h.anchor.copy(t);const ax=pushOut(h.anchor,b,HR);h.wall=ax!==3;h.n=new V3(...[[-1,0,0],[1,0,0],[0,-1,0],[0,1,0],[0,0,-1],[0,0,1]][ax]);
+    if(h.wall){wallPush(h,t,wmove);nw++}else{move.add(h.anchor.clone().sub(t));n++;if(h.anchor.y<.2)flo=true}
     if(performance.now()-(h.offT||0)>150){if(h.anchor.y<.2)dust(h.anchor.clone(),5);const sp=Math.min(1,vel.length()/5+.25);buzz(h,sp*.6,25);snd(120+Math.random()*40,.08,'sine',.05+sp*.1)}}}
   if(!h.touch)h.offT=performance.now();
   }
- if(slap.lengthSq()&&n){for(const k in hands)hands[k].touch=false;n=0;wasTouch=false;hist.length=0}   // un coup de main l'emporte sur la main posée
- if(n){move.divideScalar(n);rig.position.add(move);
+ if(slap.lengthSq()&&(n||nw)){for(const k in hands)hands[k].touch=false;n=0;nw=0;wmove.set(0,0,0);wasTouch=false;hist.length=0}   // un coup de main l'emporte sur la main posée
+ if(n){move.divideScalar(n);if(nw)move.addScaledVector(wmove,1/nw);rig.position.add(move);
   hist.push(move.clone().divideScalar(Math.max(dt,.005)));if(hist.length>5)hist.shift();vel.set(0,0,0);wasFloor=flo}
+ else if(nw){   // que des mains sur un mur : tu peux pousser pour t'éloigner, mais tu tombes (pas accroché)
+  wmove.divideScalar(nw);rig.position.add(wmove);hist.push(wmove.clone().divideScalar(Math.max(dt,.005)));if(hist.length>5)hist.shift();
+  vel.x=vel.z=0;vel.y=Math.min(vel.y,0)-9.8*dt;rig.position.y+=vel.y*dt;wasFloor=false}
  else{
   if(wasTouch&&hist.length){vel.set(0,0,0);hist.forEach(v=>vel.add(v));vel.divideScalar(hist.length).multiplyScalar(FLING);
    // comme dans les jeux de gorille : en poussant le sol avec les mains tu décolles un peu
@@ -512,7 +520,7 @@ function physics(dt){
    if(vel.length()>MAXV)vel.setLength(MAXV)}
   if(slap.lengthSq()){slap.multiplyScalar(ns>1?.6:1);if(slap.y>0&&vel.y<0)vel.y=0;vel.add(slap);if(vel.length()>MAXV)vel.setLength(MAXV)}
   hist.length=0;vel.y-=9.8*dt;rig.position.addScaledVector(vel,dt)}
- wasTouch=n>0;
+ wasTouch=n>0||nw>0;
  // corps : tête + torse ne rentrent pas dans le décor
  rig.updateMatrixWorld(true);
  const hp=headWorld();
@@ -680,9 +688,28 @@ function netUpdate(dt){if(!NET.peer||!NET.myId)return;if((NET.sendT-=dt)>0)retur
   for(const c of NET.conns.values())if(c.open)try{c.send({t:'all',s:list})}catch(e){}
   applyStates(list)}
  else if(NET.hostConn&&NET.hostConn.open)try{NET.hostConn.send({t:'s',s:myState()})}catch(e){}}
-function nameTag(n){const c=document.createElement('canvas');c.width=512;c.height=128;const g=c.getContext('2d');
- g.fillStyle='rgba(10,8,20,.7)';g.fillRect(0,20,512,88);g.fillStyle='#fff';g.font='800 64px "Baloo 2",sans-serif';g.textAlign='center';g.fillText(n,256,86);
- const s=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c),depthWrite:false}));s.scale.set(.6,.15,1);S.add(s);return s}
+// police pixel 5x7 (lettres A-Z, chiffres) : pseudos en gros pixels au-dessus des têtes
+const PIX={A:'01110100011000111111100011000110001',B:'11110100011000111110100011000111110',C:'01110100011000010000100001000101110',D:'11110100011000110001100011000111110',
+E:'11111100001000011110100001000011111',F:'11111100001000011110100001000010000',G:'01110100011000010111100011000101111',H:'10001100011000111111100011000110001',
+I:'01110001000010000100001000010001110',J:'00111000100001000010000101001001100',K:'10001100101010011000101001001010001',L:'10000100001000010000100001000011111',
+M:'10001110111010110101100011000110001',N:'10001100011100110101100111000110001',O:'01110100011000110001100011000101110',P:'11110100011000111110100001000010000',
+Q:'01110100011000110001101011001001101',R:'11110100011000111110101001001010001',S:'01111100001000001110000010000111110',T:'11111001000010000100001000010000100',
+U:'10001100011000110001100011000101110',V:'10001100011000110001100010101000100',W:'10001100011000110101101011010101010',X:'10001100010101000100010101000110001',
+Y:'10001100010101000100001000010000100',Z:'11111000010001000100010001000011111',0:'01110100011001110101110011000101110',1:'00100011000010000100001000010001110',
+2:'01110100010000100010001000100011111',3:'11111000100010000010000011000101110',4:'00010001100101010010111110001000010',5:'11111100001111000001000011000101110',
+6:'00110010001000011110100011000101110',7:'11111000010001000100010000100001000',8:'01110100011000101110100011000101110',9:'01110100011000101111000010001001100'};
+function nameTag(n,col='#ffffff'){n=String(n||'').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,12)||'USER';
+ const P=4,cw=6,W=(n.length*cw+3)*P,H=(7+4)*P,c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d');
+ g.fillStyle='rgba(8,8,14,.55)';g.fillRect(0,0,W,H);
+ const draw=(dx,dy,fill)=>{g.fillStyle=fill;[...n].forEach((ch,k)=>{const b=PIX[ch];if(!b)return;
+  for(let i=0;i<35;i++)if(b[i]==='1')g.fillRect((2+k*cw+i%5+dx)*P,(2+(i/5|0)+dy)*P,P,P)})};
+ for(const[dx,dy]of[[-1,0],[1,0],[0,-1],[0,1],[1,1]])draw(dx,dy,'#000');draw(0,0,col);   // contour noir puis lettres
+ const t=new THREE.CanvasTexture(c);t.magFilter=t.minFilter=THREE.NearestFilter;t.generateMipmaps=false;
+ const s=new THREE.Sprite(new THREE.SpriteMaterial({map:t,depthWrite:false,transparent:true}));const h=.085;s.scale.set(h*W/H,h,1);S.add(s);return s}
+// ton pseudo au-dessus de ton reflet dans le miroir
+let myTag=null,myTagN='';
+function myTagTick(){if(myTagN!==pseudo){myTagN=pseudo;if(myTag){S.remove(myTag);myTag.material.map.dispose()}myTag=nameTag(pseudo,'#7ff6ff')}
+ myTag.visible=mirror.root.visible;if(myTag.visible){const h=refP(pv.hp);myTag.position.set(h.x,h.y+.32,h.z)}}
 function applyStates(list){const seen=new Set(),names=[];
  for(const raw of list){const s=clean(raw);if(!s)continue;names.push(s.n+(s.id===NET.myId?' (toi)':''));if(s.id===NET.myId)continue;seen.add(s.id);
   let o=others.get(s.id);
@@ -701,7 +728,7 @@ function renderOthers(dt){const k=1-Math.exp(-12*dt);
   const t=o.tgt;for(let i=0;i<3;i++){_v[i].set(t[i*3],t[i*3+1],t[i*3+2]);_qq[i].set(t[9+i*4],t[10+i*4],t[11+i*4],t[12+i*4]).normalize()}
   if(!o.cur)o.cur={v:_v.map(v=>v.clone()),q:_qq.map(q=>q.clone())};
   else for(let i=0;i<3;i++){o.cur.v[i].lerp(_v[i],k);o.cur.q[i].slerp(_qq[i],k)}
-  const[h,l,r]=o.cur.v,[hq,lq,rq]=o.cur.q;poseGorilla(o.G,h,hq,l,lq,r,rq,dt);o.tag.position.set(h.x,h.y+.5,h.z)}}
+  const[h,l,r]=o.cur.v,[hq,lq,rq]=o.cur.q;poseGorilla(o.G,h,hq,l,lq,r,rq,dt);o.tag.position.set(h.x,h.y+.32,h.z)}}
 drawPC();
 window.gorilleNet={join,leave,pcKey,get status(){return netStatus},get players(){return players},get others(){return others.size}};
 
@@ -908,7 +935,7 @@ R.setAnimationLoop(()=>{
   cam.position.set(Math.sin(orbit)*2,1.2,-1.2+Math.cos(orbit)*2);cam.lookAt(0,.75,-1.2);
  }
 
- netUpdate(dt);renderOthers(dt);
+ netUpdate(dt);renderOthers(dt);myTagTick();
  fun(dt,t,R.xr.isPresenting?headWorld():null,R.xr.isPresenting?[hands.left.vis,hands.right.vis]:[]);
  if(R.xr.isPresenting&&(pcRedraw-=dt)<=0){pcRedraw=1;drawPC()}
  // reflet dans le miroir
