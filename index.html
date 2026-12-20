@@ -376,7 +376,7 @@ function arm(A,sh,hand,q,side,yaw){
  // la main suit la direction de l'avant-bras (bien droite) et tourne avec la manette
  // la main reste dans le prolongement du bras (elle peut juste plier un peu au poignet, vers la manette)
  const za=elbow.clone().sub(hand).normalize(),zc=new V3(0,0,1).applyQuaternion(q),qa=new THREE.Quaternion().setFromUnitVectors(za,zc),ang=2*Math.acos(Math.min(1,Math.abs(qa.w)));
- const zf=za.clone().applyQuaternion(new THREE.Quaternion().slerp(qa,ang>.6?.6/ang:1)),uh=new V3(0,1,0).applyQuaternion(q);
+ const zf=za.clone().applyQuaternion(new THREE.Quaternion().slerp(qa,ang>1.3?1.3/ang:1)),uh=new V3(0,1,0).applyQuaternion(q);
  let xa=uh.clone().cross(zf);if(xa.lengthSq()<1e-6)xa.set(1,0,0);xa.normalize();
  A.hand.position.copy(hand);A.hand.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(xa,zf.clone().cross(xa),zf))}
 function poseGorilla(G,hp,hq,lp,lq,rp,rq,dt){
@@ -459,13 +459,13 @@ for(let i=0;i<2;i++){const g=R.xr.getControllerGrip(i);rig.add(g);
 const buzz=(h,v,ms)=>{try{h.src?.gamepad?.hapticActuators?.[0]?.pulse(v,ms)}catch(e){}};
 
 // ================= physique : avancer avec les bras =================
-const HR=.09,MARGIN=.015,MAXV=8,FLING=1.35,ARM=1.5,REACH=CFG.reach,SWING=1.35,SLAP=3.0,SLAPK=.75,SLAPMAX=5.5;
+const HR=.09,MARGIN=.015,MAXV=8,FLING=1.35,ARM=1,REACH=CFG.reach,SWING=1,SLAP=3.0,SLAPK=.75,SLAPMAX=5.5;
 // bras de gorille : les mains vont un peu plus loin que tes vraies mains, pour pousser le sol facilement
 // bras de taille moyenne : la main ne va jamais plus loin que REACH depuis l'épaule
 const handAt=h=>{const side=h===hands.left?-1:1,fw=new V3(0,0,-1).applyQuaternion(cam.quaternion),yaw=Math.atan2(-fw.x,-fw.z);
  const sh=new V3(side*CFG.shoulderW,CFG.shoulderH-CFG.bodyDrop,.05).applyAxisAngle(new V3(0,1,0),yaw).add(cam.position);
  const o=h.grip.position.clone().sub(cam.position).multiplyScalar(ARM).add(cam.position).sub(sh);if(o.lengthSq()<.0025)o.set(0,-1,0);const len=o.length();o.normalize();
- // bras de taille fixe : toujours la même longueur ; l'angle est un peu amplifié pour faire de grands pas
+ // la main du gorille est exactement là où est ta manette (sans amplification)
  const th=Math.acos(Math.max(-1,Math.min(1,-o.y))),ax=new V3(-o.z,0,o.x);
  if(ax.lengthSq()>1e-6){ax.normalize();o.set(0,-1,0).applyAxisAngle(ax,Math.min(th*SWING,2.9))}
  o.setLength(Math.max(.3,Math.min(len,REACH)));   // bras articulé : jamais plus long que le bras, il plie quand la main se rapproche
