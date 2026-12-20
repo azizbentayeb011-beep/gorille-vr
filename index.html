@@ -459,7 +459,7 @@ for(let i=0;i<2;i++){const g=R.xr.getControllerGrip(i);rig.add(g);
 const buzz=(h,v,ms)=>{try{h.src?.gamepad?.hapticActuators?.[0]?.pulse(v,ms)}catch(e){}};
 
 // ================= physique : avancer avec les bras =================
-const HR=.09,MARGIN=.015,MAXV=8,FLING=1.35,ARM=1,REACH=CFG.reach,SWING=1,SLAP=3.0,SLAPK=.75,SLAPMAX=5.5;
+const HR=.09,MARGIN=.015,MAXV=6,FLING=1.05,ARM=1.3,REACH=CFG.reach,SWING=1,SLAP=3.0,SLAPK=.75,SLAPMAX=5.5;
 // bras de gorille : les mains vont un peu plus loin que tes vraies mains, pour pousser le sol facilement
 // bras de taille moyenne : la main ne va jamais plus loin que REACH depuis l'épaule
 const handAt=h=>{const side=h===hands.left?-1:1,fw=new V3(0,0,-1).applyQuaternion(cam.quaternion),yaw=Math.atan2(-fw.x,-fw.z);
@@ -474,7 +474,7 @@ function hit(p,r){for(const b of cols)if(p.x>b.min.x-r&&p.x<b.max.x+r&&p.y>b.min
 function pushOut(p,b,r){const d=[p.x-(b.min.x-r),(b.max.x+r)-p.x,p.y-(b.min.y-r),(b.max.y+r)-p.y,p.z-(b.min.z-r),(b.max.z+r)-p.z];
  let k=0;for(let i=1;i<6;i++)if(d[i]<d[k])k=i;
  if(k==0)p.x=b.min.x-r;else if(k==1)p.x=b.max.x+r;else if(k==2)p.y=b.min.y-r;else if(k==3)p.y=b.max.y+r;else if(k==4)p.z=b.min.z-r;else p.z=b.max.z+r;return k}
-const vel=new V3(),hist=[],LIFT=.3,LIFTMAX=1.2;let wasTouch=false,wasFloor=false;
+const vel=new V3(),hist=[],LIFT=.12,LIFTMAX=.6;let wasTouch=false,wasFloor=false;
 function headWorld(){return new V3().setFromMatrixPosition(cam.matrixWorld)}
 // main sur un mur : elle glisse librement en hauteur (pas d'accroche) et pousse seulement pour t'éloigner du mur
 function wallPush(h,t,acc){h.anchor.y=t.y;const d=h.anchor.clone().sub(t),dn=d.dot(h.n);if(dn<0)d.addScaledVector(h.n,-dn);acc.add(d)}
@@ -529,6 +529,8 @@ function physics(dt){
    rig.position.add(d);c.add(d);hp.add(d);
    const a='xxyyzz'[ax];if(Math.sign(vel[a])!==Math.sign(d[a]))vel[a]=0;
    if(ax==3&&vel.y<=.1){vel.x*=Math.exp(-14*dt);vel.z*=Math.exp(-14*dt)}}}   // au sol : tu ne glisses pas
+ // près du sol (pas en plein saut) : on freine fort, tu ne glisses pas
+ if(!wasTouch&&hp.y<.92&&vel.y<=.5){const k=Math.exp(-22*dt);vel.x*=k;vel.z*=k}
  if(rig.position.y+cam.position.y<-3)respawn();
  // mains visibles : collées à la surface quand elles poussent
  rig.updateMatrixWorld(true);
