@@ -275,6 +275,11 @@ const ACC_M=(()=>{const tex=(w,h,f)=>{const c=document.createElement('canvas');c
    g.fillStyle='#1d1e24';g.font='900 84px "Baloo 2", sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText('G',64,70)})}),
   medal:ph({color:0xffffff,specular:0xfff3c0,shininess:200,map:tex(128,128,g=>{g.fillStyle='#f2b52a';g.fillRect(0,0,128,128);g.strokeStyle='#a87512';g.lineWidth=8;g.beginPath();g.arc(64,64,52,0,7);g.stroke();
    g.fillStyle='#a87512';g.font='900 72px "Baloo 2", sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText('G',64,70)})})}})();
+const HGLOW=new THREE.MeshBasicMaterial({color:0x43e8ff});
+const EMBLEM=new THREE.MeshBasicMaterial({transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,map:(()=>{const c=document.createElement('canvas');c.width=c.height=256;const g=c.getContext('2d');
+ g.shadowColor='#43e8ff';g.shadowBlur=24;g.strokeStyle='#9ffaff';g.lineCap='round';g.lineWidth=16;
+ for(const d of[-1,0,1]){g.beginPath();g.moveTo(128+d*52-28,50);g.lineTo(128+d*52+22,206);g.stroke()}   // trois griffures
+ g.lineWidth=8;g.beginPath();g.arc(128,128,108,0,7);g.stroke();return new THREE.CanvasTexture(c)})()});
 function makeGorilla(fur=furMat){
  const face=rimLight(new THREE.MeshToonMaterial({map:skinTex,gradientMap:toonRamp}),.2),chest=face,
   palmM=new THREE.MeshToonMaterial({map:skinTex,gradientMap:toonRamp,polygonOffset:true,polygonOffsetFactor:-1}),
@@ -286,11 +291,12 @@ function makeGorilla(fur=furMat){
  const rim=lam(0x4a4f57),iris=new THREE.MeshPhongMaterial({color:0x7a4320,shininess:80,specular:0x553322}),
   gold=ACC_M.gold,lens=ACC_M.lens,capM=ACC_M.cap,capA=ACC_M.capA,frame=ACC_M.frame,gem=ACC_M.ruby,gemB=ACC_M.saph,gemG=ACC_M.emer,velvet=ACC_M.velvet;
  P(headGeo,fur,[.4,.44,.4],head,[0,.03,.03]);                    // crâne rond
-const crest=new THREE.Group();head.add(crest);
+const crest=new THREE.Group();head.add(crest);const ribs=[];
  // bandeau de ninja : tour de tête rouge et deux rubans qui pendent derrière
  {const rib=new THREE.MeshToonMaterial({color:0xd01f3a,gradientMap:toonRamp}),bx=new THREE.BoxGeometry(1,1,1);
   P(new THREE.CylinderGeometry(.5,.5,1,32,1,true,Math.PI+1.05,Math.PI*2-2.1),rib,[.445,.055,.445],head,[0,.075,.035]);
-  for(const s of[-1,1])P(bx,rib,[.05,.012,.2],head,[.035*s,.03,.31],[-.9,s*.35,s*.15])}
+  for(const s of[-1,1]){const r=new THREE.Group();r.position.set(.035*s,.06,.24);head.add(r);   // rubans longs qui flottent
+   P(bx,rib,[.05,.012,.2],r,[0,-.04,.09],[-.5,s*.15,s*.1]);P(bx,rib,[.045,.011,.16],r,[0,-.1,.24],[-.25,s*.2,s*.1]);ribs.push(r)}}
  // crête de fourrure plaquée vers l'arrière : look stylé
  for(let i=0;i<4;i++){const z=-.1+i*.08;
   P(coneGeo,fur,[.07-i*.008,.2-i*.02,.045],crest,[0,.25-i*.012,z+.04],[.95+i*.15,0,0])}
@@ -334,6 +340,19 @@ const crest=new THREE.Group();head.add(crest);
  P(uvScale(new THREE.LatheGeometry([[.001,.16],[.12,.18],[.15,.22],[.135,.27],[.115,.32],[.105,.37],[.1,.41],[.07,.44],[.001,.45]].map(([x,y])=>new THREE.Vector2(x,y)),32),3,1),fur,[1,1,.9],body,[0,0,.01]);
  P(sph,chest,[.4,.36,.1],body,[0,.04,-.185]);                                            // grand plastron gris (poitrine musclée)
  P(sph,fur,[.5,.3,.32],body,[0,.22,.07]);                                                // dos et trapèzes musclés
+ // ---- style NINJA : emblème lumineux, ceinture, katana dans le dos ----
+ const glow=new THREE.MeshBasicMaterial({color:0x43e8ff}),steel=new THREE.MeshPhongMaterial({color:0xcfd6e0,specular:0xffffff,shininess:160}),
+  dark=new THREE.MeshToonMaterial({color:0x111216,gradientMap:toonRamp}),red=new THREE.MeshToonMaterial({color:0xd01f3a,gradientMap:toonRamp});
+ P(new THREE.PlaneGeometry(1,1),EMBLEM,[.22,.22,1],body,[0,.06,-.29],[.05,Math.PI,0]);   // emblème lumineux sur la poitrine
+ P(new THREE.TorusGeometry(.5,.05,8,40),red,[.5,.4,.44],body,[0,-.2,0],[Math.PI/2,0,0]);            // ceinture rouge
+ P(new THREE.BoxGeometry(1,1,1),glow,[.05,.04,.02],body,[0,-.2,-.225]);                                // boucle lumineuse
+ const kat=new THREE.Group();kat.position.set(0,.05,.36);kat.rotation.z=.75;body.add(kat);          // katana en travers du dos
+ P(new THREE.CylinderGeometry(.5,.5,1,10),dark,[.06,.75,.045],kat,[0,-.08,0]);                       // fourreau
+ P(new THREE.CylinderGeometry(.5,.5,1,10),red,[.065,.04,.05],kat,[0,.12,0]);
+ P(new THREE.CylinderGeometry(.5,.5,1,12),glow,[.14,.022,.1],kat,[0,.3,0]);                          // garde lumineuse
+ P(new THREE.CylinderGeometry(.5,.5,1,8),red,[.045,.24,.045],kat,[0,.44,0]);                          // poignée
+ for(let i=0;i<4;i++)P(new THREE.BoxGeometry(1,1,1),dark,[.05,.012,.05],kat,[0,.35+i*.055,0],[0,.8,0]);
+ P(sph,steel,[.03,.03,.03],kat,[0,.57,0]);
  const chain=new THREE.Group();body.add(chain);
  // grosse chaîne à maillons + médaillon gravé
  const ring=new THREE.Group();ring.position.set(0,.25,-.01);ring.rotation.x=-.5;chain.add(ring);
@@ -348,6 +367,8 @@ const crest=new THREE.Group();head.add(crest);
   P(sph,fur,[.1,.09,.1],h,[0,0,.06]);                                 // poignet
   P(new THREE.CylinderGeometry(.5,.5,1,20,1,true),wrap,[.108,.03,.108],h,[0,0,.05],[Math.PI/2,0,0]);   // bande rouge
   P(new THREE.CylinderGeometry(.5,.5,1,20,1,true),wrap,[.104,.022,.104],h,[0,0,.085],[Math.PI/2,0,0]);
+  P(new THREE.TorusGeometry(.5,.08,6,24),HGLOW,[.112,.112,.112],h,[0,0,.068]);                       // anneau lumineux au poignet
+  for(const x of[-.038,0,.038])P(new THREE.BoxGeometry(1,1,1),HGLOW,[.012,.006,.03],h,[x,.035,-.07]);   // traits lumineux sur les phalanges
   P(sph,fur,[.125,.068,.13],h,[0,0,-.012]);                           // paume
   P(sph,palmM,[.1,.03,.105],h,[0,-.022,-.015]);                       // gris dans la paume
   [[-.038,.05],[0,.056],[.038,.05]].forEach(([x,l])=>{                 // 3 doigts
@@ -362,7 +383,7 @@ const crest=new THREE.Group();head.add(crest);
  const L=mkArm(-1),Rt=mkArm(1);
  const bands=[L,Rt].map(A=>A.hand.children.find(o=>o.userData.acc));
  outline(root,[fur,face]);
- return{root,head,body,L,Rt,yaw:0,crest,acc:{casquette:[cap],lunettes:[glasses],couronne:[crown],chaine:[chain],bracelets:bands}}}
+ return{root,head,body,L,Rt,yaw:0,crest,ribs,acc:{casquette:[cap],lunettes:[glasses],couronne:[crown],chaine:[chain],bracelets:bands}}}
 const up=new V3(0,1,0);const tmpE=new THREE.Euler();
 function stretch(seg,a,b,th){const d=b.clone().sub(a),l=d.length();if(l<.001)return;
  seg.position.copy(a).add(b).multiplyScalar(.5);seg.quaternion.setFromUnitVectors(up,d.clone().normalize());seg.scale.set(th,l/2,th)}
@@ -390,7 +411,9 @@ function poseGorilla(G,hp,hq,lp,lq,rp,rq,dt){
  const sL=new V3(-CFG.shoulderW,CFG.shoulderH,.05).applyAxisAngle(up,G.yaw).add(G.body.position);
  const sR=new V3(CFG.shoulderW,CFG.shoulderH,.05).applyAxisAngle(up,G.yaw).add(G.body.position);
  const lim=(s,p)=>{const o=p.clone().sub(s);if(o.lengthSq()<1e-4)o.set(0,-1,0);const l=o.length();return o.setLength(Math.max(.22,Math.min(l,CFG.reach))).add(s)};   // le bras ne s'étire jamais : il plie au coude
- arm(G.L,sL,lim(sL,lp),lq,-1,G.yaw);arm(G.Rt,sR,lim(sR,rp),rq,1,G.yaw)}
+ arm(G.L,sL,lim(sL,lp),lq,-1,G.yaw);arm(G.Rt,sR,lim(sR,rp),rq,1,G.yaw);
+ const tt=performance.now()/1000,spd=G===me||G===mirror?Math.min(1,(window._spd||0)/4):0;
+ G.ribs.forEach((r,i)=>{r.rotation.x=-.2-spd*.9+Math.sin(tt*6+i*2)*(.12+spd*.25);r.rotation.y=Math.sin(tt*4.3+i)*.15})}
 const me=makeGorilla(),mirror=makeGorilla();
 // couleurs : boutons dans le menu + boules à toucher en VR devant le miroir
 $('cols').innerHTML=COLORS.map(([n,c])=>`<button data-c="${c}" style="background:${c}" aria-label="${n}" title="${n}"></button>`).join('');
@@ -462,6 +485,7 @@ for(let i=0;i<2;i++){const g=R.xr.getControllerGrip(i);rig.add(g);
 const buzz=(h,v,ms)=>{try{h.src?.gamepad?.hapticActuators?.[0]?.pulse(v,ms)}catch(e){}};
 
 // ================= physique : avancer avec les bras =================
+var TURBO=0;const MX=()=>TURBO>0?8.5:6;
 const HR=.09,MARGIN=.015,MAXV=6,FLING=1.2,ARM=1.15,ARMDOWN=1.6,REACH=CFG.reach,SWING=1,SLAP=3.0,SLAPK=.75,SLAPMAX=5.5;
 // bras de gorille : les mains vont un peu plus loin que tes vraies mains, pour pousser le sol facilement
 // bras de taille moyenne : la main ne va jamais plus loin que REACH depuis l'épaule
@@ -505,7 +529,7 @@ function physics(dt){
      imp=new V3(0,Math.min(2.6,.5+into*.55),0).addScaledVector(dir,Math.min(2.4,.4+into*.6))}
     else imp=n3.multiplyScalar(into*SLAPK).addScaledVector(tang,-SLAPK*.6);
     if(imp.length()>SLAPMAX)imp.setLength(SLAPMAX);
-    slap.add(imp);ns++;h.cool=.16;buzz(h,.8,40);snd(90,.12,'sine',.16);dust(t.clone().setY(Math.max(.05,t.y)),10);if(nrm[1]===1)shock(t);continue}
+    slap.add(imp);ns++;h.cool=.16;buzz(h,.8,40);snd(90,.12,'sine',.16);dust(t.clone().setY(Math.max(.05,t.y)),10);if(nrm[1]===1){shock(t);if(into>4.2)bigSlap(t)}continue}
    if(b){h.touch=true;h.anchor.copy(t);const ax=pushOut(h.anchor,b,HR);h.wall=ax!==3;h.n=new V3(...[[-1,0,0],[1,0,0],[0,-1,0],[0,1,0],[0,0,-1],[0,0,1]][ax]);
     if(h.wall){wallPush(h,t,wmove);nw++}else{move.add(h.anchor.clone().sub(t));n++;if(h.anchor.y<.2)flo=true}
     if(performance.now()-(h.offT||0)>150){if(h.anchor.y<.2)dust(h.anchor.clone(),5);const sp=Math.min(1,vel.length()/5+.25);buzz(h,sp*.6,25);snd(120+Math.random()*40,.08,'sine',.05+sp*.1)}}}
@@ -518,11 +542,11 @@ function physics(dt){
   wmove.divideScalar(nw);rig.position.add(wmove);hist.push(wmove.clone().divideScalar(Math.max(dt,.005)));if(hist.length>5)hist.shift();
   vel.x=vel.z=0;vel.y=Math.min(vel.y,0)-9.8*dt;rig.position.y+=vel.y*dt;wasFloor=false}
  else{
-  if(wasTouch&&hist.length){vel.set(0,0,0);hist.forEach(v=>vel.add(v));vel.divideScalar(hist.length).multiplyScalar(FLING);
+  if(wasTouch&&hist.length){vel.set(0,0,0);hist.forEach(v=>vel.add(v));vel.divideScalar(hist.length).multiplyScalar(FLING*(TURBO>0?1.35:1));
    // comme dans les jeux de gorille : en poussant le sol avec les mains tu décolles un peu
    if(wasFloor){const hz=Math.hypot(vel.x,vel.z);vel.y=Math.min(2.6,Math.max(vel.y,0))+Math.min(LIFTMAX,hz*LIFT)}
-   if(vel.length()>MAXV)vel.setLength(MAXV)}
-  if(slap.lengthSq()){slap.multiplyScalar(ns>1?.6:1);if(slap.y>0&&vel.y<0)vel.y=0;vel.add(slap);if(vel.length()>MAXV)vel.setLength(MAXV)}
+   if(vel.length()>MX())vel.setLength(MX())}
+  if(slap.lengthSq()){slap.multiplyScalar(ns>1?.6:1);if(slap.y>0&&vel.y<0)vel.y=0;vel.add(slap);if(vel.length()>MX())vel.setLength(MX())}
   hist.length=0;vel.y-=9.8*dt;rig.position.addScaledVector(vel,dt)}
  wasTouch=n>0||nw>0;
  // corps : tête + torse ne rentrent pas dans le décor
@@ -760,7 +784,7 @@ const ent=new THREE.Group();S.add(ent);
   const m=new THREE.Mesh(new THREE.CylinderGeometry(.035,.025,1.3,8),dark);m.position.y=-.65;a.add(m);return a});
  for(const x of[-.1,.1])add(new THREE.CylinderGeometry(.06,.04,.5,8),dark,[x,.25,0])}
 ent.position.set(NX0+NG-1.5,0,NZ0+NG-1.5);
-const E={path:null,goal:null,next:null,re:0,chase:false,wait:6,scare:0,heart:0};
+const E={path:null,goal:null,next:null,re:0,chase:false,wait:6,scare:0,heart:0,stun:0,stunCool:0};
 function farCell(from){if(!walk)buildNav();const[i,j]=cellOf(from),d=bfs(i,j);let best=-1,bk=0;for(let k=0;k<d.length;k++)if(d[k]>best){best=d[k];bk=k}return cellC(bk/NG|0,bk%NG)}
 // image qui surgit devant les yeux quand il t'attrape
 const scareTex=(()=>{const c=document.createElement('canvas');c.width=c.height=512;const g=c.getContext('2d');
@@ -775,7 +799,9 @@ function scream(){try{ac=ac||new AudioContext();const n=ac.sampleRate,b=ac.creat
  const s=ac.createBufferSource(),f=ac.createBiquadFilter(),g=ac.createGain();s.buffer=b;f.type='bandpass';f.Q.value=3;
  f.frequency.setValueAtTime(700,ac.currentTime);f.frequency.exponentialRampToValueAtTime(2400,ac.currentTime+.8);
  g.gain.setValueAtTime(.5,ac.currentTime);g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+1);s.connect(f).connect(g).connect(ac.destination);s.start()}catch(e){}}
-function updateEntity(dt,t,hp){if(!walk)buildNav();
+function updateEntity(dt,t,hp){if(!walk)buildNav();E.stunCool-=dt;
+ if(E.stun>0){E.stun-=dt;ent.visible=true;ent.rotation.y+=dt*9;ent.position.y=.04+Math.abs(Math.sin(t*14))*.06;   // étourdi : il tourne sur lui-même
+  stars.visible=E.stun>0;stars.position.set(ent.position.x,2.15,ent.position.z);stars.rotation.y=t*5;return}stars.visible=false;
  const inSafe=hp&&inClear(hp.x,hp.z),pd=hp?Math.hypot(hp.x-ent.position.x,hp.z-ent.position.z):99;
  if(E.wait>0){E.wait-=dt;ent.visible=false;return}ent.visible=true;
  E.chase=!!hp&&!inSafe&&pd<16;
@@ -883,14 +909,47 @@ function gameTick(dt,t,hp,hs){
  for(const o of orbs)if(!o.userData.got&&near(o.position,.32)){o.userData.got=true;o.visible=false;GM.got++;
   [660,880,1320].forEach((f,i)=>setTimeout(()=>snd(f,.12,'triangle',.12),i*60));for(const k in hands)buzz(hands[k],.6,60);
   sparkle(o.position,0xffd23a);
-  say(GM.got>=ORBS?'TOUS LES ORBES !':`ORBE ${GM.got} / ${ORBS}`,GM.got>=ORBS?'Le portail est ouvert : cours !':"L'Entité devient plus rapide…")}
+  if(!orbCombo()&&GM.got<ORBS)say(`ORBE ${GM.got} / ${ORBS}`,'enchaîne vite pour un COMBO !');else if(GM.got>=ORBS)say(GM.got>=ORBS?'TOUS LES ORBES !':`ORBE ${GM.got} / ${ORBS}`,GM.got>=ORBS?'Le portail est ouvert : cours !':"L'Entité devient plus rapide…")}
  if(open&&Math.hypot(hp.x-portal.position.x,hp.z-portal.position.z)<.9&&hp.y<2.2){GM.won=6;
   const rec=!GM.best||GM.t<GM.best;if(rec){GM.best=GM.t;try{localStorage.setItem('gorille-chrono',GM.best)}catch(e){}}
   say('TU AS GAGNÉ !',`temps ${fmtC(GM.t)}${rec?'  NOUVEAU RECORD !':'  record '+fmtC(GM.best)}`,'#7dff9a',6);
   [523,659,784,1047,1319].forEach((f,i)=>setTimeout(()=>snd(f,.25,'square',.08),i*120));
   const cs=[0xff4d4d,0xffd23a,0x4dd2ff,0x7dff9a,0xd36bff];for(let i=0;i<5;i++)setTimeout(()=>sparkle(hp.clone().add(new V3(0,.4,0)),cs[i],12),i*90);
   E.wait=6;ent.visible=false;ent.position.copy(farCell(new V3(0,0,1.5)))}}
-function fun(dt,t,hp,hs){fxTick(dt);scareTick(dt);gameTick(dt,t,E.scare>0?null:hp,hs);if(E.scare>0)return;updateEntity(dt,t,hp);if(hp){padTick(dt,t,hp,hs);surv+=dt}}
+// ================= ACTION : combo, turbo, gros coup qui étourdit l'Entité, traînées de vitesse =================
+// étoiles qui tournent au-dessus de l'Entité quand elle est étourdie
+const stars=new THREE.Group();stars.visible=false;S.add(stars);
+{const sm=new THREE.MeshBasicMaterial({color:0xffe14d}),sg=new THREE.OctahedronGeometry(.09,0);for(let i=0;i<5;i++){const m=new THREE.Mesh(sg,sm);const a=i/5*Math.PI*2;m.position.set(Math.cos(a)*.38,Math.sin(i*2)*.05,Math.sin(a)*.38);stars.add(m)}}
+function bigSlap(p){if(E.stunCool>0||E.wait>0||E.scare>0)return;const d=Math.hypot(p.x-ent.position.x,p.z-ent.position.z);
+ shock(p);setTimeout(()=>shock(p),90);
+ if(d<3){E.stun=3;E.stunCool=7;E.path=null;snd(70,.4,'sawtooth',.18);setTimeout(()=>snd(1400,.15,'square',.06),120);sparkle(ent.position.clone().setY(1.6),0xffe14d,22);
+  say('ÉTOURDIE !','Le gros coup au sol a sonné l\'Entité : fuis !','#ffe14d',2.6)}}
+// orbes TURBO bleus : 6 secondes de vitesse folle
+const TURBOS=[];{const tm=new THREE.MeshBasicMaterial({color:0x43e8ff}),tg=new THREE.OctahedronGeometry(.14,0);let tries=0;
+ while(TURBOS.length<5&&tries++<800){const i=rnd()*NG|0,j=rnd()*NG|0;if(!walk[i][j])continue;const c=cellC(i,j).setY(.5);
+  if(c.length()<5||orbs.some(o=>o.userData.home.distanceTo(c)<3)||TURBOS.some(q=>q.position.distanceTo(c)<6))continue;
+  const g=new THREE.Group();g.position.copy(c);back.add(g);const core=new THREE.Mesh(tg,tm);g.add(core);
+  const halo=new THREE.Sprite(new THREE.SpriteMaterial({map:haloTex,color:0x43e8ff,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending}));halo.scale.setScalar(1.1);g.add(halo);
+  const ring=new THREE.Mesh(new THREE.TorusGeometry(.22,.015,6,28),tm);g.add(ring);g.userData={core,ring,off:0,home:c.clone()};TURBOS.push(g)}}
+// traînées lumineuses derrière les mains quand tu cours vite
+const trailM=haloTex?new THREE.SpriteMaterial({map:haloTex,color:0x43e8ff,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending}):null;
+const trail=[...Array(70)].map(()=>{const m=new THREE.Sprite(trailM.clone());m.visible=false;m.userData.life=0;S.add(m);return m});let trailI=0;const lastH=[null,null];
+let comboN=0,comboT=0;
+function turboOn(sec,txt,sub){TURBO=Math.max(TURBO,sec);say(txt,sub,'#43e8ff',2.2);[440,660,990,1320].forEach((f,i)=>setTimeout(()=>snd(f,.1,'square',.06),i*45));for(const k in hands)buzz(hands[k],.9,120)}
+function actionTick(dt,t,hp,hs){
+ TURBO=Math.max(0,TURBO-dt);comboT-=dt;if(comboT<=0)comboN=0;
+ for(const g of TURBOS){const u=g.userData;u.core.rotation.set(t*2,t*3,0);u.ring.rotation.set(Math.PI/2,0,t*4);g.position.y=u.home.y+Math.sin(t*3+u.home.x)*.08;
+  if(u.off>0){u.off-=dt;g.visible=u.off<=0;continue}
+  if(hp&&(g.position.distanceTo(hp)<.5||hs.some(h=>h&&g.position.distanceTo(h)<.3))){u.off=25;g.visible=false;sparkle(g.position,0x43e8ff,20);turboOn(6,'TURBO !','6 secondes de vitesse : fonce !')}}
+ // traînées : quand une main bouge vite (ou en turbo)
+ const sp=Math.hypot(vel.x,vel.z);window._spd=sp;
+ hs.forEach((h,i)=>{if(!h)return;const l=lastH[i];const hv=l?h.distanceTo(l)/Math.max(dt,.005):0;lastH[i]=(l||new V3()).copy(h);
+  if(hv>2.2||(TURBO>0&&sp>1)||sp>3.2){const m=trail[trailI++%trail.length];m.visible=true;m.position.copy(h);m.userData.life=.35;
+   m.material.color.set(TURBO>0?0x7ff6ff:0x43e8ff)}});
+ for(const m of trail)if(m.visible){m.userData.life-=dt;const k=m.userData.life/.35;if(k<=0){m.visible=false;continue}m.scale.setScalar(.06+.16*k);m.material.opacity=k*.9}}
+// combo : appelé quand on ramasse un orbe
+function orbCombo(){comboN=comboT>0?comboN+1:1;comboT=7;if(comboN>=2){turboOn(2+comboN*1.2,'COMBO x'+comboN+' !','turbo bonus : continue !');return true}return false}
+function fun(dt,t,hp,hs){fxTick(dt);actionTick(dt,t,E.scare>0?null:hp,hs);scareTick(dt);gameTick(dt,t,E.scare>0?null:hp,hs);if(E.scare>0)return;updateEntity(dt,t,hp);if(hp){padTick(dt,t,hp,hs);surv+=dt}}
 
 // ================= VR =================
 if(navigator.xr?.isSessionSupported)navigator.xr.isSessionSupported('immersive-vr').then(ok=>{if(ok)$('vr').hidden=false}).catch(()=>{});
