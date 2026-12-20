@@ -171,7 +171,7 @@ function noiseTex(base,dark,light,n){const c=document.createElement('canvas');c.
 // reflet doux sur les bords (contre-jour) pour un rendu plus « pro »
 function rimLight(m,k=.3){m.onBeforeCompile=sh=>{sh.fragmentShader=sh.fragmentShader.replace('#include <dithering_fragment>',
  '#include <dithering_fragment>\n float rimF=1.0-abs(dot(normalize(vNormal),normalize(vViewPosition)));gl_FragColor.rgb+=pow(rimF,2.5)*'+k.toFixed(2)+'*vec3(1.0,0.93,0.82);')};return m}
-const skinTex=noiseTex('#b4b8bf','#878b92','#dfe2e6',700);
+const skinTex=noiseTex('#5d636f','#41464f','#878d99',700);
 // torse arrondi (profil tourné autour de l'axe vertical)
 const uvScale=(g,u,v)=>{const a=g.attributes.uv;for(let i=0;i<a.count;i++)a.setXY(i,a.getX(i)*u,a.getY(i)*v);return g};
 // même taille de taches que sur les bras
@@ -213,9 +213,9 @@ outlineMat.onBeforeCompile=sh=>{sh.vertexShader=sh.vertexShader.replace('#includ
  'vec4 mvPosition=modelViewMatrix*vec4(transformed,1.0);mvPosition.xyz+=normalize(normalMatrix*normal)*0.007;gl_Position=projectionMatrix*mvPosition;')};
 function outline(root,mats){const list=[];root.traverse(o=>{if(o.isMesh&&mats.includes(o.material))list.push(o)});
  for(const o of list){const c=new THREE.Mesh(o.geometry,outlineMat);c.frustumCulled=false;o.add(c)}}
-let furColor='#c8261e';try{furColor=localStorage.getItem('gorille-couleur')||furColor}catch(e){}
+let furColor='#24242a';try{furColor=localStorage.getItem('gorille-couleur-ninja')||furColor}catch(e){}   // ninja de l'ombre : noir par défaut
 function setFur(h){furColor=h;furMat.map?.dispose();furMat.map=noiseTex(h,mix(h,0,.45),mix(h,255,.35),1100);furMat.needsUpdate=true;
- try{localStorage.setItem('gorille-couleur',h)}catch(e){}
+ try{localStorage.setItem('gorille-couleur-ninja',h)}catch(e){}
  document.querySelectorAll('#cols button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.c===h))}
 // texture du visage : dessinée une fois, posée sur un morceau de sphère devant la tête
 // tête ronde, un peu plus large aux joues ; le visage est peint sur un morceau de la même forme
@@ -228,34 +228,26 @@ const headShape=g=>{const p=g.attributes.position,v=new V3();
  g.computeVertexNormals();return g};
 const headGeo=headShape(new THREE.SphereGeometry(.5,18,14));
 const faceGeo=headShape(new THREE.SphereGeometry(.5,40,32,Math.PI*1.5-1.18,2.36,Math.PI/2-1.12,2.3));
-const faceMat=(()=>{const c=document.createElement('canvas');c.width=c.height=512;const g=c.getContext('2d');
- // visage cartoon simple : gris clair, gros contour noir, grands yeux brillants (notre propre dessin)
- const shape=k=>{g.beginPath();for(let i=0;i<=72;i++){const q=i/72*Math.PI*2,c=Math.cos(q),n=Math.sin(q);
-   const d=Math.pow(Math.pow(Math.abs(c),3)+Math.pow(Math.abs(n),3),-1/3);
-   g[i?"lineTo":"moveTo"](256+c*d*(150+k)*(1+.1*n),255+n*d*(168+k))}g.fill()};
- g.save();g.translate(256,256);g.scale(.88,.88);g.translate(-256,-256);
- g.fillStyle='#111214';shape(18);g.fillStyle='#b4b8bf';shape(0);
+const faceMat=(()=>{const mk=()=>{const c=document.createElement('canvas');c.width=c.height=512;return c};
+ // visage NINJA DE L'OMBRE : bandeau noir et rouge, yeux cyan qui brillent dans le noir
+ const c=mk(),g=c.getContext('2d'),ce=mk(),ge=ce.getContext('2d');ge.fillStyle='#000';ge.fillRect(0,0,512,512);
+ const shape=(k,ctx)=>{ctx.beginPath();for(let i=0;i<=72;i++){const q=i/72*Math.PI*2,cc=Math.cos(q),n=Math.sin(q);
+   const d=Math.pow(Math.pow(Math.abs(cc),3)+Math.pow(Math.abs(n),3),-1/3);ctx[i?"lineTo":"moveTo"](256+cc*d*(150+k)*(1+.1*n),255+n*d*(168+k))}ctx.fill()};
+ for(const ctx of[g,ge]){ctx.save();ctx.translate(256,256);ctx.scale(.88,.88);ctx.translate(-256,-256)}
+ g.fillStyle='#0b0c0f';shape(18,g);g.fillStyle='#454b57';shape(0,g);
  g.globalCompositeOperation='source-atop';
- for(let i=0;i<1600;i++){g.fillStyle=Math.random()<.5?'rgba(120,124,132,.2)':'rgba(235,238,242,.2)';g.beginPath();g.arc(Math.random()*512,Math.random()*512,2+Math.random()*5,0,7);g.fill()}
- g.globalCompositeOperation='source-over';
- g.lineCap=g.lineJoin='round';
- const eye=(x,y,d)=>{   // grand œil rond un peu penché, iris noisette et deux reflets
-  g.save();g.translate(x,y);g.rotate(d*.12);
-  g.fillStyle='#111214';g.beginPath();g.ellipse(0,0,50,58,0,0,7);g.fill();
-  g.fillStyle='#fbfbf8';g.beginPath();g.ellipse(0,0,41,49,0,0,7);g.fill();
-  g.fillStyle='#5a3418';g.beginPath();g.ellipse(4*d,8,27,32,0,0,7);g.fill();
-  g.fillStyle='#0c0c0d';g.beginPath();g.ellipse(4*d,10,15,19,0,0,7);g.fill();
-  g.fillStyle='#fff';g.beginPath();g.ellipse(4*d-9,-6,9,11,0,0,7);g.fill();g.beginPath();g.arc(4*d+10,22,4,0,7);g.fill();
-  g.restore()};
- eye(190,222,-1);eye(322,222,1);
- g.strokeStyle='#111214';g.lineWidth=10;   // petits sourcils arrondis
- for(const d of[-1,1]){g.beginPath();g.arc(256+d*68,176,34,Math.PI*(d<0?1.2:1.45),Math.PI*(d<0?1.55:1.8));g.stroke()}
- g.fillStyle='#111214';g.beginPath();g.moveTo(240,294);g.quadraticCurveTo(256,286,272,294);g.quadraticCurveTo(256,312,240,294);g.fill();   // petit nez en cœur
- g.lineWidth=9;g.beginPath();g.moveTo(206,350);g.quadraticCurveTo(256,398,306,350);g.stroke();   // grand sourire
- g.lineWidth=6;g.beginPath();g.moveTo(200,342);g.lineTo(212,356);g.moveTo(312,342);g.lineTo(300,356);g.stroke();   // fossettes
- g.restore();
- const t=new THREE.CanvasTexture(c);
- return new THREE.MeshToonMaterial({map:t,gradientMap:toonRamp,transparent:true,alphaTest:.5,polygonOffset:true,polygonOffsetFactor:-2})})();
+ for(let i=0;i<1400;i++){g.fillStyle=Math.random()<.5?'rgba(20,22,28,.2)':'rgba(120,128,144,.15)';g.beginPath();g.arc(Math.random()*512,Math.random()*512,2+Math.random()*5,0,7);g.fill()}
+ g.fillStyle='#111216';g.fillRect(0,170,512,96);g.fillStyle='#d01f3a';g.fillRect(0,170,512,10);g.fillRect(0,256,512,10);   // bandeau
+ g.globalCompositeOperation='source-over';g.lineCap=g.lineJoin='round';
+ for(const d of[-1,1]){const x=256+d*66,y=218;   // yeux plissés en fente
+  const path=ctx=>{ctx.beginPath();ctx.moveTo(x-44*d,y-10);ctx.lineTo(x+46*d,y-20);ctx.lineTo(x+40*d,y+8);ctx.quadraticCurveTo(x,y+18,x-44*d,y-10);ctx.fill()};
+  g.fillStyle='#7ff6ff';path(g);ge.fillStyle='#43e8ff';path(ge);
+  for(const ctx of[g,ge]){ctx.strokeStyle='#43e8ff';ctx.lineWidth=5;   // marques sur les joues
+   ctx.beginPath();ctx.moveTo(256+d*110,300);ctx.lineTo(256+d*140,330);ctx.stroke();ctx.beginPath();ctx.moveTo(256+d*100,322);ctx.lineTo(256+d*128,352);ctx.stroke()}}
+ g.fillStyle='#0b0c0f';for(const x of[240,272]){g.beginPath();g.ellipse(x,302,8,5,0,0,7);g.fill()}
+ g.strokeStyle='#0b0c0f';g.lineWidth=7;g.beginPath();g.moveTo(226,360);g.lineTo(290,352);g.stroke();
+ g.restore();ge.restore();
+ return new THREE.MeshToonMaterial({map:new THREE.CanvasTexture(c),emissive:0xffffff,emissiveMap:new THREE.CanvasTexture(ce),gradientMap:toonRamp,transparent:true,alphaTest:.5,polygonOffset:true,polygonOffsetFactor:-2})})();
 const ACC_M=(()=>{const tex=(w,h,f)=>{const c=document.createElement('canvas');c.width=w;c.height=h;f(c.getContext('2d'));return new THREE.CanvasTexture(c)};
  const ph=(o)=>new THREE.MeshPhongMaterial(o);
  return{
@@ -282,6 +274,10 @@ function makeGorilla(fur=furMat){
   gold=ACC_M.gold,lens=ACC_M.lens,capM=ACC_M.cap,capA=ACC_M.capA,frame=ACC_M.frame,gem=ACC_M.ruby,gemB=ACC_M.saph,gemG=ACC_M.emer,velvet=ACC_M.velvet;
  P(headGeo,fur,[.4,.44,.4],head,[0,.03,.03]);                    // crâne rond
 const crest=new THREE.Group();head.add(crest);
+ // bandeau de ninja : tour de tête rouge et deux rubans qui pendent derrière
+ {const rib=new THREE.MeshToonMaterial({color:0xd01f3a,gradientMap:toonRamp}),bx=new THREE.BoxGeometry(1,1,1);
+  P(new THREE.CylinderGeometry(.5,.5,1,32,1,true,Math.PI+1.05,Math.PI*2-2.1),rib,[.445,.055,.445],head,[0,.075,.035]);
+  for(const s of[-1,1])P(bx,rib,[.05,.012,.2],head,[.035*s,.03,.31],[-.9,s*.35,s*.15])}
  // crête de fourrure plaquée vers l'arrière : look stylé
  for(let i=0;i<4;i++){const z=-.1+i*.08;
   P(coneGeo,fur,[.07-i*.008,.2-i*.02,.045],crest,[0,.25-i*.012,z+.04],[.95+i*.15,0,0])}
