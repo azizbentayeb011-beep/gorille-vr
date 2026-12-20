@@ -188,6 +188,19 @@ function makeTube(mat){
  g.setAttribute('position',new THREE.BufferAttribute(pos,3));g.setAttribute('uv',new THREE.BufferAttribute(uv,2));g.setIndex(idx);
  const m=new THREE.Mesh(g,mat);m.frustumCulled=false;return m}
 const _p=new V3(),_t=new V3(),_n=new V3(),_b=new V3(),_c=new V3();
+// tube en deux parties droites (bras et avant-bras) reliées au coude
+function jointTube(m,a,c,b){
+ const pos=m.geometry.attributes.position.array,t1=c.clone().sub(a).normalize(),t2=b.clone().sub(c).normalize();
+ for(let i=0;i<=AS;i++){const t=i/AS;
+  if(t<.5)_p.copy(a).lerp(c,t*2);else _p.copy(c).lerp(b,(t-.5)*2);
+  _t.copy(t<.5?t1:t2);if(i===AS/2)_t.copy(t1).add(t2).normalize();
+  if(i===0){_n.set(0,1,0).cross(_t);if(_n.lengthSq()<1e-6)_n.set(1,0,0).cross(_t)}
+  else _n.addScaledVector(_t,-_n.dot(_t));
+  _n.normalize();_b.copy(_t).cross(_n);
+  const r=armR(t);
+  for(let j=0;j<=AR;j++){const q=j/AR*Math.PI*2,cs=Math.cos(q)*r,sn=Math.sin(q)*r,k=(i*(AR+1)+j)*3;
+   pos[k]=_p.x+_n.x*cs+_b.x*sn;pos[k+1]=_p.y+_n.y*cs+_b.y*sn;pos[k+2]=_p.z+_n.z*cs+_b.z*sn}}
+ m.geometry.attributes.position.needsUpdate=true;m.geometry.computeVertexNormals();m.geometry.computeBoundingSphere()}
 function bendTube(m,a,c,b){ // courbe de Bézier qui passe par le coude
  const pos=m.geometry.attributes.position.array;
  _c.copy(c).multiplyScalar(2).sub(a.clone().add(b).multiplyScalar(.5));
@@ -321,7 +334,6 @@ const crest=new THREE.Group();head.add(crest);
  P(uvScale(new THREE.LatheGeometry([[.001,.16],[.12,.18],[.15,.22],[.135,.27],[.115,.32],[.105,.37],[.1,.41],[.07,.44],[.001,.45]].map(([x,y])=>new THREE.Vector2(x,y)),32),3,1),fur,[1,1,.9],body,[0,0,.01]);
  P(sph,chest,[.4,.36,.1],body,[0,.04,-.185]);                                            // grand plastron gris (poitrine musclée)
  P(sph,fur,[.5,.3,.32],body,[0,.22,.07]);                                                // dos et trapèzes musclés
- for(const s of[-1,1])P(sph,fur,[.23,.23,.23],body,[.215*s,.27,.08]);                  // deltoïdes : le bras sort bien de l'épaule
  const chain=new THREE.Group();body.add(chain);
  // grosse chaîne à maillons + médaillon gravé
  const ring=new THREE.Group();ring.position.set(0,.25,-.01);ring.rotation.x=-.5;chain.add(ring);
@@ -342,7 +354,7 @@ const crest=new THREE.Group();head.add(crest);
   P(new THREE.TorusGeometry(.5,.24,10,32),gold,[.11,.11,.11],band);
   for(let i=0;i<8;i++){const a=i/8*Math.PI*2;P(sph,ACC_M.ruby,[.016,.016,.016],band,[Math.cos(a)*.075,Math.sin(a)*.075,0])}
   h.scale.setScalar(.8);return h};   // mains petites et fines
- const mkArm=side=>({tube:(()=>{const m=makeTube(fur);root.add(m);return m})(),sh:P(sph,fur,[.105,.105,.105],root),el:new THREE.Object3D(),
+ const mkArm=side=>({tube:(()=>{const m=makeTube(fur);root.add(m);return m})(),sh:P(sph,fur,[.1,.1,.1],root),el:P(sph,fur,[.094,.094,.094],root),
   bulge:new THREE.Object3D(),hand:mkHand(side)});
  const L=mkArm(-1),Rt=mkArm(1);
  const bands=[L,Rt].map(A=>A.hand.children.find(o=>o.userData.acc));
@@ -356,12 +368,14 @@ function arm(A,sh,hand,q,side,yaw){
  const d=hand.clone().sub(sh),l=d.length(),L=CFG.seg,mid=sh.clone().add(hand).multiplyScalar(.5);
  const out=new V3(side*.8,-.2,.6).applyAxisAngle(up,yaw);out.sub(d.clone().multiplyScalar(out.dot(d)/(l*l||1)));
  if(out.lengthSq()<1e-6)out.set(side,0,0);
- const elbow=mid; // bras bien droit, pas de coude tordu
+ // bras articulé : bras + avant-bras de même longueur, le coude plie vers l'extérieur et l'arrière
+ out.normalize();const half=CFG.reach/2,dd=Math.min(l,CFG.reach*.999),hgt=Math.sqrt(Math.max(0,half*half-dd*dd/4));
+ const elbow=mid.clone().addScaledVector(out,hgt);
  A.sh.position.copy(sh);A.el.position.copy(elbow);
- bendTube(A.tube,sh,elbow,hand);
+ jointTube(A.tube,sh,elbow,hand);
  // la main suit la direction de l'avant-bras (bien droite) et tourne avec la manette
  // la main reste dans le prolongement du bras (elle peut juste plier un peu au poignet, vers la manette)
- const za=sh.clone().sub(hand).normalize(),zc=new V3(0,0,1).applyQuaternion(q),qa=new THREE.Quaternion().setFromUnitVectors(za,zc),ang=2*Math.acos(Math.min(1,Math.abs(qa.w)));
+ const za=elbow.clone().sub(hand).normalize(),zc=new V3(0,0,1).applyQuaternion(q),qa=new THREE.Quaternion().setFromUnitVectors(za,zc),ang=2*Math.acos(Math.min(1,Math.abs(qa.w)));
  const zf=za.clone().applyQuaternion(new THREE.Quaternion().slerp(qa,ang>.6?.6/ang:1)),uh=new V3(0,1,0).applyQuaternion(q);
  let xa=uh.clone().cross(zf);if(xa.lengthSq()<1e-6)xa.set(1,0,0);xa.normalize();
  A.hand.position.copy(hand);A.hand.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(xa,zf.clone().cross(xa),zf))}
@@ -372,7 +386,7 @@ function poseGorilla(G,hp,hq,lp,lq,rp,rq,dt){
  G.body.position.set(hp.x,hp.y-CFG.bodyDrop,hp.z);G.body.rotation.set(0,G.yaw,0);
  const sL=new V3(-CFG.shoulderW,CFG.shoulderH,.05).applyAxisAngle(up,G.yaw).add(G.body.position);
  const sR=new V3(CFG.shoulderW,CFG.shoulderH,.05).applyAxisAngle(up,G.yaw).add(G.body.position);
- const lim=(s,p)=>{const o=p.clone().sub(s);if(o.lengthSq()<1e-4)o.set(0,-1,0);return o.setLength(CFG.reach).add(s)};   // bras toujours de la même taille
+ const lim=(s,p)=>{const o=p.clone().sub(s);if(o.lengthSq()<1e-4)o.set(0,-1,0);const l=o.length();return o.setLength(Math.max(.22,Math.min(l,CFG.reach))).add(s)};   // le bras ne s'étire jamais : il plie au coude
  arm(G.L,sL,lim(sL,lp),lq,-1,G.yaw);arm(G.Rt,sR,lim(sR,rp),rq,1,G.yaw)}
 const me=makeGorilla(),mirror=makeGorilla();
 // couleurs : boutons dans le menu + boules à toucher en VR devant le miroir
@@ -445,16 +459,16 @@ for(let i=0;i<2;i++){const g=R.xr.getControllerGrip(i);rig.add(g);
 const buzz=(h,v,ms)=>{try{h.src?.gamepad?.hapticActuators?.[0]?.pulse(v,ms)}catch(e){}};
 
 // ================= physique : avancer avec les bras =================
-const HR=.09,MARGIN=.015,MAXV=8,FLING=1.35,ARM=1.25,REACH=CFG.reach,SWING=1.35,SLAP=3.0,SLAPK=.75,SLAPMAX=5.5;
+const HR=.09,MARGIN=.015,MAXV=8,FLING=1.35,ARM=1.5,REACH=CFG.reach,SWING=1.35,SLAP=3.0,SLAPK=.75,SLAPMAX=5.5;
 // bras de gorille : les mains vont un peu plus loin que tes vraies mains, pour pousser le sol facilement
 // bras de taille moyenne : la main ne va jamais plus loin que REACH depuis l'épaule
 const handAt=h=>{const side=h===hands.left?-1:1,fw=new V3(0,0,-1).applyQuaternion(cam.quaternion),yaw=Math.atan2(-fw.x,-fw.z);
  const sh=new V3(side*CFG.shoulderW,CFG.shoulderH-CFG.bodyDrop,.05).applyAxisAngle(new V3(0,1,0),yaw).add(cam.position);
- const o=h.grip.position.clone().sub(cam.position).multiplyScalar(ARM).add(cam.position).sub(sh);if(o.lengthSq()<.0025)o.set(0,-1,0);o.normalize();
+ const o=h.grip.position.clone().sub(cam.position).multiplyScalar(ARM).add(cam.position).sub(sh);if(o.lengthSq()<.0025)o.set(0,-1,0);const len=o.length();o.normalize();
  // bras de taille fixe : toujours la même longueur ; l'angle est un peu amplifié pour faire de grands pas
  const th=Math.acos(Math.max(-1,Math.min(1,-o.y))),ax=new V3(-o.z,0,o.x);
  if(ax.lengthSq()>1e-6){ax.normalize();o.set(0,-1,0).applyAxisAngle(ax,Math.min(th*SWING,2.9))}
- o.setLength(REACH);
+ o.setLength(Math.max(.3,Math.min(len,REACH)));   // bras articulé : jamais plus long que le bras, il plie quand la main se rapproche
  return o.add(sh).add(rig.position)};
 function hit(p,r){for(const b of cols)if(p.x>b.min.x-r&&p.x<b.max.x+r&&p.y>b.min.y-r&&p.y<b.max.y+r&&p.z>b.min.z-r&&p.z<b.max.z+r)return b;return null}
 function pushOut(p,b,r){const d=[p.x-(b.min.x-r),(b.max.x+r)-p.x,p.y-(b.min.y-r),(b.max.y+r)-p.y,p.z-(b.min.z-r),(b.max.z+r)-p.z];
@@ -494,7 +508,7 @@ function physics(dt){
  else{
   if(wasTouch&&hist.length){vel.set(0,0,0);hist.forEach(v=>vel.add(v));vel.divideScalar(hist.length).multiplyScalar(FLING);
    // comme dans les jeux de gorille : en poussant le sol avec les mains tu décolles un peu
-   if(wasFloor){const hz=Math.hypot(vel.x,vel.z);vel.y=Math.max(vel.y,0)*1.5+Math.min(LIFTMAX,hz*LIFT)}
+   if(wasFloor){const hz=Math.hypot(vel.x,vel.z);vel.y=Math.min(2.6,Math.max(vel.y,0))+Math.min(LIFTMAX,hz*LIFT)}
    if(vel.length()>MAXV)vel.setLength(MAXV)}
   if(slap.lengthSq()){slap.multiplyScalar(ns>1?.6:1);if(slap.y>0&&vel.y<0)vel.y=0;vel.add(slap);if(vel.length()>MAXV)vel.setLength(MAXV)}
   hist.length=0;vel.y-=9.8*dt;rig.position.addScaledVector(vel,dt)}
@@ -883,11 +897,11 @@ R.setAnimationLoop(()=>{
   pcTouch([lp,rp],dt);
  }else{
   // aperçu : le gorille respire et balance les bras, la caméra tourne autour
-  const hp=new V3(0,.9+Math.sin(t*2)*.012,-1.2);
+  const hp=new V3(0,.8+Math.sin(t*2)*.012,-1.2);
   const hq=new THREE.Quaternion().setFromEuler(new THREE.Euler(-.12+Math.sin(t*.7)*.1,Math.PI+Math.sin(t*.5)*.4,0,'YXZ'));
   const sw=Math.sin(t*3)*.25;
   // posture de gorille : appuyé sur les poings devant lui, il respire et se balance
-  const sw2=sw*.04;pv.lp.set(.3,.09,-.9+sw2);pv.rp.set(-.3,.09,-.9-sw2);
+  const sw2=sw*.04;pv.lp.set(.34,.09,-.98+sw2);pv.rp.set(-.34,.09,-.98-sw2);
   pv.lq.copy(qKnuck);pv.rq.copy(qKnuck);pv.hp.copy(hp);pv.hq.copy(hq);
   me.yaw=Math.PI;poseGorilla(me,hp,hq,pv.lp,pv.lq,pv.rp,pv.rq,dt);
   if(drag===null)orbit+=dt*.15;
