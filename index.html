@@ -462,12 +462,13 @@ for(let i=0;i<2;i++){const g=R.xr.getControllerGrip(i);rig.add(g);
 const buzz=(h,v,ms)=>{try{h.src?.gamepad?.hapticActuators?.[0]?.pulse(v,ms)}catch(e){}};
 
 // ================= physique : avancer avec les bras =================
-const HR=.09,MARGIN=.015,MAXV=6,FLING=1.2,ARM=1.15,REACH=CFG.reach,SWING=1,SLAP=3.0,SLAPK=.75,SLAPMAX=5.5;
+const HR=.09,MARGIN=.015,MAXV=6,FLING=1.2,ARM=1.15,ARMDOWN=1.6,REACH=CFG.reach,SWING=1,SLAP=3.0,SLAPK=.75,SLAPMAX=5.5;
 // bras de gorille : les mains vont un peu plus loin que tes vraies mains, pour pousser le sol facilement
 // bras de taille moyenne : la main ne va jamais plus loin que REACH depuis l'épaule
 const handAt=h=>{const side=h===hands.left?-1:1,fw=new V3(0,0,-1).applyQuaternion(cam.quaternion),yaw=Math.atan2(-fw.x,-fw.z);
  const sh=new V3(side*CFG.shoulderW,CFG.shoulderH-CFG.bodyDrop,.05).applyAxisAngle(new V3(0,1,0),yaw).add(cam.position);
- const o=h.grip.position.clone().sub(cam.position).multiplyScalar(ARM).add(cam.position).sub(sh);if(o.lengthSq()<.0025)o.set(0,-1,0);const len=o.length();o.normalize();
+ const o=h.grip.position.clone().sub(cam.position).multiply(new V3(ARM,1,ARM));if(o.y<0)o.y*=ARMDOWN;o.add(cam.position).sub(sh);   // vers le bas la main va plus loin : elle touche le sol sans te baisser
+ if(o.lengthSq()<.0025)o.set(0,-1,0);const len=o.length();o.normalize();
  // la main du gorille est exactement là où est ta manette (sans amplification)
  const th=Math.acos(Math.max(-1,Math.min(1,-o.y))),ax=new V3(-o.z,0,o.x);
  if(ax.lengthSq()>1e-6){ax.normalize();o.set(0,-1,0).applyAxisAngle(ax,Math.min(th*SWING,2.9))}
@@ -876,7 +877,7 @@ function gameTick(dt,t,hp,hs){
  portIn.material.opacity=open?.55+Math.sin(t*5)*.15:0;portIn.scale.setScalar(open?1+Math.sin(t*3)*.04:1);
  if(GM.won>0){GM.won-=dt;if(GM.won<=0){orbsReset();say('NOUVELLE PARTIE','Trouve les 12 orbes !')}return}
  if(!hp)return;
- if(!GM.started){GM.started=true;say('TROUVE LES 12 ORBES','puis fonce au portail violet !','#ffd23a',5)}
+ if(!GM.started){GM.started=true;say('POSE TES MAINS AU SOL',"pousse vers l'arrière pour avancer",'#7ff6ff',4.5);setTimeout(()=>say('TROUVE LES 12 ORBES','puis fonce au portail violet !','#ffd23a',5),4700)}
  GM.t+=dt;
  const near=(p,r)=>p.distanceTo(hp)<r+.15||hs.some(h=>h&&p.distanceTo(h)<r);
  for(const o of orbs)if(!o.userData.got&&near(o.position,.32)){o.userData.got=true;o.visible=false;GM.got++;
