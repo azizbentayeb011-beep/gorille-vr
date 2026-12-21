@@ -258,9 +258,9 @@ function curlHand(H,grip,trig){const C=H.curl;if(Math.abs(grip-C.g)<.015&&Math.a
  for(let i=0;i<B.length;i+=3){const x=B[i],y=B[i+1],z=B[i+2];P[i]=x;P[i+1]=y;P[i+2]=z;N[i]=NB[i];N[i+1]=NB[i+1];N[i+2]=NB[i+2];
   if(x<b.min.x-.02||x>b.max.x+.02||y<b.min.y-.02||y>b.max.y+.02||z<b.min.z-.02||z>b.max.z+.02)continue;
   const d=(z-zK)*sg;
-  if(d>0){const th=(x<-.15?trig:grip)*1.9*Math.min(1,d/FL),f=sg*th,c=Math.cos(f),sn=Math.sin(f),dy=y-yK,dz=z-zK;   // doigt : tourne autour de la jointure
+  if(d>0){const th=Math.min(1,(x<-.15?trig:grip)*1.6)*2.25*Math.min(1,d/FL),f=sg*th,c=Math.cos(f),sn=Math.sin(f),dy=y-yK,dz=z-zK;   // doigt : tourne autour de la jointure
    P[i+1]=yK+dy*c-dz*sn;P[i+2]=zK+dz*c+dy*sn;const ny=NB[i+1],nz=NB[i+2];N[i+1]=ny*c-nz*sn;N[i+2]=nz*c+ny*sn}
-  else if(x<xT){const f=grip*.9*Math.min(1,(xT-x)/.12),c=Math.cos(f),sn=Math.sin(f),dx=x-xT,dy=y-yK;   // pouce : se replie sous la main
+  else if(x<xT){const f=Math.min(1,grip*1.6)*1.6*Math.min(1,(xT-x)/.12),c=Math.cos(f),sn=Math.sin(f),dx=x-xT,dy=y-yK;   // pouce : se replie sous la main
    P[i]=xT+dx*c-dy*sn;P[i+1]=yK+dx*sn+dy*c;const nx=NB[i],ny=NB[i+1];N[i]=nx*c-ny*sn;N[i+1]=nx*sn+ny*c}}
  C.pa.needsUpdate=true;C.na.needsUpdate=true}
 const avHandL=mkHand(PARTS.handL,true),avHandR=mkHand(PARTS.handR,false);
