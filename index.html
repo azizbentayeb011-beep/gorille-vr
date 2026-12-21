@@ -351,7 +351,7 @@ function gorillaTick(dt){
  if(onWall&&!onFloor)wallTime+=dt;if(onFloor)wallTime=0;   // main au sol : ta vitesse suit ta main (pousse vite = tu vas vite, main immobile = tu t'arrêtes)
  if(nc){corr.divideScalar(nc);const hy=new V3().setFromMatrixPosition(cam.matrixWorld).y;if(corr.y>0)corr.y=hy<.8?Math.min(corr.y,.04):0;   // appuyer ne te soulève que d'un peu ; le vrai saut vient de la vitesse de ta poussée
  if(corr.length()>.15)corr.setLength(.15);rig.position.add(corr)}
- if(GV.y>4.5)GV.y=4.5;   // limite max : même en poussant très fort tu ne montes pas trop haut
+    // pas de limite : plus tu pousses fort, plus tu montes haut
  GV.y-=9.8*dt;if(GV.length()>8.5)GV.setLength(8.5);rig.position.addScaledVector(GV,dt);
  windTick(GV.length(),!any);gTouchPrev=any;
  // ton corps (tête + torse) ne rentre pas dans le décor : ta tête reste à environ 70 cm du sol, comme un gorille
