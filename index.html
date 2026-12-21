@@ -344,14 +344,14 @@ function gorillaTick(dt){
   if(!h.touch){const v=Math.min(1,.25+GV.length()/6);gbuzz(side,v,25);if(performance.now()-h.off>90)tapSnd(k===3?v:v*.7)}
   h.touch=true;h.flo=k===3;if(k===3)onFloor=true;else onWall=true;
   corr.add(p.sub(t));nc++;   // la main ne rentre pas dans la surface : c'est ton corps qui est repoussé
-  const into=-hv.dot(n)*(k===3?.5:1),gn=GV.dot(n);if(into>gn)GV.addScaledVector(n,into-gn);   // la hauteur dépend de la force de ta poussée : petite poussée = petit bond, grosse poussée = plus haut   // tu appuies → tu pars dans l'autre sens (jamais tiré vers la surface)
+  const into=-hv.dot(n)*(k===3?.9:1),gn=GV.dot(n);if(into>gn)GV.addScaledVector(n,into-gn);   // la hauteur dépend de la force de ta poussée : petite poussée = petit bond, grosse poussée = plus haut   // tu appuies → tu pars dans l'autre sens (jamais tiré vers la surface)
   if(into>-.3){const tang=hv.clone().addScaledVector(n,-hv.dot(n)),gt=GV.clone().addScaledVector(n,-gn);   // frotter le sol vers l'arrière → tu avances
    const rate=k===3?30:(wallTime<2?30:0);   // mur : ta main accroche ~2 secondes (tu peux courir dessus puis sauter), ensuite elle glisse
    GV.addScaledVector(gt.negate().sub(tang),1-Math.exp(-rate*dt))}}
  if(onWall&&!onFloor)wallTime+=dt;if(onFloor)wallTime=0;   // main au sol : ta vitesse suit ta main (pousse vite = tu vas vite, main immobile = tu t'arrêtes)
  if(nc){corr.divideScalar(nc);const hy=new V3().setFromMatrixPosition(cam.matrixWorld).y;if(corr.y>0)corr.y=hy<.8?Math.min(corr.y,.04):0;   // appuyer ne te soulève que d'un peu ; le vrai saut vient de la vitesse de ta poussée
  if(corr.length()>.15)corr.setLength(.15);rig.position.add(corr)}
- if(GV.y>2.8)GV.y=2.8;   // limite max : même en poussant très fort tu ne montes pas trop haut
+ if(GV.y>4.5)GV.y=4.5;   // limite max : même en poussant très fort tu ne montes pas trop haut
  GV.y-=9.8*dt;if(GV.length()>8.5)GV.setLength(8.5);rig.position.addScaledVector(GV,dt);
  windTick(GV.length(),!any);gTouchPrev=any;
  // ton corps (tête + torse) ne rentre pas dans le décor : ta tête reste à environ 70 cm du sol, comme un gorille
