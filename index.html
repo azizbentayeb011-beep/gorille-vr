@@ -188,17 +188,38 @@ function furMat(tint,decal){const m=new THREE.MeshPhongMaterial({color:tint,shin
 // visage cartoon dessiné : peau grise poilue, grands yeux noirs brillants, narines, sourire
 // visage du début (grands yeux brillants, narines, sourire)
 const PERSO_FACE=(()=>{const c=document.createElement('canvas');c.width=c.height=512;const g=c.getContext('2d');
- g.fillStyle='#ffffff';g.fillRect(0,0,512,512);   // fond du visage gris clair (comme le ventre)
+ // visage dessiné avec des dégradés et des ombres douces (pas de gros contours noirs)
+ const E=(x,y,rx,ry,r=0)=>{g.beginPath();g.ellipse(x,y,rx,ry,r,0,7)},RG=(x,y,r0,r1,st)=>{const q=g.createRadialGradient(x,y,r0,x,y,r1);st.forEach(([o,cl])=>q.addColorStop(o,cl));return q};
+ g.fillStyle='#ffffff';g.fillRect(0,0,512,512);   // fond gris clair (comme le ventre)
  for(let i=0;i<9000;i++){const v=225+Math.random()*30|0;g.fillStyle=`rgba(${v},${v},${v},.35)`;const x=Math.random()*512,y=Math.random()*512;g.fillRect(x,y,2+Math.random()*4,1+Math.random()*2)}
  g.lineCap=g.lineJoin='round';
- for(const d of[-1,1]){const x=256+d*112,y=185;
-  g.fillStyle='#fff';g.strokeStyle='#111';g.lineWidth=14;g.beginPath();g.ellipse(x,y,88,96,0,0,7);g.fill();g.stroke();   // blanc de l'œil
-  g.fillStyle='#0c0c0e';g.beginPath();g.ellipse(x+d*6,y+8,68,76,0,0,7);g.fill();                                     // grande pupille noire
-  g.fillStyle='#fff';g.beginPath();g.ellipse(x+d*6-20,y-20,22,25,0,0,7);g.fill();g.beginPath();g.arc(x+d*6+26,y+34,9,0,7);g.fill()}   // reflets
- g.fillStyle='#151515';for(const d of[-1,1]){g.beginPath();g.ellipse(256+d*30,330,14,20,d*.3,0,7);g.fill()}            // narines
- g.strokeStyle='#151515';g.lineWidth=15;g.beginPath();g.moveTo(130,388);g.bezierCurveTo(190,450,232,400,256,424);g.bezierCurveTo(280,400,322,450,382,388);g.stroke();   // sourire
- g.lineWidth=11;g.beginPath();g.moveTo(116,372);g.quadraticCurveTo(124,390,138,398);g.stroke();g.beginPath();g.moveTo(396,372);g.quadraticCurveTo(388,390,374,398);g.stroke();
- return new THREE.CanvasTexture(c)})();
+ // relief : arcade sourcilière et creux des yeux (ombres floues)
+ g.filter='blur(18px)';g.fillStyle='rgba(60,55,55,.35)';E(256,96,230,46);g.fill();
+ for(const d of[-1,1]){g.fillStyle='rgba(70,60,60,.4)';E(256+d*108,190,104,108);g.fill()}
+ // museau un peu plus clair et bombé, ombre dessous
+ g.fillStyle='rgba(80,70,70,.25)';E(256,410,170,90);g.fill();g.fillStyle='rgba(255,252,250,.9)';E(256,370,160,100);g.fill();
+ // joues roses
+ g.fillStyle='rgba(255,140,150,.45)';E(118,322,46,30);g.fill();E(394,322,46,30);g.fill();g.filter='none';
+ for(const d of[-1,1]){const x=256+d*108,y=190,ix=x+d*4,iy=y+10;
+  g.fillStyle=RG(x-d*10,y-24,10,98,[[0,'#ffffff'],[.75,'#f4f1ee'],[1,'#cfc8c4']]);E(x,y,84,92);g.fill();   // blanc de l'œil, ombré sur les bords
+  g.strokeStyle='rgba(40,30,30,.55)';g.lineWidth=5;g.stroke();
+  g.fillStyle=RG(ix,iy,6,60,[[0,'#f0b35a'],[.45,'#c57a2a'],[.85,'#6a3a14'],[1,'#2a160a']]);E(ix,iy,56,60);g.fill();   // iris ambré
+  g.strokeStyle='rgba(255,220,150,.35)';g.lineWidth=2;for(let k=0;k<28;k++){const an=k/28*6.283;g.beginPath();g.moveTo(ix+Math.cos(an)*30,iy+Math.sin(an)*32);g.lineTo(ix+Math.cos(an)*50,iy+Math.sin(an)*54);g.stroke()}   // fibres de l'iris
+  g.fillStyle=RG(ix,iy,2,30,[[0,'#000'],[.8,'#060404'],[1,'#1a0e08']]);E(ix,iy,27,30);g.fill();   // pupille
+  g.save();E(x,y,84,92);g.clip();g.fillStyle='rgba(60,45,40,.35)';g.filter='blur(8px)';E(x,y-92,110,40);g.fill();g.restore();g.filter='none';   // ombre de la paupière
+  g.fillStyle='#fff';E(ix-d*0-20,iy-24,17,20,-.4);g.fill();g.fillStyle='rgba(255,255,255,.8)';E(ix+22,iy+26,8,8);g.fill();   // reflets
+  g.strokeStyle='#2c2424';g.lineWidth=18;g.beginPath();g.moveTo(x-d*70,y-110);g.quadraticCurveTo(x+d*0,y-142,x+d*78,y-112);g.stroke()}   // sourcils
+ // nez arrondi avec dégradé et reflet
+ g.fillStyle=RG(250,312,4,64,[[0,'#6a6266'],[.6,'#3a3436'],[1,'#1c1818']]);g.beginPath();g.moveTo(196,300);g.bezierCurveTo(196,262,316,262,316,300);g.bezierCurveTo(316,336,282,350,256,350);g.bezierCurveTo(230,350,196,336,196,300);g.fill();
+ g.fillStyle='#0c0808';for(const d of[-1,1]){E(256+d*24,330,11,8,d*.35);g.fill()}
+ g.fillStyle='rgba(255,255,255,.55)';E(236,290,16,8,-.3);g.fill();
+ // bouche souriante ouverte avec langue
+ g.beginPath();g.moveTo(166,392);g.bezierCurveTo(206,404,306,404,346,392);g.bezierCurveTo(334,462,178,462,166,392);g.closePath();
+ g.fillStyle=RG(256,410,8,90,[[0,'#5a1e22'],[1,'#2a0c0e']]);g.fill();
+ g.save();g.clip();g.fillStyle=RG(256,462,6,60,[[0,'#ff9aa4'],[1,'#d65a6a']]);E(256,458,62,34);g.fill();g.fillStyle='#fbf8f4';g.fillRect(150,380,212,20);g.restore();   // langue + dents du haut
+ g.strokeStyle='#2c2020';g.lineWidth=7;g.beginPath();g.moveTo(166,392);g.bezierCurveTo(206,404,306,404,346,392);g.bezierCurveTo(334,462,178,462,166,392);g.stroke();
+ g.lineWidth=7;g.beginPath();g.moveTo(152,380);g.quadraticCurveTo(160,394,172,396);g.stroke();g.beginPath();g.moveTo(360,380);g.quadraticCurveTo(352,394,340,396);g.stroke();   // coins de la bouche
+ const t=new THREE.CanvasTexture(c);t.anisotropy=4;return t})();
 
 {const b64=t=>Uint8Array.from(atob(t),c=>c.charCodeAt(0)).buffer,mats={};
  for(const o of CHAR_DATA){const q=new Int16Array(b64(o.p)),nr=new Int8Array(b64(o.nr)),pos=new Float32Array(q.length),nor=new Float32Array(nr.length);
