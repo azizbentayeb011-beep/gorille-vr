@@ -188,8 +188,8 @@ function furMat(tint,decal){const m=new THREE.MeshPhongMaterial({color:tint,shin
 // visage cartoon dessiné : peau grise poilue, grands yeux noirs brillants, narines, sourire
 // visage du début (grands yeux brillants, narines, sourire)
 const PERSO_FACE=(()=>{const c=document.createElement('canvas');c.width=c.height=512;const g=c.getContext('2d');
- g.fillStyle='#b4b4b4';g.fillRect(0,0,512,512);
- for(let i=0;i<9000;i++){const v=150+Math.random()*80|0;g.fillStyle=`rgba(${v},${v},${v},.35)`;const x=Math.random()*512,y=Math.random()*512;g.fillRect(x,y,2+Math.random()*4,1+Math.random()*2)}
+ g.fillStyle='#ffffff';g.fillRect(0,0,512,512);   // fond du visage gris clair (comme le ventre)
+ for(let i=0;i<9000;i++){const v=225+Math.random()*30|0;g.fillStyle=`rgba(${v},${v},${v},.35)`;const x=Math.random()*512,y=Math.random()*512;g.fillRect(x,y,2+Math.random()*4,1+Math.random()*2)}
  g.lineCap=g.lineJoin='round';
  for(const d of[-1,1]){const x=256+d*112,y=185;
   g.fillStyle='#fff';g.strokeStyle='#111';g.lineWidth=14;g.beginPath();g.ellipse(x,y,88,96,0,0,7);g.fill();g.stroke();   // blanc de l'œil
