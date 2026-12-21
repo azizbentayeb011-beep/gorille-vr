@@ -285,7 +285,7 @@ function avatarTick(dt){
  const s=.19,hs=.17;   // petit gorille : le corps tient sous ta tête (à 70 cm du sol), petites mains
  avHead.outer.position.copy(hp);avTag.position.set(hp.x,hp.y+.26,hp.z);avHead.outer.quaternion.copy(hq);avHead.outer.scale.setScalar(s);   // ta tête, ton corps et ton pseudo ne sont visibles que dans le miroir (calque 3) : tu ne vois pas ton ventre
  _e.setFromQuaternion(hq,'YXZ');let dy=_e.y-avYaw;dy=Math.atan2(Math.sin(dy),Math.cos(dy));avYaw+=dy*Math.min(1,6*dt);
- avBody.outer.position.set(hp.x,hp.y+(NECK.y-HEAD_C.y)*s-.06,hp.z).add(new V3(0,0,.2).applyAxisAngle(UPV,avYaw));   // corps derrière toi : tu vois à peine ton ventre   // un peu en arrière pour ne pas cacher tes mains
+ avBody.outer.position.set(hp.x,hp.y+(NECK.y-HEAD_C.y)*s,hp.z).add(new V3(0,0,.02).applyAxisAngle(UPV,avYaw));   // corps collé juste sous la tête (tu ne le vois que dans le miroir)   // un peu en arrière pour ne pas cacher tes mains
  avBody.outer.rotation.set(0,avYaw,0);avBody.outer.scale.setScalar(s);
  const inp={};try{for(const src of R.xr.getSession().inputSources){const bt=src.gamepad?.buttons;if(bt)inp[src.handedness]=[bt[1]?.value||0,bt[0]?.value||0]}}catch(e){}
  if(window.TESTCURL)Object.assign(inp,window.TESTCURL);
