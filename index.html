@@ -185,24 +185,18 @@ function furMat(tint,decal){const m=new THREE.MeshPhongMaterial({color:tint,shin
     (decal?'vec4 dc=texture2D(decal,vDU);diffuseColor.rgb=mix(diffuseColor.rgb,dc.rgb,dc.a);':'')+'diffuseColor.rgb*=fur*1.6;')};
  m.customProgramCacheKey=()=>decal?'fur-decal':'fur';return m}
 // visage cartoon dessiné : peau grise poilue, grands yeux noirs brillants, narines, sourire
-const PERSO_FACE=(()=>{const c=document.createElement('canvas');c.width=c.height=512;const g=c.getContext('2d');g.lineCap=g.lineJoin='round';
- g.translate(256,0);g.scale(.9,1);g.translate(-256,0);
- // visage clair aux bords doux (pas de contour noir) : deux bosses au-dessus des yeux, museau rond en bas
- const shape=()=>{g.beginPath();g.moveTo(256,100);g.bezierCurveTo(300,48,466,40,482,155);g.bezierCurveTo(494,240,462,300,446,350);
-  g.bezierCurveTo(434,466,350,496,256,496);g.bezierCurveTo(162,496,78,466,66,350);g.bezierCurveTo(50,300,18,240,30,155);g.bezierCurveTo(46,40,212,48,256,100);g.closePath()};
- g.filter='blur(10px)';g.fillStyle='#cfcfcf';shape();g.fill();g.filter='none';
- const mz=g.createRadialGradient(256,370,10,256,370,150);mz.addColorStop(0,'rgba(240,240,240,.9)');mz.addColorStop(1,'rgba(240,240,240,0)');g.fillStyle=mz;g.beginPath();g.ellipse(256,370,170,120,0,0,7);g.fill();   // museau un peu plus clair
- for(const d of[-1,1]){const x=256+d*108,y=214;
-  const sh=g.createRadialGradient(x,y,60,x,y,105);sh.addColorStop(0,'rgba(70,70,70,.55)');sh.addColorStop(1,'rgba(70,70,70,0)');g.fillStyle=sh;g.beginPath();g.ellipse(x,y,110,104,0,0,7);g.fill();   // creux doux autour de l'œil
-  const ey=g.createRadialGradient(x-d*8-14,y-18,6,x,y,74);ey.addColorStop(0,'#2a2a30');ey.addColorStop(1,'#050506');
-  g.fillStyle=ey;g.beginPath();g.ellipse(x,y,64,72,d*.08,0,7);g.fill();                                              // grand œil brillant
-  g.fillStyle='#fff';g.beginPath();g.ellipse(x-22,y-26,20,24,-.3,0,7);g.fill();g.beginPath();g.arc(x+20,y+28,9,0,7);g.fill();   // reflets
-  g.strokeStyle='rgba(45,45,45,.75)';g.lineWidth=11;g.beginPath();g.moveTo(x-d*58,y-96);g.quadraticCurveTo(x+d*5,y-122,x+d*66,y-88);g.stroke()}   // sourcils
- g.fillStyle='#3a3a3a';g.beginPath();g.ellipse(256,320,36,20,0,0,7);g.fill();                                       // nez
- g.fillStyle='#111';for(const d of[-1,1]){g.beginPath();g.ellipse(256+d*15,324,8,6,d*.3,0,7);g.fill()}
- g.fillStyle='rgba(255,255,255,.5)';g.beginPath();g.ellipse(248,312,10,5,0,0,7);g.fill();
- g.strokeStyle='#2a2a2a';g.lineWidth=9;g.beginPath();g.moveTo(256,340);g.lineTo(256,362);g.stroke();
- g.beginPath();g.moveTo(186,372);g.bezierCurveTo(212,412,240,404,256,362);g.bezierCurveTo(272,404,300,412,326,372);g.stroke();   // sourire
+// visage du début (grands yeux brillants, narines, sourire)
+const PERSO_FACE=(()=>{const c=document.createElement('canvas');c.width=c.height=512;const g=c.getContext('2d');
+ g.fillStyle='#b4b4b4';g.fillRect(0,0,512,512);
+ for(let i=0;i<9000;i++){const v=150+Math.random()*80|0;g.fillStyle=`rgba(${v},${v},${v},.35)`;const x=Math.random()*512,y=Math.random()*512;g.fillRect(x,y,2+Math.random()*4,1+Math.random()*2)}
+ g.lineCap=g.lineJoin='round';
+ for(const d of[-1,1]){const x=256+d*112,y=185;
+  g.fillStyle='#fff';g.strokeStyle='#111';g.lineWidth=14;g.beginPath();g.ellipse(x,y,88,96,0,0,7);g.fill();g.stroke();   // blanc de l'œil
+  g.fillStyle='#0c0c0e';g.beginPath();g.ellipse(x+d*6,y+8,68,76,0,0,7);g.fill();                                     // grande pupille noire
+  g.fillStyle='#fff';g.beginPath();g.ellipse(x+d*6-20,y-20,22,25,0,0,7);g.fill();g.beginPath();g.arc(x+d*6+26,y+34,9,0,7);g.fill()}   // reflets
+ g.fillStyle='#151515';for(const d of[-1,1]){g.beginPath();g.ellipse(256+d*30,330,14,20,d*.3,0,7);g.fill()}            // narines
+ g.strokeStyle='#151515';g.lineWidth=15;g.beginPath();g.moveTo(130,388);g.bezierCurveTo(190,450,232,400,256,424);g.bezierCurveTo(280,400,322,450,382,388);g.stroke();   // sourire
+ g.lineWidth=11;g.beginPath();g.moveTo(116,372);g.quadraticCurveTo(124,390,138,398);g.stroke();g.beginPath();g.moveTo(396,372);g.quadraticCurveTo(388,390,374,398);g.stroke();
  return new THREE.CanvasTexture(c)})();
 const VENTRE_TEX=(()=>{const c=document.createElement('canvas');c.width=c.height=512;const g=c.getContext('2d');   // milieu du ventre plus clair, le tour garde la fourrure du corps
  g.fillStyle='#e6e6e6';g.beginPath();g.ellipse(256,256,256*.8,256*.8,0,0,7);g.fill();return new THREE.CanvasTexture(c)})();
@@ -222,28 +216,13 @@ const VENTRE_TEX=(()=>{const c=document.createElement('canvas');c.width=c.height
    for(let i=0;i<pos.length/3;i++){const ax=Math.abs(nor[i*3]),ay=Math.abs(nor[i*3+1]),az=Math.abs(nor[i*3+2]),x=pos[i*3],y=pos[i*3+1],z=pos[i*3+2];
     const [u,v]=ax>=ay&&ax>=az?[z,y]:ay>=az?[x,z]:[x,y];uv[i*2]=u*.9;uv[i*2+1]=v*.9}
    g.setAttribute('uv',new THREE.BufferAttribute(uv,2))}
-  const ms=o.n==='Cube.006'?[furMat(FUR_DARK,VENTRE_TEX)]:o.n==='Cube.002'?[furMat(FUR_DARK)]:o.g.map(gr=>{const fur=/^FurColor|^Material\.00[23]$/.test(gr.m||'')||o.n==='Cube.003'||o.n==='Cube.004';const key=fur?'d':'l';return mats[key]||(mats[key]=furMat(fur?FUR_DARK:FUR_LIGHT))});
+  const ms=o.n==='Cube.006'?[furMat(FUR_DARK,VENTRE_TEX)]:o.n==='Cube.002'?[furMat(FUR_DARK,PERSO_FACE)]:o.g.map(gr=>{const fur=/^FurColor|^Material\.00[23]$/.test(gr.m||'')||o.n==='Cube.003'||o.n==='Cube.004';const key=fur?'d':'l';return mats[key]||(mats[key]=furMat(fur?FUR_DARK:FUR_LIGHT))});
   const mesh=new THREE.Mesh(g,ms);mesh.name=o.n;perso.add(mesh);
   if(/Cube\.00[1-4]/.test(o.n))PARTS.head.push(mesh);else if(/Cube\.00[56]/.test(o.n))PARTS.body.push(mesh);
   else{const b=new THREE.Box3();for(const v of idx)b.expandByPoint(new V3(pos[v*3],pos[v*3+1],pos[v*3+2]));mesh.userData.box=b;PARTS[o.n==='Cube.007'?'handL':'handR']=mesh}
   if(o.n==='Cube.003'||o.n==='Cube.004'){   // oreille creuse : on la remplit de fourrure pour qu'elle soit pleine
    const e=new THREE.Mesh(new THREE.SphereGeometry(1,24,16),ms[0]);e.position.set((o.mn[0]+o.mx[0])/2,(o.mn[1]+o.mx[1])/2,(o.mn[2]+o.mx[2])/2);
    e.scale.set((o.mx[0]-o.mn[0])*.46,(o.mx[1]-o.mn[1])*.46,(o.mx[2]-o.mn[2])*.46);perso.add(e);PARTS.head.push(e)}}}
-// visage : ferme le trou de la tête en suivant sa forme (rien ne dépasse), légèrement bombé, dessin du visage par-dessus
-{const head=perso.children.find(m=>m.name==='Cube.001'),old=perso.children.find(m=>m.name==='Cube.002');
- perso.remove(old);PARTS.head.splice(PARTS.head.indexOf(old),1);
- const tmp=new THREE.Mesh(head.geometry,new THREE.MeshBasicMaterial({side:THREE.DoubleSide}));tmp.updateMatrixWorld(true);
- const rc=new THREE.Raycaster(),N=60,Z0=-.95,Z1=.29,Y0=-.66,Y1=.62,W=N+1,X=new Float32Array(W*W),fix=new Uint8Array(W*W),bump=new Float32Array(W*W),inn=new Uint8Array(W*W);
- for(let j=0;j<W;j++)for(let i=0;i<W;i++){const k=j*W+i,z=Z1-(Z1-Z0)*i/N,y=Y0+(Y1-Y0)*j/N;rc.set(new V3(3,y,z),new V3(-1,0,0));
-  const hs=rc.intersectObject(tmp);inn[k]=hs.length>0;const h=hs.find(h=>h.face.normal.x>.15);if(h){X[k]=h.point.x;fix[k]=1}else X[k]=.7}
- for(let it=0;it<900;it++)for(let j=1;j<N;j++)for(let i=1;i<N;i++){const k=j*W+i;if(fix[k])continue;   // surface lisse tendue sur le bord du trou…
-  X[k]=(X[k-1]+X[k+1]+X[k-W]+X[k+W])/4;bump[k]=(bump[k-1]+bump[k+1]+bump[k-W]+bump[k+W]+.001)/4}
- let bm=0;for(const v of bump)bm=Math.max(bm,v);
- const P=[],UV=[],ix=[];for(let j=0;j<W;j++)for(let i=0;i<W;i++){const k=j*W+i;P.push(X[k]+.012+bump[k]/bm*.07,Y0+(Y1-Y0)*j/N,Z1-(Z1-Z0)*i/N);UV.push(i/N,j/N)}   // …et un peu bombée
- for(let j=0;j<N;j++)for(let i=0;i<N;i++){const a=j*W+i,b=a+1,c=a+W,d=c+1;const xs=[X[a],X[b],X[c],X[d]];if(inn[a]&&inn[b]&&inn[c]&&inn[d]&&Math.max(...xs)-Math.min(...xs)<.05&&Math.min(...xs)>.3)ix.push(a,c,b,b,c,d)}   // rien en dehors de la tête
- const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(P,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(UV,2));g.setIndex(ix);g.computeVertexNormals();
- const f=new THREE.Mesh(g,Object.assign(furMat(FUR_DARK,PERSO_FACE),{polygonOffset:true,polygonOffsetFactor:-2}));
- f.name='visage';perso.add(f);PARTS.head.push(f)}
 // bras : un seul tube lisse de l'épaule au poignet, même taille que dans Blender (plus d'effet saucisson)
 const ARM_M=furMat(FUR_DARK);
 {const m=ARM_M;
