@@ -264,14 +264,14 @@ function placeArm(A,sh,wr,s){sh.getWorldPosition(_a);wr.getWorldPosition(_b);_d.
  A.a.position.copy(_a);A.b.position.copy(_b);A.a.scale.setScalar(s);A.b.scale.setScalar(s)}
 function avatarTick(dt){
  const hp=new V3().setFromMatrixPosition(cam.matrixWorld),hq=cam.getWorldQuaternion(new THREE.Quaternion());
- const s=.19,hs=.15;   // petit gorille : le corps tient sous ta tête (à 70 cm du sol), petites mains
+ const s=.19,hs=.17;   // petit gorille : le corps tient sous ta tête (à 70 cm du sol), petites mains
  avHead.outer.position.copy(hp);avHead.outer.quaternion.copy(hq);avHead.outer.scale.setScalar(s);avHead.outer.visible=false;   // tu ne vois pas ta propre tête (elle est autour de tes yeux)
  _e.setFromQuaternion(hq,'YXZ');let dy=_e.y-avYaw;dy=Math.atan2(Math.sin(dy),Math.cos(dy));avYaw+=dy*Math.min(1,6*dt);
  avBody.outer.position.set(hp.x,hp.y+(NECK.y-HEAD_C.y)*s-.02,hp.z).add(new V3(0,0,.1).applyAxisAngle(UPV,avYaw));   // un peu en arrière pour ne pas cacher tes mains
  avBody.outer.rotation.set(0,avYaw,0);avBody.outer.scale.setScalar(s);
  for(const g of grips){const H=g.userData.hand==='left'?avHandL:g.userData.hand==='right'?avHandR:null;if(!H)continue;
   H.outer.position.copy(handVis(g.userData.hand,g));H.outer.quaternion.copy(g.getWorldQuaternion(_gq));H.outer.scale.setScalar(hs)}
- AV.updateMatrixWorld(true);placeArm(avArmL,shoulderL,avHandL.wrist,s*.8);placeArm(avArmR,shoulderR,avHandR.wrist,s*.8)}   // bras plus fins
+ AV.updateMatrixWorld(true);placeArm(avArmL,shoulderL,avHandL.wrist,s);placeArm(avArmR,shoulderR,avHandR.wrist,s)}
 // ================= EN VR : TU AVANCES SEULEMENT AVEC TES MAINS =================
 // une main qui touche le sol ou un mur reste collée : en tirant/poussant, c'est ton corps qui avance ; quand tu lâches, tu es lancé (petit bond si tu pousses fort le sol)
 const GHR=.06,GV=new V3(),ghist=[],GNRM=[[-1,0,0],[1,0,0],[0,-1,0],[0,1,0],[0,0,-1],[0,0,1]];let gTouchPrev=false,gFloorPrev=false;
@@ -280,7 +280,7 @@ function ghit(p,r){for(const b of cols){if(b.statue&&!perso.visible)continue;if(
 function gpush(p,b,r){const d=[p.x-(b.min.x-r),(b.max.x+r)-p.x,p.y-(b.min.y-r),(b.max.y+r)-p.y,p.z-(b.min.z-r),(b.max.z+r)-p.z];let k=0;for(let i=1;i<6;i++)if(d[i]<d[k])k=i;
  if(k==0)p.x=b.min.x-r;else if(k==1)p.x=b.max.x+r;else if(k==2)p.y=b.min.y-r;else if(k==3)p.y=b.max.y+r;else if(k==4)p.z=b.min.z-r;else p.z=b.max.z+r;return k}
 const gripOf=side=>grips.find(g=>g.userData.hand===side);
-function handTarget(g){const h=new V3().setFromMatrixPosition(cam.matrixWorld);return new V3().setFromMatrixPosition(g.matrixWorld).sub(h).multiplyScalar(1.12).add(h)}   // bras de gorille : un peu plus long que les tiens
+function handTarget(g){const h=new V3().setFromMatrixPosition(cam.matrixWorld);return new V3().setFromMatrixPosition(g.matrixWorld).sub(h).multiplyScalar(1.3).add(h)}   // bras de gorille : plus longs que les tiens, tu attrapes le sol et les murs plus loin
 function handVis(side,g){const h=GH[side];return h.touch?h.anchor.clone():handTarget(g)}
 function gbuzz(side,v,ms){try{for(const src of R.xr.getSession().inputSources)if(src.handedness===side)src.gamepad?.hapticActuators?.[0]?.pulse(v,ms)}catch(e){}}
 function gorillaTick(dt){
@@ -291,11 +291,11 @@ function gorillaTick(dt){
   else{const b=ghit(t,GHR);if(b){h.touch=true;h.anchor.copy(t);h.floor=gpush(h.anchor,b,GHR)===3;move.add(h.anchor.clone().sub(t));n++;if(h.floor)flo=true;
    if(performance.now()-h.off>120)gbuzz(side,Math.min(1,.3+GV.length()/6),25)}}
   if(!h.touch)h.off=performance.now()}
- if(n){move.divideScalar(n);if(move.length()>.3)move.setLength(.3);rig.position.add(move);
+ if(n){move.divideScalar(n);if(move.length()>.5)move.setLength(.5);rig.position.add(move);
   ghist.push(move.clone().divideScalar(Math.max(dt,.005)));if(ghist.length>5)ghist.shift();GV.set(0,0,0);gFloorPrev=flo}
  else{if(gTouchPrev&&ghist.length){GV.set(0,0,0);for(const v of ghist)GV.add(v);GV.divideScalar(ghist.length).multiplyScalar(1.25);   // tu lâches : élan
-   if(gFloorPrev){const hz=Math.hypot(GV.x,GV.z);GV.y=Math.min(2.6,Math.max(GV.y,0))+Math.min(1.4,hz*.35)}   // poussée sur le sol : tu décolles un peu
-   if(GV.length()>6.5)GV.setLength(6.5)}
+   if(gFloorPrev){const hz=Math.hypot(GV.x,GV.z);GV.y=Math.min(3.4,Math.max(GV.y,0))+Math.min(1.8,hz*.4)}   // poussée sur le sol : tu décolles un peu
+   if(GV.length()>8.5)GV.setLength(8.5)}   // mouvement libre : tu peux aller vite et sauter loin
   ghist.length=0;GV.y-=9.8*dt;rig.position.addScaledVector(GV,dt)}
  gTouchPrev=n>0;
  // ton corps (tête + torse) ne rentre pas dans le décor : ta tête reste à environ 70 cm du sol, comme un gorille
