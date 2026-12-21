@@ -177,19 +177,19 @@ const FUR_TEX=new THREE.CanvasTexture(FUR_CANVAS);FUR_TEX.wrapS=FUR_TEX.wrapT=TH
 const PERSO_FACE=(()=>{const c=document.createElement('canvas');c.width=c.height=512;const g=c.getContext('2d');
  const fc=furStreak('#a6a6a6','#5e5e5e','#e2e2e2');g.fillStyle=g.createPattern(fc,'repeat');g.fillRect(0,0,512,512);   // même fourrure à mèches que l'image
  g.lineCap=g.lineJoin='round';
- g.strokeStyle='#111';g.lineWidth=26;g.beginPath();g.roundRect(14,14,484,484,150);g.stroke();   // gros contour noir du visage
- g.lineWidth=18;g.beginPath();g.moveTo(30,120);g.bezierCurveTo(110,60,200,70,256,118);g.bezierCurveTo(312,70,402,60,482,120);g.stroke();   // arcade des sourcils
- for(const d of[-1,1]){const x=256+d*112,y=205;
-  g.fillStyle='#fff';g.strokeStyle='#111';g.lineWidth=14;g.beginPath();g.ellipse(x,y,88,96,0,0,7);g.fill();g.stroke();   // blanc de l'œil
-  g.fillStyle='#0c0c0e';g.beginPath();g.ellipse(x+d*6,y+8,68,76,0,0,7);g.fill();                                     // grande pupille noire
-  g.fillStyle='#fff';g.beginPath();g.ellipse(x+d*6-20,y-20,22,25,0,0,7);g.fill();g.beginPath();g.arc(x+d*6+26,y+34,9,0,7);g.fill()}   // reflets
- g.fillStyle='#151515';for(const d of[-1,1]){g.beginPath();g.ellipse(256+d*30,330,14,20,d*.3,0,7);g.fill()}            // narines
- g.strokeStyle='#151515';g.lineWidth=15;g.beginPath();g.moveTo(130,388);g.bezierCurveTo(190,450,232,400,256,424);g.bezierCurveTo(280,400,322,450,382,388);g.stroke();   // sourire
- g.lineWidth=11;g.beginPath();g.moveTo(116,372);g.quadraticCurveTo(124,390,138,398);g.stroke();g.beginPath();g.moveTo(396,372);g.quadraticCurveTo(388,390,374,398);g.stroke();
+  g.strokeStyle='#111';g.lineWidth=20;g.beginPath();g.moveTo(4,100);g.bezierCurveTo(100,20,206,30,256,96);g.bezierCurveTo(306,30,412,20,508,100);g.stroke();   // arcade des sourcils
+ for(const d of[-1,1]){const x=256+d*124,y=208;
+  g.fillStyle='#fff';g.strokeStyle='#111';g.lineWidth=14;g.beginPath();g.ellipse(x,y,108,118,0,0,7);g.fill();g.stroke();   // blanc de l'œil
+  g.fillStyle='#0c0c0e';g.beginPath();g.ellipse(x+d*7,y+10,84,94,0,0,7);g.fill();                                     // grande pupille noire
+  g.fillStyle='#fff';g.beginPath();g.ellipse(x+d*7-25,y-25,27,31,0,0,7);g.fill();g.beginPath();g.arc(x+d*7+32,y+42,11,0,7);g.fill()}   // reflets
+ g.fillStyle='#151515';for(const d of[-1,1]){g.beginPath();g.ellipse(256+d*34,350,17,24,d*.3,0,7);g.fill()}            // narines
+ g.strokeStyle='#151515';g.lineWidth=18;g.beginPath();g.moveTo(80,410);g.bezierCurveTo(165,495,225,430,256,458);g.bezierCurveTo(287,430,347,495,432,410);g.stroke();   // sourire
+ g.lineWidth=13;g.beginPath();g.moveTo(62,388);g.quadraticCurveTo(70,410,88,420);g.stroke();g.beginPath();g.moveTo(450,388);g.quadraticCurveTo(442,410,424,420);g.stroke();
  return new THREE.CanvasTexture(c)})();
 {const b64=t=>Uint8Array.from(atob(t),c=>c.charCodeAt(0)).buffer,mats={};
  for(const o of CHAR_DATA){const q=new Int16Array(b64(o.p)),nr=new Int8Array(b64(o.nr)),pos=new Float32Array(q.length),nor=new Float32Array(nr.length);
   for(let i=0;i<q.length;i++){const k=i%3;pos[i]=o.mn[k]+(q[i]+32768)/65535*(o.mx[k]-o.mn[k]);nor[i]=nr[i]/127}
+  if(o.n==='Cube.006'){const cy=(o.mn[1]+o.mx[1])/2,cz=(o.mn[2]+o.mx[2])/2;for(let i=0;i<pos.length;i+=3){pos[i+1]=cy+(pos[i+1]-cy)*.84;pos[i+2]=cz+(pos[i+2]-cz)*.84}}   // plaque du ventre un peu plus petite
   const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(pos,3));g.setAttribute('normal',new THREE.BufferAttribute(nor,3));
   const idx=[];o.g.forEach(gr=>{if((o.n==='Cube.007'&&gr.m==='FurColor.001')||(o.n==='Cube.008'&&gr.m==='Material.003'))return;   // bras remplacés par un tube lisse
   const a=new Uint16Array(b64(gr.i));g.addGroup(idx.length,a.length,o.g.indexOf(gr));for(const v of a)idx.push(v)});g.setIndex(idx);
