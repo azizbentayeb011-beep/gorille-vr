@@ -177,7 +177,9 @@ const FUR_TEX=new THREE.CanvasTexture(FUR_CANVAS);FUR_TEX.wrapS=FUR_TEX.wrapT=TH
 const PERSO_FACE=(()=>{const c=document.createElement('canvas');c.width=c.height=512;const g=c.getContext('2d');
  const fc=furStreak('#a6a6a6','#5e5e5e','#e2e2e2');g.fillStyle=g.createPattern(fc,'repeat');g.fillRect(0,0,512,512);   // même fourrure à mèches que l'image
  g.lineCap=g.lineJoin='round';
- for(const d of[-1,1]){const x=256+d*112,y=185;
+ g.strokeStyle='#111';g.lineWidth=26;g.beginPath();g.roundRect(14,14,484,484,150);g.stroke();   // gros contour noir du visage
+ g.lineWidth=18;g.beginPath();g.moveTo(30,120);g.bezierCurveTo(110,60,200,70,256,118);g.bezierCurveTo(312,70,402,60,482,120);g.stroke();   // arcade des sourcils
+ for(const d of[-1,1]){const x=256+d*112,y=205;
   g.fillStyle='#fff';g.strokeStyle='#111';g.lineWidth=14;g.beginPath();g.ellipse(x,y,88,96,0,0,7);g.fill();g.stroke();   // blanc de l'œil
   g.fillStyle='#0c0c0e';g.beginPath();g.ellipse(x+d*6,y+8,68,76,0,0,7);g.fill();                                     // grande pupille noire
   g.fillStyle='#fff';g.beginPath();g.ellipse(x+d*6-20,y-20,22,25,0,0,7);g.fill();g.beginPath();g.arc(x+d*6+26,y+34,9,0,7);g.fill()}   // reflets
@@ -198,8 +200,11 @@ const PERSO_FACE=(()=>{const c=document.createElement('canvas');c.width=c.height
    for(let i=0;i<pos.length/3;i++){const ax=Math.abs(nor[i*3]),ay=Math.abs(nor[i*3+1]),az=Math.abs(nor[i*3+2]),x=pos[i*3],y=pos[i*3+1],z=pos[i*3+2];
     const [u,v]=ax>=ay&&ax>=az?[z,y]:ay>=az?[x,z]:[x,y];uv[i*2]=u*.9;uv[i*2+1]=v*.9}
    g.setAttribute('uv',new THREE.BufferAttribute(uv,2))}
-  const ms=o.n==='Cube.002'?[new THREE.MeshPhongMaterial({map:PERSO_FACE,shininess:20,specular:0x111111})]:o.g.map(gr=>{const c=CHAR_COL[gr.m]??0xe6e6e6,fur=/^FurColor|^Material\.00[23]$/.test(gr.m||'');const key=c+(fur?'f':'');return mats[key]||(mats[key]=new THREE.MeshPhongMaterial(fur?{map:FUR_TEX,color:0x7a7a7a,shininess:8,specular:0x111111}:{map:FUR_TEX,color:0xe8e8e8,shininess:10,specular:0x111111}))});
-  perso.add(new THREE.Mesh(g,ms))}}
+  const ms=o.n==='Cube.002'?[new THREE.MeshPhongMaterial({map:PERSO_FACE,shininess:20,specular:0x111111,side:THREE.DoubleSide})]:o.g.map(gr=>{const c=CHAR_COL[gr.m]??0xe6e6e6,fur=/^FurColor|^Material\.00[23]$/.test(gr.m||'')||o.n==='Cube.003'||o.n==='Cube.004';const key=c+(fur?'f':'');return mats[key]||(mats[key]=new THREE.MeshPhongMaterial(fur?{map:FUR_TEX,color:0x7a7a7a,shininess:8,specular:0x111111,side:THREE.DoubleSide}:{map:FUR_TEX,color:0xe8e8e8,shininess:10,specular:0x111111,side:THREE.DoubleSide}))});
+  perso.add(new THREE.Mesh(g,ms));
+  if(o.n==='Cube.003'||o.n==='Cube.004'){   // oreille creuse : on la remplit de fourrure pour qu'elle soit pleine
+   const e=new THREE.Mesh(new THREE.SphereGeometry(1,24,16),ms[0]);e.position.set((o.mn[0]+o.mx[0])/2,(o.mn[1]+o.mx[1])/2,(o.mn[2]+o.mx[2])/2);
+   e.scale.set((o.mx[0]-o.mn[0])*.46,(o.mx[1]-o.mn[1])*.46,(o.mx[2]-o.mn[2])*.46);perso.add(e)}}}
 // bras : un seul tube lisse de l'épaule au poignet, même taille que dans Blender (plus d'effet saucisson)
 {const m=new THREE.MeshPhongMaterial({map:FUR_TEX,color:0x7a7a7a,shininess:8,specular:0x111111});
  for(const [z0,z1] of[[-5.83,-.77],[.1,5.16]]){const g=new THREE.CylinderGeometry(.5,.5,1,32,24,false);
