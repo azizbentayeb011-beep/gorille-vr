@@ -16,11 +16,18 @@ canvas{display:block;touch-action:none}
 #menu>*{pointer-events:auto}
 #vr{box-shadow:0 6px 24px #0008}
 #msg{margin:0;max-width:46ch;text-align:center;background:#000b;border-radius:12px;padding:8px 14px;font-size:15px;color:#ffd0a0}
+#touchui{display:none}body.touch #touchui{display:block}
+#joy{position:fixed;left:22px;bottom:22px;width:140px;height:140px;border-radius:50%;background:#0006;border:3px solid #fff8;touch-action:none}
+#knob{position:absolute;left:42px;top:42px;width:50px;height:50px;border-radius:50%;background:#fffd;box-shadow:0 2px 8px #0008;pointer-events:none}
+#run{position:fixed;right:22px;bottom:40px;width:96px;height:96px;border-radius:50%;background:#0006;border:3px solid #fff8;color:#fff;font:bold 16px system-ui;touch-action:none;user-select:none;-webkit-user-select:none}
+#run.on{background:#ff8a1fcc}
+body.touch #menu{top:14px;bottom:auto}
 #load{position:fixed;top:12px;left:0;right:0;text-align:center;font-size:14px;color:#cfe3ef}
 </style>
 </head>
 <body>
 <div id="load">Chargement du moteur 3D…</div>
+<div id="touchui"><div id="joy"><div id="knob"></div></div><button id="run">Courir</button></div>
 <div id="menu">
     <input id="pseudo" maxlength="12" placeholder="Ton pseudo" style="font:16px monospace;padding:8px 12px;border-radius:8px;border:2px solid #333;text-align:center;width:180px">
     <button id="vr" hidden>Entrer en VR</button>
@@ -379,17 +386,26 @@ function humOn(on){try{if(on&&!hum){ac=ac||new AudioContext();const g=ac.createG
 // ordinateur / téléphone : glisser pour regarder, ZQSD / WASD / flèches pour marcher
 let yaw=0,pitch=0,drag=null;const keysDown=new Set();
 cam.position.set(0,1.6,0);
-R.domElement.addEventListener('pointerdown',e=>{drag=[e.clientX,e.clientY];humOn(true)});
-addEventListener('pointerup',()=>drag=null);
-addEventListener('pointermove',e=>{if(!drag)return;yaw-=(e.clientX-drag[0])*.005;pitch=Math.max(-1.3,Math.min(1.3,pitch-(e.clientY-drag[1])*.005));drag=[e.clientX,e.clientY]});
+R.domElement.addEventListener('pointerdown',e=>{if(drag)return;drag=[e.clientX,e.clientY,e.pointerId];humOn(true)});
+addEventListener('pointerup',e=>{if(drag&&drag[2]===e.pointerId)drag=null});addEventListener('pointercancel',e=>{if(drag&&drag[2]===e.pointerId)drag=null});
+addEventListener('pointermove',e=>{if(!drag||drag[2]!==e.pointerId)return;const t=e.pointerType==='touch'?.007:.005;yaw-=(e.clientX-drag[0])*t;pitch=Math.max(-1.3,Math.min(1.3,pitch-(e.clientY-drag[1])*t));drag=[e.clientX,e.clientY,e.pointerId]});
+// téléphone : joystick à gauche pour marcher, bouton « Courir » à droite, glisser le doigt ailleurs pour regarder
+if('ontouchstart' in window||navigator.maxTouchPoints>0)document.body.classList.add('touch');
+const joy={x:0,y:0,id:null},runHeld={on:false};
+{const J=$('joy'),N=$('knob'),RAD=48;
+ const mv=e=>{const r=J.getBoundingClientRect();let dx=e.clientX-(r.left+r.width/2),dy=e.clientY-(r.top+r.height/2);const l=Math.hypot(dx,dy);if(l>RAD){dx*=RAD/l;dy*=RAD/l}joy.x=dx/RAD;joy.y=dy/RAD;N.style.transform=`translate(${dx}px,${dy}px)`};
+ J.addEventListener('pointerdown',e=>{e.preventDefault();joy.id=e.pointerId;J.setPointerCapture(e.pointerId);mv(e);humOn(true)});
+ J.addEventListener('pointermove',e=>{if(e.pointerId===joy.id)mv(e)});
+ const up=e=>{if(e.pointerId!==joy.id)return;joy.id=null;joy.x=joy.y=0;N.style.transform=''};J.addEventListener('pointerup',up);J.addEventListener('pointercancel',up);
+ const B=$('run'),on=v=>{runHeld.on=v;B.classList.toggle('on',v)};B.addEventListener('pointerdown',e=>{e.preventDefault();B.setPointerCapture(e.pointerId);on(true)});B.addEventListener('pointerup',()=>on(false));B.addEventListener('pointercancel',()=>on(false));B.addEventListener('contextmenu',e=>e.preventDefault())}
 addEventListener('keydown',e=>{keysDown.add(e.key.toLowerCase());humOn(true)});addEventListener('keyup',e=>keysDown.delete(e.key.toLowerCase()));
 const K=(...k)=>k.some(x=>keysDown.has(x));
 // casque : joystick gauche pour avancer, joystick droit pour tourner par crans
 let snapCool=0;
 if(navigator.xr?.isSessionSupported)navigator.xr.isSessionSupported('immersive-vr').then(ok=>{if(ok)$('vr').hidden=false}).catch(()=>{});
 $('vr').addEventListener('click',async()=>{try{const s=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor','bounded-floor']});
-  await R.xr.setSession(s);$('menu').style.display='none';humOn(true);perso.visible=false;AV.visible=true;avTag.visible=true;statueTag.visible=false;
-  s.addEventListener('end',()=>{$('menu').style.display='grid';cam.position.set(0,1.6,0);perso.visible=true;AV.visible=false;avTag.visible=false;statueTag.visible=true;windTick(0,false);rig.position.y=0;GV.set(0,0,0);for(const k in GH)GH[k].touch=false})}
+  await R.xr.setSession(s);$('menu').style.display='none';$('touchui').style.display='none';humOn(true);perso.visible=false;AV.visible=true;avTag.visible=true;statueTag.visible=false;
+  s.addEventListener('end',()=>{$('menu').style.display='grid';$('touchui').style.display='';cam.position.set(0,1.6,0);perso.visible=true;AV.visible=false;avTag.visible=false;statueTag.visible=true;windTick(0,false);rig.position.y=0;GV.set(0,0,0);for(const k in GH)GH[k].touch=false})}
  catch(e){$('msg').hidden=false;$('msg').textContent="Impossible d'entrer en VR sur cet appareil."}});
 addEventListener('resize',()=>{cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();R.setSize(innerWidth,innerHeight)});
 const clock=new THREE.Clock(),fw=new V3(),rt=new V3();
@@ -397,10 +413,10 @@ R.setAnimationLoop(()=>{const dt=Math.min(clock.getDelta(),.05);
  if(R.xr.isPresenting){const s=R.xr.getSession();snapCool-=dt;gorillaTick(dt);avatarTick(dt);
 }   // plus de rotation au joystick : l'écran ne tourne plus tout seul, tu tournes avec ton corps
  else{cam.rotation.set(pitch,yaw,0,'YXZ');
-  const f=(K('z','w','arrowup')?1:0)-(K('s','arrowdown')?1:0),st=(K('d','arrowright')?1:0)-(K('q','a','arrowleft')?1:0);
-  if(f||st){const v=(K('shift')?4:2)*dt,sy=Math.sin(yaw),cy=Math.cos(yaw);walk((-sy*f+cy*st)*v,(-cy*f-sy*st)*v)}}
+  const f=(K('z','w','arrowup')?1:0)-(K('s','arrowdown')?1:0)-joy.y,st=(K('d','arrowright')?1:0)-(K('q','a','arrowleft')?1:0)+joy.x;
+  if(f||st){const v=(K('shift')||runHeld.on?4:2)*dt,sy=Math.sin(yaw),cy=Math.cos(yaw);walk((-sy*f+cy*st)*v,(-cy*f-sy*st)*v)}}
  R.render(S,cam)});
-$('msg').hidden=false;$('msg').textContent='Glisse pour regarder · ZQSD ou flèches pour marcher (Maj pour courir)';
+$('msg').hidden=false;$('msg').textContent=document.body.classList.contains('touch')?'Joystick pour marcher · glisse ailleurs pour regarder · Courir pour aller vite':'Glisse pour regarder · ZQSD ou flèches pour marcher (Maj pour courir)';
 }
 </script>
 </body>
