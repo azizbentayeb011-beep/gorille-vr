@@ -380,9 +380,8 @@ function mkMirror(w,h){const geo=new THREE.PlaneGeometry(w,h),rt=new THREE.WebGL
  cols.push({min:new V3(MX-.08,0,MZ-W/2-.06),max:new V3(MX+.08,H+.2,MZ+W/2+.06)})}
 // bourdonnement des néons (constant, rien ne clignote)
 let ac,hum=null;
-function humOn(on){try{if(on&&!hum){ac=ac||new AudioContext();const g=ac.createGain(),lp=ac.createBiquadFilter();lp.type='lowpass';lp.frequency.value=420;g.gain.value=.035;
-  const o=ac.createOscillator();o.type='sawtooth';o.frequency.value=60;o.connect(lp).connect(g).connect(ac.destination);o.start();hum={o,g}}
- else if(!on&&hum){hum.o.stop();hum=null}}catch(e){}}
+// bourdonnement des Backrooms retiré : cette fonction ne fait plus que démarrer/réveiller l'audio (pour les sons de pas et de vent)
+function humOn(on){try{if(on){ac=ac||new AudioContext();if(ac.state==='suspended')ac.resume();}}catch(e){}}
 // ordinateur / téléphone : glisser pour regarder, ZQSD / WASD / flèches pour marcher
 let yaw=0,pitch=0,drag=null;const keysDown=new Set();
 cam.position.set(0,1.6,0);
