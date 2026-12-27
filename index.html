@@ -204,7 +204,7 @@ const PERSO_FACE=(()=>{const im=new Image(),t=new THREE.Texture(im);im.onload=()
 {const b64=t=>Uint8Array.from(atob(t),c=>c.charCodeAt(0)).buffer,mats={};
  for(const o of CHAR_DATA){const q=new Int16Array(b64(o.p)),nr=new Int8Array(b64(o.nr)),pos=new Float32Array(q.length),nor=new Float32Array(nr.length);
   for(let i=0;i<q.length;i++){const k=i%3;pos[i]=o.mn[k]+(q[i]+32768)/65535*(o.mx[k]-o.mn[k]);nor[i]=nr[i]/127}
-  if(o.n==='Cube.005'||o.n==='Cube.006'){const cx=-.087,cz=-.31;for(let i=0;i<pos.length;i+=3){pos[i]=cx+(pos[i]-cx)*1.18;pos[i+2]=cz+(pos[i+2]-cz)*1.15}}   // corps un peu plus costaud
+  if(o.n==='Cube.005'||o.n==='Cube.006'){const cx=-.087,cz=-.31;for(let i=0;i<pos.length;i+=3){pos[i]=cx+(pos[i]-cx)*0.95;pos[i+2]=cz+(pos[i+2]-cz)*0.95}}   // corps un peu plus fin (ventre moins gros)
   const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(pos,3));g.setAttribute('normal',new THREE.BufferAttribute(nor,3));
   const idx=[];o.g.forEach(gr=>{if((o.n==='Cube.007'&&gr.m==='Material.002')||(o.n==='Cube.008'&&gr.m==='Material.003'))return;   // bras remplacés par un tube lisse
   const a=new Uint16Array(b64(gr.i));g.addGroup(idx.length,a.length,o.g.indexOf(gr));for(const v of a)idx.push(v)});g.setIndex(idx);
@@ -345,7 +345,7 @@ function gorillaTick(dt){
   corr.add(p.sub(t));nc++;   // la main ne rentre pas dans la surface : c'est ton corps qui est repoussé
   const into=-hv.dot(n)*(k===3?.9:1),gn=GV.dot(n);if(into>gn)GV.addScaledVector(n,into-gn);   // la hauteur dépend de la force de ta poussée : petite poussée = petit bond, grosse poussée = plus haut   // tu appuies → tu pars dans l'autre sens (jamais tiré vers la surface)
   if(into>-.3){const tang=hv.clone().addScaledVector(n,-hv.dot(n)),gt=GV.clone().addScaledVector(n,-gn);   // frotter le sol vers l'arrière → tu avances
-   const rate=k===3?30:(wallTime<2?30:0);   // mur : ta main accroche ~2 secondes (tu peux courir dessus puis sauter), ensuite elle glisse
+   const rate=30;   // la main accroche pareil au sol ET aux murs : tu peux grimper et courir sur les murs sans glisser (comme Gorilla Tag)
    GV.addScaledVector(gt.negate().sub(tang),1-Math.exp(-rate*dt))}}
  if(onWall&&!onFloor)wallTime+=dt;if(onFloor)wallTime=0;   // main au sol : ta vitesse suit ta main (pousse vite = tu vas vite, main immobile = tu t'arrêtes)
  if(nc){corr.divideScalar(nc);const hy=new V3().setFromMatrixPosition(cam.matrixWorld).y;if(corr.y>0)corr.y=hy<.8?Math.min(corr.y,.04):0;   // appuyer ne te soulève que d'un peu ; le vrai saut vient de la vitesse de ta poussée
@@ -355,7 +355,7 @@ function gorillaTick(dt){
  windTick(GV.length(),!any);gTouchPrev=any;
  // ton corps (tête + torse) ne rentre pas dans le décor : ta tête reste à environ 70 cm du sol, comme un gorille
  rig.updateMatrixWorld(true);const hp=new V3().setFromMatrixPosition(cam.matrixWorld);
- for(const[off,r]of[[0,.14],[-.26,.14],[-.52,.16]]){const c=new V3(hp.x,hp.y+off,hp.z);
+ for(const[off,r]of[[0,.13],[-.26,.13],[-.52,.13]]){const c=new V3(hp.x,hp.y+off,hp.z);
   for(let it=0;it<3;it++){const b=ghit(c,r);if(!b)break;const p=c.clone(),k=gpush(p,b,r),d=p.sub(c);rig.position.add(d);c.add(d);hp.add(d);
    const a='xxyyzz'[k];if(Math.sign(GV[a])!==Math.sign(d[a]))GV[a]=0;
    if(k==3){wallTime=0;if(GV.y<=.1&&!gTouchPrev){GV.x*=Math.exp(-30*dt);GV.z*=Math.exp(-30*dt)}}}}   // corps posé au sol : tu t'arrêtes, tu ne glisses pas
