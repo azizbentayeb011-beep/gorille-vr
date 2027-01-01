@@ -24,12 +24,36 @@ function Runner.new(player, parent)
     self.parent = parent
     self.lean, self.tilt, self.slide, self.spinTime = 0, 0, 0, 0
 
-    self.board = gadget(Vector3.new(2.6, 0.4, 6), Color3.fromRGB(255, 90, 140), Enum.Material.Neon)
-    self.tanks, self.flames = {}, {}
-    for side = -1, 1, 2 do
-        table.insert(self.tanks, { x = side * 0.6, part = gadget(Vector3.new(0.9, 2.2, 0.9), Color3.fromRGB(225, 230, 240), Enum.Material.Metal) })
-        table.insert(self.flames, { x = side * 0.6, part = gadget(Vector3.new(0.6, 1.6, 0.6), Color3.fromRGB(255, 140, 30), Enum.Material.Neon) })
+    -- skate : planche, grip, bouts releves, roues
+    local wood, grip, steel = Color3.fromRGB(150, 104, 62), Color3.fromRGB(30, 30, 32), Color3.fromRGB(150, 154, 160)
+    self.skate, self.jet = {}, {}
+    local function add(list, p, x, y, z, angles)
+        table.insert(list, { part = p, offset = CFrame.new(x, y, z) * (angles or CFrame.new()) })
+        return p
     end
+    local flat = CFrame.Angles(0, 0, math.pi / 2)
+    add(self.skate, gadget(Vector3.new(1.9, 0.14, 4.6), wood, Enum.Material.Wood), 0, 0, 0)
+    add(self.skate, gadget(Vector3.new(1.85, 0.05, 4.6), grip, Enum.Material.Asphalt), 0, 0.09, 0)
+    for side = -1, 1, 2 do
+        add(self.skate, gadget(Vector3.new(1.9, 0.14, 1.1), wood, Enum.Material.Wood), 0, 0.17, side * 2.75, CFrame.Angles(-side * 0.35, 0, 0))
+        add(self.skate, gadget(Vector3.new(1.3, 0.18, 0.3), steel, Enum.Material.Metal), 0, -0.2, side * 1.6)
+        for wheel = -1, 1, 2 do
+            local w = add(self.skate, gadget(Vector3.new(0.35, 0.55, 0.55), Color3.fromRGB(222, 214, 196)), wheel * 0.75, -0.28, side * 1.6)
+            w.Shape = Enum.PartType.Cylinder
+        end
+        -- jetpack : reservoir, tuyere, flamme
+        local tank = add(self.jet, gadget(Vector3.new(2, 0.85, 0.85), Color3.fromRGB(176, 180, 184), Enum.Material.Metal), side * 0.5, 0.3, 1, flat)
+        tank.Shape = Enum.PartType.Cylinder
+        tank.Reflectance = 0.15
+        local cap = add(self.jet, gadget(Vector3.new(0.85, 0.85, 0.85), Color3.fromRGB(156, 40, 34), Enum.Material.Metal), side * 0.5, 1.3, 1)
+        cap.Shape = Enum.PartType.Ball
+        local nozzle = add(self.jet, gadget(Vector3.new(0.5, 0.6, 0.6), grip, Enum.Material.Metal), side * 0.5, -0.9, 1, flat)
+        nozzle.Shape = Enum.PartType.Cylinder
+        local fire = Instance.new("Fire")
+        fire.Size, fire.Heat = 3, -12
+        fire.Parent = nozzle
+    end
+    add(self.jet, gadget(Vector3.new(1.3, 1.1, 0.3), grip, Enum.Material.Leather), 0, 0.2, 0.65)
 
     local function use(character)
         task.spawn(function()
@@ -174,18 +198,16 @@ function Runner:update(dt, sim, worldZ, mode)
         end
     end
 
-    self.board.Parent = if boarding then self.parent else nil
-    if boarding then
-        self.board.CFrame = CFrame.new(sim.x, sim.y + 0.6, worldZ) * CFrame.Angles(0, -self.lean, -self.lean)
+    local function show(list, visible, base)
+        for _, item in list do
+            item.part.Parent = if visible then self.parent else nil
+            if visible then
+                item.part.CFrame = base * item.offset
+            end
+        end
     end
-    for _, tank in self.tanks do
-        tank.part.Parent = if flying then self.parent else nil
-        tank.part.CFrame = cf * CFrame.new(tank.x, 0.4, 1.1)
-    end
-    for _, flame in self.flames do
-        flame.part.Parent = if flying then self.parent else nil
-        flame.part.CFrame = cf * CFrame.new(flame.x, -1.4 - math.random() * 0.4, 1.1)
-    end
+    show(self.skate, boarding, CFrame.new(sim.x, sim.y + 0.8, worldZ) * CFrame.Angles(0, -self.lean, -self.lean))
+    show(self.jet, flying, cf)
 end
 
 return Runner

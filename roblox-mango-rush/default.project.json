@@ -13,6 +13,12 @@
         "MangoClient": { "$path": "src/client" }
       }
     },
+    "Lighting": {
+      "$properties": { "Technology": "Future", "LightingStyle": "Realistic", "PrioritizeLightingQuality": true }
+    },
+    "MaterialService": {
+      "$properties": { "Use2022Materials": true }
+    },
     "Workspace": {
       "$properties": { "StreamingEnabled": false }
     }

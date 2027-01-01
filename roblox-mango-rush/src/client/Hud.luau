@@ -5,9 +5,10 @@ local Hud = {}
 Hud.__index = Hud
 
 local C = Color3.fromRGB
-local INK, CREAM, MANGO, GREEN, CORAL = C(44, 30, 62), C(255, 246, 226), C(255, 168, 38), C(52, 178, 106), C(238, 84, 74)
-local WHITE = C(255, 255, 255)
-local FONT = Enum.Font.FredokaOne
+local WHITE, MUTED = C(244, 245, 247), C(164, 170, 182)
+local PANEL, ROW, INK = C(18, 20, 25), C(36, 39, 47), C(52, 56, 67)
+local MANGO, GREEN, CORAL = C(240, 156, 48), C(38, 140, 84), C(190, 54, 46)
+local FONT = Enum.Font.GothamBold
 
 local function make(class, props, parent)
     local inst = Instance.new(class)
@@ -43,7 +44,7 @@ local function label(parent, text, textSize, size, pos, color, align)
         TextSize = textSize,
         Size = size,
         Position = pos,
-        TextColor3 = color or INK,
+        TextColor3 = color or WHITE,
         TextXAlignment = align or Enum.TextXAlignment.Center,
         Font = FONT,
         BackgroundTransparency = 1,
@@ -61,7 +62,7 @@ local function button(parent, text, textSize, size, pos, color, onClick)
         BorderSizePixel = 0,
         Font = FONT,
     }, parent)
-    round(b, 14)
+    round(b, 8)
     b.Activated:Connect(onClick)
     return b
 end
@@ -103,8 +104,10 @@ function Hud:scaled(f)
 end
 
 function Hud:panel(name, title, height)
-    local f = self:scaled(frame(self.gui, UDim2.fromOffset(500, height), UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5), CREAM, 24))
-    label(f, title, 38, UDim2.new(1, 0, 0, 50), UDim2.fromOffset(0, 16), INK)
+    local f = self:scaled(frame(self.gui, UDim2.fromOffset(500, height), UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5), PANEL, 14))
+    f.BackgroundTransparency = 0.06
+    make("UIStroke", { Thickness = 1, Color = INK }, f)
+    label(f, title, 30, UDim2.new(1, 0, 0, 50), UDim2.fromOffset(0, 14))
     self.screens[name] = f
     return f
 end
@@ -114,8 +117,8 @@ function Hud:buildRun()
     local root = frame(self.gui, UDim2.fromScale(1, 1), UDim2.new())
     self.screens.run = root
 
-    local top = self:scaled(frame(root, UDim2.fromOffset(230, 92), UDim2.new(1, -14, 0, 14), Vector2.new(1, 0), INK, 18))
-    top.BackgroundTransparency = 0.15
+    local top = self:scaled(frame(root, UDim2.fromOffset(230, 92), UDim2.new(1, -14, 0, 14), Vector2.new(1, 0), PANEL, 10))
+    top.BackgroundTransparency = 0.3
     self.score = label(top, "0", 38, UDim2.new(1, -36, 0, 46), UDim2.fromOffset(18, 4), WHITE, Enum.TextXAlignment.Right)
     self.coins = label(top, "🥭 0", 26, UDim2.new(1, -36, 0, 34), UDim2.fromOffset(18, 50), MANGO, Enum.TextXAlignment.Right)
 
@@ -129,10 +132,10 @@ function Hud:buildRun()
     make("UIListLayout", { Padding = UDim.new(0, 6), VerticalAlignment = Enum.VerticalAlignment.Bottom }, list)
     self.bars = {}
     local function bar(id, icon, total)
-        local row = frame(list, UDim2.new(1, 0, 0, 38), UDim2.new(), nil, INK, 12)
-        row.BackgroundTransparency = 0.15
+        local row = frame(list, UDim2.new(1, 0, 0, 38), UDim2.new(), nil, PANEL, 8)
+        row.BackgroundTransparency = 0.3
         label(row, icon, 24, UDim2.fromOffset(40, 38), UDim2.new(), WHITE)
-        local track = frame(row, UDim2.new(1, -56, 0, 14), UDim2.fromOffset(44, 12), nil, C(90, 76, 110), 7)
+        local track = frame(row, UDim2.new(1, -56, 0, 14), UDim2.fromOffset(44, 12), nil, INK, 7)
         local fill = frame(track, UDim2.fromScale(1, 1), UDim2.new(), nil, MANGO, 7)
         row.Visible = false
         self.bars[id] = { row = row, fill = fill, total = total }
@@ -143,8 +146,8 @@ function Hud:buildRun()
     end
 
     self.toast = self:scaled(frame(root, UDim2.fromOffset(540, 60), UDim2.fromScale(0.5, 0.2), Vector2.new(0.5, 0.5)))
-    self.toastText = label(self.toast, "", 40, UDim2.fromScale(1, 1), UDim2.new(), WHITE)
-    make("UIStroke", { Thickness = 3, Color = INK }, self.toastText)
+    self.toastText = label(self.toast, "", 32, UDim2.fromScale(1, 1), UDim2.new(), WHITE)
+    make("UIStroke", { Thickness = 2, Color = PANEL }, self.toastText)
     self.toastLeft = 0
 end
 
@@ -174,10 +177,11 @@ function Hud:buildMenu()
     local root = frame(self.gui, UDim2.fromScale(1, 1), UDim2.new())
     self.screens.menu = root
     local title = self:scaled(frame(root, UDim2.fromOffset(540, 130), UDim2.new(0.5, 0, 0, 20), Vector2.new(0.5, 0)))
-    local name = label(title, "MANGO RUSH", 78, UDim2.new(1, 0, 0, 84), UDim2.new(), MANGO)
-    make("UIStroke", { Thickness = 5, Color = INK }, name)
+    local name = label(title, "MANGO RUSH", 70, UDim2.new(1, 0, 0, 84), UDim2.new(), WHITE)
+    name.Font = Enum.Font.GothamBlack
+    make("UIStroke", { Thickness = 2, Color = PANEL }, name)
     self.wallet = label(title, "", 26, UDim2.new(1, 0, 0, 36), UDim2.fromOffset(0, 88), WHITE)
-    make("UIStroke", { Thickness = 2.5, Color = INK }, self.wallet)
+    make("UIStroke", { Thickness = 1.5, Color = PANEL }, self.wallet)
 
     local bottom = self:scaled(frame(root, UDim2.fromOffset(460, 176), UDim2.new(0.5, 0, 1, -20), Vector2.new(0.5, 1)))
     button(bottom, "JOUER", 44, UDim2.fromOffset(460, 84), UDim2.new(), GREEN, self.actions.play)
@@ -192,13 +196,13 @@ end
 
 function Hud:buildShop()
     local f = self:panel("shop", "Boutique", 530)
-    self.shopCoins = label(f, "", 26, UDim2.new(1, 0, 0, 30), UDim2.fromOffset(0, 62), C(196, 110, 0))
+    self.shopCoins = label(f, "", 26, UDim2.new(1, 0, 0, 30), UDim2.fromOffset(0, 62), MANGO)
     self.shopRows = {}
     local function row(i, id, icon, name, desc)
-        local r = frame(f, UDim2.fromOffset(460, 62), UDim2.fromOffset(20, 100 + (i - 1) * 68), nil, WHITE, 14)
+        local r = frame(f, UDim2.fromOffset(460, 62), UDim2.fromOffset(20, 100 + (i - 1) * 68), nil, ROW, 10)
         label(r, icon, 32, UDim2.fromOffset(56, 62), UDim2.new())
-        label(r, name, 22, UDim2.fromOffset(250, 28), UDim2.fromOffset(60, 6), INK, Enum.TextXAlignment.Left)
-        local info = label(r, desc, 16, UDim2.fromOffset(250, 20), UDim2.fromOffset(60, 34), C(110, 96, 126), Enum.TextXAlignment.Left)
+        label(r, name, 22, UDim2.fromOffset(250, 28), UDim2.fromOffset(60, 6), WHITE, Enum.TextXAlignment.Left)
+        local info = label(r, desc, 16, UDim2.fromOffset(250, 20), UDim2.fromOffset(60, 34), MUTED, Enum.TextXAlignment.Left)
         local b = button(r, "", 22, UDim2.fromOffset(124, 46), UDim2.fromOffset(328, 8), GREEN, function()
             self.actions.buy(id)
         end)
@@ -218,9 +222,9 @@ function Hud:buildBoard()
     self.boardLines = {}
     for i = 1, 10 do
         local y = 74 + (i - 1) * 37
-        local name = label(f, "", 22, UDim2.fromOffset(300, 34), UDim2.fromOffset(34, y), INK, Enum.TextXAlignment.Left)
+        local name = label(f, "", 22, UDim2.fromOffset(300, 34), UDim2.fromOffset(34, y), WHITE, Enum.TextXAlignment.Left)
         name.TextTruncate = Enum.TextTruncate.AtEnd
-        local score = label(f, "", 22, UDim2.fromOffset(130, 34), UDim2.fromOffset(336, y), C(196, 110, 0), Enum.TextXAlignment.Right)
+        local score = label(f, "", 22, UDim2.fromOffset(130, 34), UDim2.fromOffset(336, y), MANGO, Enum.TextXAlignment.Right)
         self.boardLines[i] = { name = name, score = score }
     end
     button(f, "Retour", 24, UDim2.fromOffset(460, 50), UDim2.fromOffset(20, 464), INK, function()
@@ -241,7 +245,7 @@ end
 function Hud:buildOver()
     local f = self:panel("over", "Attrapé !", 340)
     self.overScore = label(f, "", 58, UDim2.new(1, 0, 0, 64), UDim2.fromOffset(0, 74), CORAL)
-    self.overInfo = label(f, "", 26, UDim2.new(1, 0, 0, 34), UDim2.fromOffset(0, 144), INK)
+    self.overInfo = label(f, "", 26, UDim2.new(1, 0, 0, 34), UDim2.fromOffset(0, 144))
     self.overRecord = label(f, "", 26, UDim2.new(1, 0, 0, 34), UDim2.fromOffset(0, 182), GREEN)
     button(f, "Rejouer", 32, UDim2.fromOffset(280, 72), UDim2.fromOffset(20, 244), GREEN, self.actions.play)
     button(f, "Menu", 28, UDim2.fromOffset(168, 72), UDim2.fromOffset(312, 244), INK, self.actions.menu)
@@ -277,7 +281,7 @@ function Hud:setState(data)
         local row = self.shopRows[id]
         row.info.Text = info
         row.button.Text = if price then "🥭 " .. Hud.format(price) else "MAX"
-        row.button.BackgroundColor3 = if price and data.Coins >= price then GREEN else C(160, 152, 170)
+        row.button.BackgroundColor3 = if price and data.Coins >= price then GREEN else INK
     end
     for _, power in self.cfg.POWERS do
         local level = data.Levels[power.Id]

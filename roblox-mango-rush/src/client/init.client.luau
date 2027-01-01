@@ -41,7 +41,7 @@ local function newSim()
 end
 
 local sim = newSim()
-local world = World.new(Config, sim)
+local world = World.new(Config, sim, UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled)
 local runner = Runner.new(player, world.folder)
 
 -- ===== Sons (fournis avec Roblox) =====
@@ -322,8 +322,8 @@ local function updateCamera(dt)
     camX += (sim.x * 0.75 - camX) * math.min(1, dt * 14)
     shake = math.max(0, shake - dt * 3)
     local jitter = Vector3.new(math.random() - 0.5, math.random() - 0.5, 0) * shake
-    camera.FieldOfView = (if portrait then 88 else 70) + 8 * (sim.speed - Config.START_SPEED) / (Config.MAX_SPEED - Config.START_SPEED)
-    local eye = Vector3.new(camX, camHeight + 12, z + 17) + jitter
+    camera.FieldOfView = (if portrait then 86 else 64) + 8 * (sim.speed - Config.START_SPEED) / (Config.MAX_SPEED - Config.START_SPEED)
+    local eye = Vector3.new(camX, camHeight + 10.5, z + 16) + jitter
     camera.CFrame = CFrame.lookAt(eye, Vector3.new(camX, camHeight + 3, z - 22))
 end
 

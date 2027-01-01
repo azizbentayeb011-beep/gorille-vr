@@ -1,7 +1,7 @@
 # Mango Rush (jeu Roblox)
 
 Une course sans fin dans le style de Subway Surfers : trois voies, des trains, des
-barrieres, des mangues a ramasser et un robot gardien a tes trousses. Tu cours avec
+barrieres, des mangues a ramasser et un agent de securite a tes trousses. Tu cours avec
 ton propre avatar Roblox.
 
 ## Lancer le jeu
@@ -35,6 +35,13 @@ Pour tester la sauvegarde et le classement dans Studio, publie le jeu, puis acti
 - Bonus : aimant, super baskets, score x2, jetpack. Ils durent plus longtemps si tu
   les ameliores dans la boutique.
 - Le skate te sauve d'un choc pendant 30 secondes. Tu en as 3 au depart.
+
+## Graphismes
+
+Le fichier active l'eclairage **Realistic** de Roblox et les matieres modernes (brique,
+beton, metal rouille, verre). Pour bien les voir, monte la qualite graphique dans le menu
+Roblox (**Echap** -> **Parametres** -> **Graphismes**). Sur telephone, le decor est allege
+tout seul pour rester fluide.
 
 ## Changer le jeu
 
