@@ -43,7 +43,7 @@ local function newData()
     for _, power in Config.POWERS do
         levels[power.Id] = 0
     end
-    return { Coins = 0, BestTime = 0, Boards = Config.START_BOARDS, Levels = levels }
+    return { Coins = 0, BestTime = 0, Boards = Config.START_BOARDS, Levels = levels, Intro = false }
 end
 
 -- anciens noms des bonus dans les sauvegardes
@@ -55,6 +55,7 @@ local function readSave(saved)
         data.Coins = tonumber(saved.Coins) or data.Coins
         data.BestTime = tonumber(saved.BestTime) or data.BestTime
         data.Boards = tonumber(saved.Boards) or data.Boards
+        data.Intro = saved.Intro == true
         for id in data.Levels do
             local levels = saved.Levels or {}
             data.Levels[id] = math.clamp(tonumber(levels[id] or levels[OLD_IDS[id]]) or 0, 0, Config.MAX_LEVEL)
@@ -199,6 +200,10 @@ startRun.OnServerEvent:Connect(function(player)
     local profile = profiles[player]
     if profile then
         profile.runStart = os.clock()
+        if not profile.data.Intro then -- le film d'introduction est passe
+            profile.data.Intro = true
+            profile.dirty = true
+        end
     end
 end)
 

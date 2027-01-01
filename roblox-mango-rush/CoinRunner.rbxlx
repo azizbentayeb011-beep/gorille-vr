@@ -671,7 +671,7 @@ local function newData()
     for _, power in Config.POWERS do
         levels[power.Id] = 0
     end
-    return { Coins = 0, BestTime = 0, Boards = Config.START_BOARDS, Levels = levels }
+    return { Coins = 0, BestTime = 0, Boards = Config.START_BOARDS, Levels = levels, Intro = false }
 end
 
 -- anciens noms des bonus dans les sauvegardes
@@ -683,6 +683,7 @@ local function readSave(saved)
         data.Coins = tonumber(saved.Coins) or data.Coins
         data.BestTime = tonumber(saved.BestTime) or data.BestTime
         data.Boards = tonumber(saved.Boards) or data.Boards
+        data.Intro = saved.Intro == true
         for id in data.Levels do
             local levels = saved.Levels or {}
             data.Levels[id] = math.clamp(tonumber(levels[id] or levels[OLD_IDS[id]]) or 0, 0, Config.MAX_LEVEL)
@@ -827,6 +828,10 @@ startRun.OnServerEvent:Connect(function(player)
     local profile = profiles[player]
     if profile then
         profile.runStart = os.clock()
+        if not profile.data.Intro then -- le film d'introduction est passe
+            profile.data.Intro = true
+            profile.dirty = true
+        end
     end
 end)
 
@@ -959,11 +964,14 @@ local Sim = require(shared:WaitForChild("Sim"))
 local World = require(script:WaitForChild("World"))
 local Runner = require(script:WaitForChild("Runner"))
 local Hud = require(script:WaitForChild("Hud"))
+local Intro = require(script:WaitForChild("Intro"))
 
 local player = Players.LocalPlayer
 local remotes = ReplicatedStorage:WaitForChild("CoinRemotes")
 
-local mode = "menu" -- "menu", "run", "pause", "over"
+local mode = "menu" -- "menu", "intro", "run", "pause", "over"
+local intro -- le film en cours, seulement la toute premiere fois
+local introSeen = false
 local state = { Coins = 0, BestTime = 0, Boards = 0, Levels = { repel = 0, sneakers = 0, slow = 0, jet = 0 } }
 local hud
 
@@ -989,8 +997,10 @@ local runner = Runner.new(world.folder)
 -- ===== Sons (fournis avec Roblox) =====
 local sounds = {}
 for name, info in {
-    coin = { "rbxasset://sounds/electronicpingshort.wav", 0.25 },
-    jump = { "rbxasset://sounds/action_jump.mp3", 0.5 },
+    coin = { "rbxasset://sounds/electronicpingshort.wav", 0.9 },
+    land = { "rbxasset://sounds/action_jump_land.mp3", 0.6 },
+    steps = { "rbxasset://sounds/action_footsteps_plastic.mp3", 0.65 },
+    jump = { "rbxasset://sounds/action_jump.mp3", 0.9 },
     roll = { "rbxasset://sounds/swoosh.wav", 0.4 },
     power = { "rbxasset://sounds/electronicpingshort.wav", 0.6 },
     hit = { "rbxasset://sounds/collide.wav", 0.8 },
@@ -1000,6 +1010,8 @@ for name, info in {
     sound.Parent = SoundService
     sounds[name] = sound
 end
+
+sounds.steps.Looped = true -- bruits de pas, allumes seulement quand il court au sol
 
 local function playSound(name, pitch)
     sounds[name].PlaybackSpeed = pitch or 1
@@ -1015,10 +1027,7 @@ local function setState(data)
     end
 end
 
-local function play()
-    if mode == "run" or mode == "pause" then
-        return
-    end
+local function begin()
     sim = newSim()
     sim.started = true
     world:reset(sim)
@@ -1026,6 +1035,33 @@ local function play()
     hud:show("run")
     hud:say("Évite les pièces !", 2.5)
     remotes.StartRun:FireServer()
+end
+
+local function endIntro()
+    if intro then
+        intro, introSeen = nil, true
+        hud.flash.BackgroundTransparency = 0.1
+        hud.flash.Visible = true
+        begin()
+    end
+end
+
+local function play()
+    if mode == "run" or mode == "pause" or mode == "intro" then
+        return
+    end
+    if introSeen or state.Intro ~= false then -- tant que la sauvegarde n'est pas lue, pas de film
+        begin()
+        return
+    end
+    sim = newSim()
+    world:reset(sim)
+    intro = Intro.new(sim)
+    world.intro = intro
+    runner.moves.jumps = 2 -- le prochain saut est un salto
+    mode = "intro"
+    hud.introTitle.Visible = false
+    hud:show("intro")
 end
 
 local function finish()
@@ -1069,6 +1105,7 @@ end
 local buying = false
 hud = Hud.new(player:WaitForChild("PlayerGui"), Config, {
     play = play,
+    skip = endIntro,
     menu = goMenu,
     pause = pause,
     resume = resume,
@@ -1135,6 +1172,12 @@ UserInputService.InputBegan:Connect(function(input, processed)
         return
     end
     if processed then
+        return
+    end
+    if mode == "intro" then
+        if input.KeyCode == K.Space or input.KeyCode == K.Return or input.KeyCode == K.ButtonA then
+            endIntro()
+        end
         return
     end
     if input.KeyCode == K.P or input.KeyCode == K.ButtonStart then
@@ -1207,11 +1250,13 @@ local function handle(event)
     elseif kind == "remove" then
         world:remove(obj)
     elseif kind == "coin" then
-        playSound("coin", 0.6)
+        playSound("coin", 1.5) -- tintement, puis choc
+        playSound("hit", 1.8)
         runner:effect("coin")
     elseif kind == "timerStop" then
         hud:say("Pièce touchée ! Minuteur arrêté", 2)
     elseif kind == "land" then
+        playSound("land")
         runner:effect("land")
     elseif kind == "power" then
         playSound("power", 0.7)
@@ -1258,6 +1303,13 @@ local function updateCamera(dt)
         camera.CFrame = CFrame.lookAt(eye, Vector3.new(0, 2, z))
         return
     end
+    if intro then
+        camera.FieldOfView = intro.fov * (if portrait then 1.34 else 1)
+        local base = Vector3.new(0, 0, z)
+        camera.CFrame = CFrame.lookAt(base + intro.eye, base + intro.look)
+        camHeight, camX = 0, 0
+        return
+    end
     -- stable : elle glisse doucement, sans se pencher ni trembler
     camHeight += (sim.viewY - camHeight) * (1 - math.exp(-dt * 6))
     camX += (sim.viewX * 0.55 - camX) * (1 - math.exp(-dt * 8))
@@ -1265,17 +1317,41 @@ local function updateCamera(dt)
     camera.CFrame = CFrame.lookAt(Vector3.new(camX, camHeight + 9.2, z + 13.5), Vector3.new(camX, camHeight + 3, z - 22))
 end
 
+local INTRO_SOUNDS = {
+    ting = { "coin", 1.4 }, wave = { "roll", 0.4 }, start = { "roll", 1.2 }, title = { "hit", 0.7 },
+}
+
 RunService:BindToRenderStep("CoinRunner", Enum.RenderPriority.Camera.Value + 1, function(dt)
     if mode == "run" then
         sim:step(dt)
     end
+    if intro then
+        intro:update(math.min(dt, 0.1))
+        for _, name in intro.sounds do
+            playSound(unpack(INTRO_SOUNDS[name]))
+        end
+        table.clear(intro.sounds)
+        if intro.done then
+            endIntro()
+        end
+    end
     for _, event in sim:drainEvents() do
         handle(event)
     end
-    world:update(dt, mode == "pause")
-    runner:update(dt, sim, world:toWorld(sim.viewZ), mode)
+    local step = if intro then intro.step else dt -- ralenti du film
+    world:update(step, mode == "pause")
+    runner:update(step, sim, world:toWorld(sim.viewZ), if intro and intro.still then "menu" else mode, intro and intro.yaw)
+    local running = (mode == "run" or (intro and not intro.still)) and sim.grounded and not sim.dead and sim.roll <= 0 and sim.board <= 0
+    if sounds.steps.Playing ~= (running == true) then
+        sounds.steps.Playing = running == true
+    end
+    sounds.steps.PlaybackSpeed = 1.5 + sim.speed / 110
     updateCamera(dt)
-    hud:updateRun(if mode == "run" then dt else 0, sim)
+    if intro then
+        hud:updateIntro(dt, intro)
+    else
+        hud:updateRun(if mode == "run" then dt else 0, sim)
+    end
 end)
 
 -- Cache l'interface Roblox inutile ici (peut echouer au tout debut, on reessaie)
@@ -1635,6 +1711,41 @@ local function buildHood(look)
     return hood
 end
 
+-- Meche qui depasse de la capuche, balayee sur le cote
+local function buildFringe(look)
+    local fringe = newMesh("Fringe", "head", Enum.Material.Fabric)
+    for i = -4, 4 do
+        local x = i * 0.046
+        local long = 0.2 + 0.05 * math.sin(i * 2.3) + 0.014 * i
+        local sweep = 0.07 + 0.012 * math.cos(i * 1.7)
+        local curve = 0.9 * x * x -- suit la rondeur du front
+        loft(fringe, {
+            { 0.34, 0.036, 0.03, x, -0.3 + curve },
+            { 0.34 - long * 0.35, 0.046, 0.034, x + sweep * 0.25, -0.385 + curve },
+            { 0.34 - long * 0.75, 0.034, 0.024, x + sweep * 0.65, -0.4 + curve },
+            { 0.34 - long * 1.12, 0.006, 0.006, x + sweep * 1.15, -0.375 + curve },
+        }, { fixed = true, seg = 10, sub = 4, color = function(t, a)
+            return shade(look.fringe, (0.72 + 0.34 * t) * (1 + 0.1 * math.sin(a * 3 + i)))
+        end })
+    end
+    return fringe
+end
+
+-- Masque noir sur le nez et la bouche
+local function buildMask(look)
+    local mask = newMesh("Mask", "head", Enum.Material.Fabric)
+    sphereGrid(mask, 48, 64, function(d)
+        local p = headPoint(d)
+        local line = -0.065 + 0.05 * math.exp(-(p.X / 0.07) ^ 2)
+        local on = smooth(line + 0.012, line - 0.012, p.Y) * smooth(0.1, -0.02, d.Z)
+        local pleat = math.sin((p.Y + 0.35) * 75) * smooth(0.2, 0.1, math.abs(p.X))
+        local hem = math.exp(-((p.Y - line + 0.022) / 0.012) ^ 2)
+        return p * (0.8 + 0.2 * on) + d * (0.026 + 0.003 * pleat) * on, shade(look.mask, 1 + 0.12 * pleat + 0.7 * hem)
+    end)
+    table.insert(mask.blobs, { cf = CFrame.new(0, -0.18, -0.12), size = V(0.47, 0.36, 0.52), color = look.mask })
+    return mask
+end
+
 -- Casque audio porte par-dessus la capuche
 local function buildHeadphones(look)
     local set = newMesh("Headphones", "head", Enum.Material.SmoothPlastic)
@@ -1722,27 +1833,6 @@ function Body.build(look)
         { 0.75, 0.6, 0.385, 0, -0.01 }, { 0.35, 0.56, 0.37, 0, -0.01 }, { 0, 0.595, 0.415 }, { -0.14, 0.58, 0.41, 0, 0.01 }, { -0.3, 0.57, 0.405, 0, 0.02 },
     }
     loft(chest, torso, { seg = if look.accent then 64 else 48, sub = 9, square = 0.86, folds = 0.03, wide = look.topWide, color = top })
-    if look.accent then
-        -- grand eclair dans le dos, petit sur la poitrine
-        local function surface(side)
-            return function(x, y)
-                local wide = girth * (look.topWide or 1)
-                for i = 1, #torso - 1 do
-                    local a, b = torso[i], torso[i + 1]
-                    if y <= a[1] and y >= b[1] then
-                        local t = smooth(0, 1, (a[1] - y) / (a[1] - b[1]))
-                        local rx, rz = a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t
-                        local cz = (a[5] or 0) + ((b[5] or 0) - (a[5] or 0)) * t
-                        local k = math.clamp(math.abs(x) / (rx * wide), 0, 0.98)
-                        return V(x * side, y, side * (rz * wide * (1 - k ^ 2.33) ^ 0.43 + 0.028) + cz * wide)
-                    end
-                end
-                return V(x, y, 0)
-            end
-        end
-        addBolt(chest, look.accent, 0, 0.66, 1.15, 1.02, surface(1))
-        addBolt(chest, look.accent, 0.3, 0.98, 0.34, 0.32, surface(-1))
-    end
     if not look.vest then
         -- col de la capuche, cordons
         loft(chest, { { 0.32, 0.1, 0.1 }, { 0.15, 0.15, 0.14, 0, 0.02 }, { -0.15, 0.15, 0.14, 0, 0.02 }, { -0.32, 0.1, 0.1 } }, {
@@ -1775,6 +1865,12 @@ function Body.build(look)
         add(buildHair(look))
         if look.hood then
             add(buildHood(look))
+        end
+        if look.fringe then
+            add(buildFringe(look))
+        end
+        if look.mask then
+            add(buildMask(look))
         end
         if look.accent then
             add(buildHeadphones(look))
@@ -2043,6 +2139,19 @@ local function button(parent, text, textSize, size, pos, color, onClick)
     return b
 end
 
+-- Titre en relief : une copie noire decalee derriere
+local function bigTitle(parent)
+    for i = 1, 2 do
+        local name = label(parent, "COIN RUNNER", 88, UDim2.new(1, 0, 0, 96), UDim2.fromOffset(0, if i == 1 then 9 else 0), if i == 1 then BLACK else WHITE)
+        name.Font = BIG
+        name.Rotation = -3
+        name.UIStroke.Thickness = 6
+        if i == 2 then
+            gradient(name, C(255, 236, 70), C(255, 96, 60))
+        end
+    end
+end
+
 function Hud.format(n)
     local text = tostring(math.floor(n))
     local result = text:reverse():gsub("(%d%d%d)", "%1 "):reverse():gsub("^ ", "")
@@ -2067,6 +2176,7 @@ function Hud.new(playerGui, config, actions)
     self:buildBoard()
     self:buildOver()
     self:buildPause()
+    self:buildIntro()
 
     local function resize()
         local size = self.gui.AbsoluteSize
@@ -2198,6 +2308,10 @@ function Hud:updateRun(dt, sim)
         bar.row.Visible = left > 0
         bar.fill.Size = UDim2.fromScale(math.clamp(left / total, 0, 1), 1)
     end
+    if self.flash.Visible then
+        self.flash.BackgroundTransparency += dt * 2
+        self.flash.Visible = self.flash.BackgroundTransparency < 1
+    end
     self.toastLeft -= dt
     self.toast.Visible = self.toastLeft > 0
 end
@@ -2207,16 +2321,7 @@ function Hud:buildMenu()
     local root = frame(self.gui, UDim2.fromScale(1, 1), UDim2.new())
     self.screens.menu = root
     local title, titlePop = self:scaled(frame(root, UDim2.fromOffset(540, 160), UDim2.new(0.5, 0, 0, 20), Vector2.new(0.5, 0)))
-    -- titre en relief : une copie noire decalee derriere
-    for i = 1, 2 do
-        local name = label(title, "COIN RUNNER", 88, UDim2.new(1, 0, 0, 96), UDim2.fromOffset(0, if i == 1 then 9 else 0), if i == 1 then BLACK else WHITE)
-        name.Font = BIG
-        name.Rotation = -3
-        name.UIStroke.Thickness = 6
-        if i == 2 then
-            gradient(name, C(255, 236, 70), C(255, 96, 60))
-        end
-    end
+    bigTitle(title)
     self.wallet = counter(title, UDim2.fromOffset(170, 44), UDim2.fromOffset(92, 112))
     self.best = counter(title, UDim2.fromOffset(170, 44), UDim2.fromOffset(278, 112), nil, "🏆")
 
@@ -2305,6 +2410,34 @@ function Hud:buildPause()
     local f = self:panel("pause", "Pause", 170, BLUE)
     button(f, "Continuer", 36, UDim2.fromOffset(276, 84), UDim2.fromOffset(20, 62), GREEN, self.actions.resume)
     button(f, "Abandonner", 25, UDim2.fromOffset(168, 84), UDim2.fromOffset(312, 62), RED, self.actions.quit)
+end
+
+-- Film d'introduction : bandes de cinema, phrase, grand titre, bouton Passer
+function Hud:buildIntro()
+    local root = frame(self.gui, UDim2.fromScale(1, 1), UDim2.new())
+    self.screens.intro = root
+    frame(root, UDim2.fromScale(1, 0.09), UDim2.new(), nil, BLACK)
+    frame(root, UDim2.fromScale(1, 0.09), UDim2.fromScale(0, 1), Vector2.new(0, 1), BLACK)
+    local low = self:scaled(frame(root, UDim2.fromOffset(540, 60), UDim2.new(0.5, 0, 0.91, -16), Vector2.new(0.5, 1)))
+    self.introText = label(low, "", 34, UDim2.fromScale(1, 1), UDim2.new())
+    self.introTitle, self.introPop = self:scaled(frame(root, UDim2.fromOffset(540, 110), UDim2.fromScale(0.5, 0.36), Vector2.new(0.5, 0.5)))
+    bigTitle(self.introTitle)
+    local corner = self:scaled(frame(root, UDim2.fromOffset(150, 64), UDim2.new(1, -18, 0.09, 14), Vector2.new(1, 0)))
+    button(corner, "Passer", 26, UDim2.fromOffset(150, 64), UDim2.new(), GREY, self.actions.skip)
+    -- eclair blanc quand la partie commence
+    self.flash = frame(self.gui, UDim2.fromScale(1, 1), UDim2.new(), nil, WHITE)
+    self.flash.BackgroundTransparency = 1
+    self.flash.ZIndex = 10
+    self.flash.Visible = false
+end
+
+function Hud:updateIntro(dt, film)
+    self:animate(dt)
+    self.introText.Text = film.text
+    if film.title and not self.introTitle.Visible then
+        bounce(self.introPop, 2)
+    end
+    self.introTitle.Visible = film.title
 end
 
 function Hud:show(name)
@@ -2615,6 +2748,167 @@ return Human
         </Item>
         <Item class="ModuleScript" referent="14">
           <Properties>
+            <string name="Name">Intro</string>
+            <string name="Source"><![CDATA[--[[
+    COIN RUNNER - petit film d'introduction, joue une seule fois.
+    Copie de web/intro.js. Il pilote une vraie course (Sim) et dit ou mettre
+    la camera. Positions : Vector3(x, hauteur, distance derriere le coureur).
+]]
+local Intro = {}
+Intro.__index = Intro
+
+local PI = math.pi
+local START, WAVE = 600, 60
+local V = Vector3.new
+
+local function smooth(a, b, t)
+    local k = math.clamp((t - a) / (b - a), 0, 1)
+    return k * k * (3 - 2 * k)
+end
+
+local function mix(a, b, k)
+    return a + (b - a) * k
+end
+
+function Intro.new(sim)
+    local self = setmetatable({ sim = sim, t = 0, run = 0, ending = 0, sounds = {}, text = "" }, Intro)
+    sim.generate = function() end
+    for i = #sim.obstacles, 1, -1 do
+        sim:removeObstacle(i)
+    end
+    for i = #sim.pickups, 1, -1 do
+        sim:removePickup(i)
+    end
+    sim.z, sim.lastZ, sim.viewZ = START, START, START
+    sim:addObstacle("low", 0, START + 58, sim.cfg.BARRIER_LENGTH, 0, sim.cfg.LOW_TOP)
+    -- pieces du film : affichees, mais inconnues du jeu, donc impossibles a toucher
+    for _ = 0, WAVE do
+        sim:addPickup("coin", 0, START, -100)
+    end
+    self.coins = sim.pickups
+    sim.pickups = {}
+    self:update(0)
+    return self
+end
+
+function Intro:update(dt)
+    local sim, before = self.sim, self.t
+    self.t += dt
+    local t = self.t
+    local function cue(at, name)
+        if before < at and t >= at then
+            table.insert(self.sounds, name)
+        end
+    end
+    cue(3.3, "ting")
+    cue(3.62, "ting")
+    cue(4.3, "wave")
+    cue(6.1, "start")
+
+    -- la course : salto au ralenti par-dessus la barriere
+    local step = dt
+    if t > 6.1 then
+        if not self.jumped and self.run >= 1 then
+            self.jumped = true
+            sim:jump()
+        end
+        local flying = self.jumped and not self.landed
+        if flying then
+            step = dt * 0.42
+        end
+        self.run += step
+        sim:step(step)
+        if flying and self.run > 1.1 and sim.grounded then
+            self.landed = true
+        end
+        if self.landed then
+            if self.ending < 0.3 and self.ending + dt >= 0.3 then
+                table.insert(self.sounds, "title")
+            end
+            self.ending += dt
+        end
+    end
+    self.step = step
+    self.still = t < 5.8
+    self.yaw = PI * (1 - smooth(5.6, 6.05, t))
+    self.title = self.ending >= 0.3
+    self.done = self.ending > 2
+
+    -- l'agent et la vague de pieces arrivent par derriere
+    local back
+    if self.landed then
+        back = mix(9, 4, smooth(0, 0.8, self.ending))
+    elseif t < 6.1 then
+        back = mix(70, 15, smooth(4.2, 6.1, t))
+    else
+        back = mix(15, 9, smooth(0, 1.2, self.run))
+    end
+    -- apres le saut il passe du cote oppose a la camera (hors champ)
+    self.guard = if t >= 4.3 then { x = if self.landed then -3.6 else 3.6, back = back } else nil
+    for n, c in self.coins do
+        local i = n - 1
+        if i == 0 then -- la premiere piece tombe du ciel et rebondit
+            local k = t - 2.85
+            c.lane = -0.22
+            c.y = if k < 0 then -100
+                elseif k < 0.45 then 1.7 + 14 * (1 - (k / 0.45) ^ 2)
+                elseif k < 0.77 then 1.7 + 2.4 * math.sin((k - 0.45) / 0.32 * PI)
+                else 1.7
+            c.z = START - 1.2
+        else
+            local a = i * 2.4
+            c.lane = math.sin(a * 1.7) * 1.25
+            c.y = if t < 4.3 then -100 else 1.6 + i * 7 % 10 + math.sin(t * 5 + a) * 0.8
+            c.z = sim.viewZ - math.max(back + 6, 18) - (i * 13 % WAVE) * 0.75
+        end
+    end
+
+    -- plans de camera
+    self.shift = -1
+    if t < 2.8 then -- du ciel jusqu'au perso
+        local k = smooth(0, 2.7, t)
+        self.eye = V(0, 36, 62):Lerp(V(-1.4, 3.6, 10), k)
+        self.look = V(0, 14, -40):Lerp(V(0, 2.9, 0), k)
+        self.fov = mix(60, 42, k)
+    elseif t < 4.3 then -- gros plan
+        self.eye = V(0.9, 3.7, 6.6):Lerp(V(0.6, 3.6, 5.6), smooth(2.8, 4.3, t))
+        self.look = V(-0.7, 3, 0)
+        self.fov = 46
+    elseif t < 6.1 then -- ce qu'il voit
+        self.eye = V(-2.8, 5, -8):Lerp(V(-2.4, 4.4, -6.5), smooth(4.3, 6.1, t))
+        self.look = V(1.6, 3.6, 20)
+        self.fov = 58
+        self.shift = -4
+    elseif not self.jumped then -- il fonce vers nous
+        self.eye = V(4.6, 2.6, -11)
+        self.look = V(0.9, 2.7, 6)
+        self.fov = 56
+        self.shift = -4
+    elseif not self.landed then -- salto vu de cote
+        self.eye = V(10, 3, -6):Lerp(V(9, 5, 7), smooth(1, 1.75, self.run))
+        self.look = V(0, 2.6 + sim.viewY * 0.75, 0)
+        self.fov = 54
+        self.shift = -2
+    else -- on passe derriere lui : la camera du jeu
+        local k = smooth(0, 1, self.ending)
+        self.eye = V(9, 5, 7):Lerp(V(0, 9.2, 13.5), k)
+        self.look = V(0, 2.6, 0):Lerp(V(0, 3, -22), k)
+        self.fov = mix(54, 64, k)
+    end
+
+    self.text = if t > 0.5 and t < 2.6 then "Une ville tranquille…"
+        elseif t > 2.9 and t < 4.2 then "…jusqu'à la première pièce."
+        elseif t > 4.5 and t < 6 then "Surtout, n'en touche aucune !"
+        elseif t > 6.1 and not self.jumped then "Cours !"
+        else ""
+end
+
+return Intro
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="15">
+          <Properties>
             <string name="Name">Moves</string>
             <string name="Source"><![CDATA[--[[
     COIN RUNNER - style des mouvements
@@ -2755,7 +3049,7 @@ return Moves
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="15">
+        <Item class="ModuleScript" referent="16">
           <Properties>
             <string name="Name">Runner</string>
             <string name="Source"><![CDATA[--[[
@@ -2774,12 +3068,14 @@ local C = Color3.fromRGB
 -- Change les couleurs ici pour changer de tenue
 local ORANGE, VIOLET = C(255, 106, 32), C(150, 60, 255)
 local LOOK = {
-    -- un adolescent streetwear : sweat oversize, cargo, grosses baskets, casque
-    scale = 0.72, girth = 1.06, shoulders = 1.04, headSize = 1.12, young = true, hood = true, cargo = true,
-    topWide = 1.1, pantsWide = 1.1, shoeSize = 1.28,
+    -- un adolescent streetwear : sweat oversize, cargo, grosses baskets,
+    -- capuche, casque, masque noir et meche argentee
+    scale = 0.72, girth = 1.26, shoulders = 1.1, headSize = 1.24, young = true, hood = true, cargo = true,
+    topWide = 1.14, pantsWide = 1.08, shoeSize = 1.28,
     skin = C(208, 156, 124), hair = C(40, 28, 22), eyes = C(84, 58, 38),
     -- tenue full noir : seuls de petits ecarts de noir dessinent les details
     top = C(24, 24, 28), topDark = C(13, 13, 16), yoke = C(15, 15, 18), accent = C(58, 59, 67),
+    fringe = C(206, 210, 222), mask = C(20, 20, 24),
     metal = C(62, 64, 72), cord = C(50, 51, 58),
     pants = C(20, 20, 24), pantsWorn = C(34, 35, 40),
     shoe = C(22, 22, 25), sole = C(40, 41, 47),
@@ -2910,7 +3206,7 @@ function Runner:effect(kind)
 end
 
 -- mode : "menu", "run", "pause", "over"
-function Runner:update(dt, sim, worldZ, mode)
+function Runner:update(dt, sim, worldZ, mode, yaw)
     local human, moves = self.human, self.moves
     local flying = sim.powers.jet > 0
     local boarding = sim.board > 0 and not flying
@@ -2921,8 +3217,9 @@ function Runner:update(dt, sim, worldZ, mode)
     local lift = if boarding then 0.62 * K else 0
     self.fx.CFrame = CFrame.new(sim.viewX, sim.viewY + (if sim.grounded then 0.8 else 2), worldZ)
     local base = CFrame.new(sim.viewX, sim.viewY + lift, worldZ) * CFrame.Angles(0, -moves.lean, -moves.lean * 0.6)
-    if mode == "menu" then
-        base *= CFrame.Angles(0, math.pi, 0)
+    yaw = yaw or (if mode == "menu" then math.pi else 0)
+    if yaw ~= 0 then
+        base *= CFrame.Angles(0, yaw, 0)
     end
     -- hauteur du bassin imposee quand les pieds ne touchent pas le sol
     local fixed = nil
@@ -2958,7 +3255,7 @@ return Runner
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="16">
+        <Item class="ModuleScript" referent="17">
           <Properties>
             <string name="Name">Textures</string>
             <string name="Source"><![CDATA[--[[
@@ -3056,7 +3353,7 @@ return Textures
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="17">
+        <Item class="ModuleScript" referent="18">
           <Properties>
             <string name="Name">World</string>
             <string name="Source"><![CDATA[--[[
@@ -3751,6 +4048,7 @@ function World:reset(sim)
         self:remove(view.obj)
     end
     self.sim = sim
+    self.intro = nil
     self.origin = 0
     self.guardNear = 0
     for _, chunk in self.chunks do
@@ -3767,7 +4065,7 @@ function World:update(dt, paused)
     end
 
     -- le decor tourne en boucle
-    local first = math.floor(sim.viewZ / CHUNK) - 1
+    local first = math.floor(sim.viewZ / CHUNK) + (if self.intro then self.intro.shift else -1)
     for i = first, first + CHUNKS - 1 do
         local chunk = self.chunks[i % CHUNKS + 1]
         if chunk.index ~= i or rebased then
@@ -3807,6 +4105,16 @@ end
 
 function World:updateGuard(dt)
     local sim = self.sim
+    if self.intro then -- pendant le film, c'est lui qui place l'agent
+        local spot = self.intro.guard
+        self.guard.folder.Parent = if spot then self.folder else nil
+        if spot then
+            self.guardPhase += dt * 13
+            self.guard:blend(Human.POSES.run(self.guardPhase, 0.7), dt, 40)
+            self.guard:place(CFrame.new(spot.x, 0, self:toWorld(sim.viewZ - spot.back)))
+        end
+        return
+    end
     local wanted = (sim.stumble > 0 or sim.dead or (sim.started and sim.time < 2.5)) and sim.powers.jet <= 0
     self.guardNear = math.clamp(self.guardNear + (if wanted then dt * 2.5 else -dt), 0, 1)
     self.guard.folder.Parent = if self.guardNear > 0 then self.folder else nil
@@ -3830,7 +4138,7 @@ return World
       </Item>
     </Item>
   </Item>
-  <Item class="Workspace" referent="18">
+  <Item class="Workspace" referent="19">
     <Properties>
       <string name="Name">Workspace</string>
       <bool name="NeedsPivotMigration">false</bool>

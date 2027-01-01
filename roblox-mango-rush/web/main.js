@@ -3,6 +3,7 @@ import * as T from 'three';
 import { Sky } from 'three/Sky';
 import { Sim, Config } from './sim.js';
 import { loadKit, surface } from './decor.js';
+import { Intro } from './intro.js';
 import { Ranking } from './classement.js';
 import { Human, Moves, POSES } from './humain.js';
 
@@ -12,7 +13,7 @@ const phone = matchMedia('(pointer:coarse)').matches;
 
 // ===== Sauvegarde (dans ce navigateur seulement) =====
 const KEY = 'coin-runner-v1';
-const save = { coins: 0, boards: Config.START_BOARDS, levels: { repel: 0, sneakers: 0, slow: 0, jet: 0 }, times: [], pseudo: '' };
+const save = { coins: 0, boards: Config.START_BOARDS, levels: { repel: 0, sneakers: 0, slow: 0, jet: 0 }, times: [], pseudo: '', intro: false };
 try {
   const old = JSON.parse(localStorage.getItem(KEY) ?? '{}');
   Object.assign(save, old, { levels: { ...save.levels, ...old.levels } });
@@ -34,6 +35,34 @@ function sound(from, to, time, type = 'square', volume = .08) {
   o.connect(g).connect(audio.destination);
   o.start(t);
   o.stop(t + time);
+}
+
+// Souffle filtre : pas, air, frottements
+let grain;
+function noise(from, to, time, volume, width = 1) {
+  if (!audio) return;
+  if (!grain) {
+    grain = audio.createBuffer(1, audio.sampleRate, audio.sampleRate);
+    const d = grain.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  const n = audio.createBufferSource(), f = audio.createBiquadFilter(), g = audio.createGain(), t = audio.currentTime;
+  n.buffer = grain;
+  f.type = 'bandpass';
+  f.Q.value = width;
+  f.frequency.setValueAtTime(from, t);
+  f.frequency.exponentialRampToValueAtTime(to, t + time);
+  g.gain.setValueAtTime(volume, t);
+  g.gain.exponentialRampToValueAtTime(.001, t + time);
+  n.connect(f).connect(g).connect(audio.destination);
+  n.start(t, Math.random() * .6);
+  n.stop(t + time);
+}
+// Un pas dans le gravier : un choc sourd et un crissement, un peu different a chaque fois
+function footstep() {
+  const k = .9 + Math.random() * .25;
+  sound(150 * k, 55, .09, 'sine', .3);
+  noise(1500 * k, 700, .07, .3, .8);
 }
 
 // ===== Chargement =====
@@ -153,7 +182,7 @@ async function start() {
   }
 
   // ===== Etat =====
-  let mode = 'menu', sim, origin = 0, views = new Map(), pool = {}, baked = {};
+  let mode = 'menu', intro = null, sim, origin = 0, views = new Map(), pool = {}, baked = {};
   let guardNear = 0, guardSide = 1, guardPhase = 0, fallen = 0, overIn = 0;
   let camH = 0, camX = 0, wordLeft = 0;
   const worldZ = z => origin - z;
@@ -181,7 +210,7 @@ async function start() {
   }
 
   // ===== Interface =====
-  const screens = ['menu', 'course', 'boutique', 'classement', 'pausee', 'fin'];
+  const screens = ['menu', 'intro', 'course', 'boutique', 'classement', 'pausee', 'fin'];
   function show(name) {
     for (const s of screens) $(s).hidden = !(s === name || (s === 'course' && name === 'pausee'));
     if (name === 'menu') { mode = 'menu'; newSim(); }
@@ -272,10 +301,35 @@ async function start() {
 
   // ===== Deroulement =====
   function play() {
-    if (mode === 'run' || mode === 'pause') return;
-    try { audio ??= new AudioContext(); audio.resume(); } catch { /* sans son */ }
+    if (mode === 'run' || mode === 'pause' || mode === 'intro') return;
+    try {
+      if (navigator.audioSession) navigator.audioSession.type = 'playback'; // iPhone : du son meme en mode silencieux
+      audio ??= new AudioContext(); audio.resume();
+    } catch { /* sans son */ }
     document.activeElement?.blur();
+    if (save.intro) begin(); else startIntro();
+  }
+  // Le film : seulement la toute premiere fois
+  function startIntro() {
     newSim();
+    intro = new Intro(sim);
+    moves.jumps = 2; // le prochain saut est un salto
+    mode = 'intro';
+    $('grand-titre').hidden = true;
+    show('intro');
+  }
+  function endIntro() {
+    if (!intro) return;
+    intro = null;
+    save.intro = true;
+    store();
+    $('eclair').hidden = false;
+    setTimeout(() => { $('eclair').hidden = true; }, 500);
+    begin();
+  }
+  function begin() {
+    newSim();
+    camH = camX = 0;
     mode = 'run';
     show('course');
     say('Évite les pièces !', 2.5);
@@ -304,6 +358,7 @@ async function start() {
   const act = { left: () => sim.move(-1), right: () => sim.move(1), jump: () => sim.jump(), slide: () => sim.slide(), board: useBoard };
   const command = name => { if (mode === 'run') act[name](); };
   $('jouer').onclick = $('rejouer').onclick = play;
+  $('passer').onclick = endIntro;
   $('pause').onclick = pause;
   $('continuer').onclick = resume;
   $('abandon').onclick = finish;
@@ -314,6 +369,10 @@ async function start() {
   const KEYS = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'jump', KeyW: 'jump', Space: 'jump', ArrowDown: 'slide', KeyS: 'slide', KeyE: 'board' };
   addEventListener('keydown', e => {
     if (e.target.tagName === 'INPUT') { if (e.key === 'Enter') e.target.blur(); return; }
+    if (mode === 'intro') {
+      if (!e.repeat && ['Space', 'Enter', 'Escape'].includes(e.code)) { e.preventDefault(); endIntro(); }
+      return;
+    }
     if (e.code === 'KeyP' || e.code === 'Escape') { mode === 'pause' ? resume() : pause(); return; }
     if (mode === 'run' && KEYS[e.code]) {
       e.preventDefault();
@@ -346,16 +405,24 @@ async function start() {
   const on = {
     spawn: o => spawn(o),
     remove: o => { const v = views.get(o.id); if (v) { release(v); views.delete(o.id); } },
-    coin: () => { sound(900, 160, .5, 'triangle', .25); burst(30, '#ffcd50', 14, 1.4); },
+    coin: () => { // tintement de piece, puis buzzer
+      sound(1976, 1970, .12, 'square', .1); sound(2637, 2630, .5, 'triangle', .3); sound(3951, 3940, .35, 'sine', .15); sound(240, 90, .45, 'sawtooth', .14); burst(30, '#ffcd50', 14, 1.4); },
     timerStop: () => { say('Pièce touchée ! Minuteur arrêté', 2); },
-    land: () => burst(6, '#b8a898', 5, 2.2),
+    land: () => { sound(130, 45, .16, 'sine', .4); noise(900, 300, .14, .35); burst(6, '#b8a898', 5, 2.2); },
     power: o => { const p = Config.POWERS.find(p => p.id === o.power); sound(400, 1100, .3); say(`${p.icon} ${p.name} !`); },
-    jump: () => sound(260, 520, .15, 'sine', .15),
-    roll: () => sound(420, 140, .2, 'sine', .15),
+    jump: () => { sound(280, 760, .2, 'triangle', .3); noise(500, 2600, .24, .3); },
+    roll: () => { noise(1800, 400, .4, .35); },
     board: () => { sound(500, 900, .2); say('🛹 Skate !'); },
     boardBreak: () => { sound(180, 50, .35, 'sawtooth', .2); say('Sauvé par le skate !'); },
     stumble: () => { sound(160, 70, .25, 'sawtooth', .18); say('Attention, il arrive !'); },
     crash: () => { sound(140, 40, .5, 'sawtooth', .22); overIn = 1.1; say('Aïe !'); },
+  };
+
+  const introSounds = {
+    ting: () => sound(1500, 1900, .35, 'triangle', .2),
+    vague: () => { sound(60, 150, 1.7, 'sawtooth', .12); sound(90, 220, 1.7, 'triangle', .15); },
+    depart: () => sound(200, 900, .35, 'sine', .2),
+    titre: () => { sound(220, 55, .6, 'sawtooth', .25); sound(660, 990, .5, 'triangle', .15); },
   };
 
   // ===== Image par image =====
@@ -364,7 +431,7 @@ async function start() {
 
   function updateWorld(dt) {
     if (sim.viewZ - origin > 3600) origin += 3600;
-    const first = Math.floor(sim.viewZ / CHUNK) - 1;
+    const first = Math.floor(sim.viewZ / CHUNK) + (intro ? intro.shift : -1);
     for (let i = first; i < first + CHUNKS; i++) chunks[((i % CHUNKS) + CHUNKS) % CHUNKS].position.z = worldZ(i * CHUNK);
     let n = 0;
     const now = performance.now() / 1000;
@@ -381,6 +448,14 @@ async function start() {
     for (const m of coinGroup) { m.count = n; m.instanceMatrix.needsUpdate = true; }
 
     // l'agent
+    if (intro) {
+      guard.group.visible = !!intro.guard;
+      if (!intro.guard) return;
+      guardPhase += dt * 13;
+      guard.blend(POSES.run(guardPhase, .7), dt, 40);
+      guard.place(at(intro.guard.x, 0, worldZ(sim.viewZ - intro.guard.back)));
+      return;
+    }
     const wanted = (sim.stumble > 0 || sim.dead || (mode !== 'menu' && sim.time < 2.5)) && sim.powers.jet <= 0;
     guardNear = Math.max(0, Math.min(1, guardNear + (wanted ? dt * 2.5 : -dt)));
     guard.group.visible = guardNear > 0;
@@ -394,14 +469,18 @@ async function start() {
   }
 
   function updateRunner(dt) {
-    const flying = sim.powers.jet > 0, boarding = sim.board > 0 && !flying, z = worldZ(sim.viewZ), menu = mode === 'menu';
-    if (dt) moves.update(runner, dt, sim, menu, Config.GRAVITY);
+    const flying = sim.powers.jet > 0, boarding = sim.board > 0 && !flying, z = worldZ(sim.viewZ), menu = mode === 'menu' || !!intro?.still;
+    if (dt) {
+      const stride = Math.floor(moves.phase / Math.PI);
+      moves.update(runner, dt, sim, menu, Config.GRAVITY);
+      if (moves.state === 'run' && Math.floor(moves.phase / Math.PI) !== stride) footstep();
+    }
     let fixed = null;
     if (flying) fixed = 2.6;
     else if (sim.dead && !menu) { fixed = Math.max(.42, 2.7 - fallen * 7); fallen += dt; }
     else if (sim.roll > 0 && sim.grounded && !boarding) fixed = .58;
     const { lean } = moves;
-    runner.place(at(sim.viewX, sim.viewY + (boarding ? .62 * K : 0), z, menu ? Math.PI : -lean, -lean * .6).multiply(moves.spinBody(runner.scale)), fixed, moves.float);
+    runner.place(at(sim.viewX, sim.viewY + (boarding ? .62 * K : 0), z, intro ? intro.yaw - lean : menu ? Math.PI : -lean, -lean * .6).multiply(moves.spinBody(runner.scale)), fixed, moves.float);
     runner.group.visible = !(sim.invuln > 0 && !sim.dead && Math.floor(performance.now() / 83) % 3 === 0);
     skate.visible = boarding;
     skate.matrix.copy(at(sim.viewX, sim.viewY + .54 * K, z, -lean * 1.6, -lean * 1.2)).multiply(moves.spinBoard());
@@ -429,6 +508,11 @@ async function start() {
       camH = camX = 0;
       camera.position.set(Math.sin(a) * 14, 4.2, z + Math.cos(a) * 14);
       camera.lookAt(0, 2, z);
+    } else if (intro) {
+      const [ex, ey, ez] = intro.eye, [lx, ly, lz] = intro.look;
+      camera.fov = intro.fov * (portrait ? 1.34 : 1);
+      camera.position.set(ex, ey, z + ez);
+      camera.lookAt(lx, ly, z + lz);
     } else {
       // stable : elle glisse doucement, sans se pencher ni trembler
       camH += (sim.viewY - camH) * (1 - Math.exp(-dt * 6));
@@ -468,12 +552,19 @@ async function start() {
       sim.step(dt);
       if (sim.dead && (overIn -= dt) <= 0) finish();
     }
+    if (intro) {
+      intro.update(dt);
+      for (const s of intro.sounds.splice(0)) introSounds[s]();
+      if ($('legende').textContent !== intro.text) $('legende').textContent = intro.text;
+      if (intro.title) $('grand-titre').hidden = false;
+      if (intro.done) endIntro();
+    }
     for (const e of sim.drainEvents()) on[e.kind]?.(e.obj);
-    const step = mode === 'pause' ? 0 : dt;
+    const step = mode === 'pause' ? 0 : intro ? intro.step : dt;
     updateWorld(step);
     updateRunner(step);
     updateCamera(dt);
-    if (mode !== 'menu') updateHud(mode === 'run' ? dt : 0);
+    if (mode !== 'menu' && !intro) updateHud(mode === 'run' ? dt : 0);
     renderer.render(scene, camera);
   }
   show('menu');
@@ -483,6 +574,6 @@ async function start() {
   renderer.compile(scene, camera);
   $('charge').hidden = true;
   renderer.setAnimationLoop(frame);
-  if (location.hostname === 'localhost') window.jeu = { get sim() { return sim; }, get mode() { return mode; }, info: () => renderer.info.render };
+  if (location.hostname === 'localhost') window.jeu = { get sim() { return sim; }, get mode() { return mode; }, sons: () => audio, get intro() { return intro; }, info: () => renderer.info.render };
 }
 start().catch(fail);

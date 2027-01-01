@@ -134,6 +134,19 @@ local function button(parent, text, textSize, size, pos, color, onClick)
     return b
 end
 
+-- Titre en relief : une copie noire decalee derriere
+local function bigTitle(parent)
+    for i = 1, 2 do
+        local name = label(parent, "COIN RUNNER", 88, UDim2.new(1, 0, 0, 96), UDim2.fromOffset(0, if i == 1 then 9 else 0), if i == 1 then BLACK else WHITE)
+        name.Font = BIG
+        name.Rotation = -3
+        name.UIStroke.Thickness = 6
+        if i == 2 then
+            gradient(name, C(255, 236, 70), C(255, 96, 60))
+        end
+    end
+end
+
 function Hud.format(n)
     local text = tostring(math.floor(n))
     local result = text:reverse():gsub("(%d%d%d)", "%1 "):reverse():gsub("^ ", "")
@@ -158,6 +171,7 @@ function Hud.new(playerGui, config, actions)
     self:buildBoard()
     self:buildOver()
     self:buildPause()
+    self:buildIntro()
 
     local function resize()
         local size = self.gui.AbsoluteSize
@@ -289,6 +303,10 @@ function Hud:updateRun(dt, sim)
         bar.row.Visible = left > 0
         bar.fill.Size = UDim2.fromScale(math.clamp(left / total, 0, 1), 1)
     end
+    if self.flash.Visible then
+        self.flash.BackgroundTransparency += dt * 2
+        self.flash.Visible = self.flash.BackgroundTransparency < 1
+    end
     self.toastLeft -= dt
     self.toast.Visible = self.toastLeft > 0
 end
@@ -298,16 +316,7 @@ function Hud:buildMenu()
     local root = frame(self.gui, UDim2.fromScale(1, 1), UDim2.new())
     self.screens.menu = root
     local title, titlePop = self:scaled(frame(root, UDim2.fromOffset(540, 160), UDim2.new(0.5, 0, 0, 20), Vector2.new(0.5, 0)))
-    -- titre en relief : une copie noire decalee derriere
-    for i = 1, 2 do
-        local name = label(title, "COIN RUNNER", 88, UDim2.new(1, 0, 0, 96), UDim2.fromOffset(0, if i == 1 then 9 else 0), if i == 1 then BLACK else WHITE)
-        name.Font = BIG
-        name.Rotation = -3
-        name.UIStroke.Thickness = 6
-        if i == 2 then
-            gradient(name, C(255, 236, 70), C(255, 96, 60))
-        end
-    end
+    bigTitle(title)
     self.wallet = counter(title, UDim2.fromOffset(170, 44), UDim2.fromOffset(92, 112))
     self.best = counter(title, UDim2.fromOffset(170, 44), UDim2.fromOffset(278, 112), nil, "🏆")
 
@@ -396,6 +405,34 @@ function Hud:buildPause()
     local f = self:panel("pause", "Pause", 170, BLUE)
     button(f, "Continuer", 36, UDim2.fromOffset(276, 84), UDim2.fromOffset(20, 62), GREEN, self.actions.resume)
     button(f, "Abandonner", 25, UDim2.fromOffset(168, 84), UDim2.fromOffset(312, 62), RED, self.actions.quit)
+end
+
+-- Film d'introduction : bandes de cinema, phrase, grand titre, bouton Passer
+function Hud:buildIntro()
+    local root = frame(self.gui, UDim2.fromScale(1, 1), UDim2.new())
+    self.screens.intro = root
+    frame(root, UDim2.fromScale(1, 0.09), UDim2.new(), nil, BLACK)
+    frame(root, UDim2.fromScale(1, 0.09), UDim2.fromScale(0, 1), Vector2.new(0, 1), BLACK)
+    local low = self:scaled(frame(root, UDim2.fromOffset(540, 60), UDim2.new(0.5, 0, 0.91, -16), Vector2.new(0.5, 1)))
+    self.introText = label(low, "", 34, UDim2.fromScale(1, 1), UDim2.new())
+    self.introTitle, self.introPop = self:scaled(frame(root, UDim2.fromOffset(540, 110), UDim2.fromScale(0.5, 0.36), Vector2.new(0.5, 0.5)))
+    bigTitle(self.introTitle)
+    local corner = self:scaled(frame(root, UDim2.fromOffset(150, 64), UDim2.new(1, -18, 0.09, 14), Vector2.new(1, 0)))
+    button(corner, "Passer", 26, UDim2.fromOffset(150, 64), UDim2.new(), GREY, self.actions.skip)
+    -- eclair blanc quand la partie commence
+    self.flash = frame(self.gui, UDim2.fromScale(1, 1), UDim2.new(), nil, WHITE)
+    self.flash.BackgroundTransparency = 1
+    self.flash.ZIndex = 10
+    self.flash.Visible = false
+end
+
+function Hud:updateIntro(dt, film)
+    self:animate(dt)
+    self.introText.Text = film.text
+    if film.title and not self.introTitle.Visible then
+        bounce(self.introPop, 2)
+    end
+    self.introTitle.Visible = film.title
 end
 
 function Hud:show(name)

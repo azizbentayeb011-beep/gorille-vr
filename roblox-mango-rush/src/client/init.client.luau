@@ -17,11 +17,14 @@ local Sim = require(shared:WaitForChild("Sim"))
 local World = require(script:WaitForChild("World"))
 local Runner = require(script:WaitForChild("Runner"))
 local Hud = require(script:WaitForChild("Hud"))
+local Intro = require(script:WaitForChild("Intro"))
 
 local player = Players.LocalPlayer
 local remotes = ReplicatedStorage:WaitForChild("CoinRemotes")
 
-local mode = "menu" -- "menu", "run", "pause", "over"
+local mode = "menu" -- "menu", "intro", "run", "pause", "over"
+local intro -- le film en cours, seulement la toute premiere fois
+local introSeen = false
 local state = { Coins = 0, BestTime = 0, Boards = 0, Levels = { repel = 0, sneakers = 0, slow = 0, jet = 0 } }
 local hud
 
@@ -47,8 +50,10 @@ local runner = Runner.new(world.folder)
 -- ===== Sons (fournis avec Roblox) =====
 local sounds = {}
 for name, info in {
-    coin = { "rbxasset://sounds/electronicpingshort.wav", 0.25 },
-    jump = { "rbxasset://sounds/action_jump.mp3", 0.5 },
+    coin = { "rbxasset://sounds/electronicpingshort.wav", 0.9 },
+    land = { "rbxasset://sounds/action_jump_land.mp3", 0.6 },
+    steps = { "rbxasset://sounds/action_footsteps_plastic.mp3", 0.65 },
+    jump = { "rbxasset://sounds/action_jump.mp3", 0.9 },
     roll = { "rbxasset://sounds/swoosh.wav", 0.4 },
     power = { "rbxasset://sounds/electronicpingshort.wav", 0.6 },
     hit = { "rbxasset://sounds/collide.wav", 0.8 },
@@ -58,6 +63,8 @@ for name, info in {
     sound.Parent = SoundService
     sounds[name] = sound
 end
+
+sounds.steps.Looped = true -- bruits de pas, allumes seulement quand il court au sol
 
 local function playSound(name, pitch)
     sounds[name].PlaybackSpeed = pitch or 1
@@ -73,10 +80,7 @@ local function setState(data)
     end
 end
 
-local function play()
-    if mode == "run" or mode == "pause" then
-        return
-    end
+local function begin()
     sim = newSim()
     sim.started = true
     world:reset(sim)
@@ -84,6 +88,33 @@ local function play()
     hud:show("run")
     hud:say("Évite les pièces !", 2.5)
     remotes.StartRun:FireServer()
+end
+
+local function endIntro()
+    if intro then
+        intro, introSeen = nil, true
+        hud.flash.BackgroundTransparency = 0.1
+        hud.flash.Visible = true
+        begin()
+    end
+end
+
+local function play()
+    if mode == "run" or mode == "pause" or mode == "intro" then
+        return
+    end
+    if introSeen or state.Intro ~= false then -- tant que la sauvegarde n'est pas lue, pas de film
+        begin()
+        return
+    end
+    sim = newSim()
+    world:reset(sim)
+    intro = Intro.new(sim)
+    world.intro = intro
+    runner.moves.jumps = 2 -- le prochain saut est un salto
+    mode = "intro"
+    hud.introTitle.Visible = false
+    hud:show("intro")
 end
 
 local function finish()
@@ -127,6 +158,7 @@ end
 local buying = false
 hud = Hud.new(player:WaitForChild("PlayerGui"), Config, {
     play = play,
+    skip = endIntro,
     menu = goMenu,
     pause = pause,
     resume = resume,
@@ -193,6 +225,12 @@ UserInputService.InputBegan:Connect(function(input, processed)
         return
     end
     if processed then
+        return
+    end
+    if mode == "intro" then
+        if input.KeyCode == K.Space or input.KeyCode == K.Return or input.KeyCode == K.ButtonA then
+            endIntro()
+        end
         return
     end
     if input.KeyCode == K.P or input.KeyCode == K.ButtonStart then
@@ -265,11 +303,13 @@ local function handle(event)
     elseif kind == "remove" then
         world:remove(obj)
     elseif kind == "coin" then
-        playSound("coin", 0.6)
+        playSound("coin", 1.5) -- tintement, puis choc
+        playSound("hit", 1.8)
         runner:effect("coin")
     elseif kind == "timerStop" then
         hud:say("Pièce touchée ! Minuteur arrêté", 2)
     elseif kind == "land" then
+        playSound("land")
         runner:effect("land")
     elseif kind == "power" then
         playSound("power", 0.7)
@@ -316,6 +356,13 @@ local function updateCamera(dt)
         camera.CFrame = CFrame.lookAt(eye, Vector3.new(0, 2, z))
         return
     end
+    if intro then
+        camera.FieldOfView = intro.fov * (if portrait then 1.34 else 1)
+        local base = Vector3.new(0, 0, z)
+        camera.CFrame = CFrame.lookAt(base + intro.eye, base + intro.look)
+        camHeight, camX = 0, 0
+        return
+    end
     -- stable : elle glisse doucement, sans se pencher ni trembler
     camHeight += (sim.viewY - camHeight) * (1 - math.exp(-dt * 6))
     camX += (sim.viewX * 0.55 - camX) * (1 - math.exp(-dt * 8))
@@ -323,17 +370,41 @@ local function updateCamera(dt)
     camera.CFrame = CFrame.lookAt(Vector3.new(camX, camHeight + 9.2, z + 13.5), Vector3.new(camX, camHeight + 3, z - 22))
 end
 
+local INTRO_SOUNDS = {
+    ting = { "coin", 1.4 }, wave = { "roll", 0.4 }, start = { "roll", 1.2 }, title = { "hit", 0.7 },
+}
+
 RunService:BindToRenderStep("CoinRunner", Enum.RenderPriority.Camera.Value + 1, function(dt)
     if mode == "run" then
         sim:step(dt)
     end
+    if intro then
+        intro:update(math.min(dt, 0.1))
+        for _, name in intro.sounds do
+            playSound(unpack(INTRO_SOUNDS[name]))
+        end
+        table.clear(intro.sounds)
+        if intro.done then
+            endIntro()
+        end
+    end
     for _, event in sim:drainEvents() do
         handle(event)
     end
-    world:update(dt, mode == "pause")
-    runner:update(dt, sim, world:toWorld(sim.viewZ), mode)
+    local step = if intro then intro.step else dt -- ralenti du film
+    world:update(step, mode == "pause")
+    runner:update(step, sim, world:toWorld(sim.viewZ), if intro and intro.still then "menu" else mode, intro and intro.yaw)
+    local running = (mode == "run" or (intro and not intro.still)) and sim.grounded and not sim.dead and sim.roll <= 0 and sim.board <= 0
+    if sounds.steps.Playing ~= (running == true) then
+        sounds.steps.Playing = running == true
+    end
+    sounds.steps.PlaybackSpeed = 1.5 + sim.speed / 110
     updateCamera(dt)
-    hud:updateRun(if mode == "run" then dt else 0, sim)
+    if intro then
+        hud:updateIntro(dt, intro)
+    else
+        hud:updateRun(if mode == "run" then dt else 0, sim)
+    end
 end)
 
 -- Cache l'interface Roblox inutile ici (peut echouer au tout debut, on reessaie)

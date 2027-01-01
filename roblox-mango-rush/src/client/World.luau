@@ -690,6 +690,7 @@ function World:reset(sim)
         self:remove(view.obj)
     end
     self.sim = sim
+    self.intro = nil
     self.origin = 0
     self.guardNear = 0
     for _, chunk in self.chunks do
@@ -706,7 +707,7 @@ function World:update(dt, paused)
     end
 
     -- le decor tourne en boucle
-    local first = math.floor(sim.viewZ / CHUNK) - 1
+    local first = math.floor(sim.viewZ / CHUNK) + (if self.intro then self.intro.shift else -1)
     for i = first, first + CHUNKS - 1 do
         local chunk = self.chunks[i % CHUNKS + 1]
         if chunk.index ~= i or rebased then
@@ -746,6 +747,16 @@ end
 
 function World:updateGuard(dt)
     local sim = self.sim
+    if self.intro then -- pendant le film, c'est lui qui place l'agent
+        local spot = self.intro.guard
+        self.guard.folder.Parent = if spot then self.folder else nil
+        if spot then
+            self.guardPhase += dt * 13
+            self.guard:blend(Human.POSES.run(self.guardPhase, 0.7), dt, 40)
+            self.guard:place(CFrame.new(spot.x, 0, self:toWorld(sim.viewZ - spot.back)))
+        end
+        return
+    end
     local wanted = (sim.stumble > 0 or sim.dead or (sim.started and sim.time < 2.5)) and sim.powers.jet <= 0
     self.guardNear = math.clamp(self.guardNear + (if wanted then dt * 2.5 else -dt), 0, 1)
     self.guard.folder.Parent = if self.guardNear > 0 then self.folder else nil

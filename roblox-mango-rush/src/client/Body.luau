@@ -326,6 +326,41 @@ local function buildHood(look)
     return hood
 end
 
+-- Meche qui depasse de la capuche, balayee sur le cote
+local function buildFringe(look)
+    local fringe = newMesh("Fringe", "head", Enum.Material.Fabric)
+    for i = -4, 4 do
+        local x = i * 0.046
+        local long = 0.2 + 0.05 * math.sin(i * 2.3) + 0.014 * i
+        local sweep = 0.07 + 0.012 * math.cos(i * 1.7)
+        local curve = 0.9 * x * x -- suit la rondeur du front
+        loft(fringe, {
+            { 0.34, 0.036, 0.03, x, -0.3 + curve },
+            { 0.34 - long * 0.35, 0.046, 0.034, x + sweep * 0.25, -0.385 + curve },
+            { 0.34 - long * 0.75, 0.034, 0.024, x + sweep * 0.65, -0.4 + curve },
+            { 0.34 - long * 1.12, 0.006, 0.006, x + sweep * 1.15, -0.375 + curve },
+        }, { fixed = true, seg = 10, sub = 4, color = function(t, a)
+            return shade(look.fringe, (0.72 + 0.34 * t) * (1 + 0.1 * math.sin(a * 3 + i)))
+        end })
+    end
+    return fringe
+end
+
+-- Masque noir sur le nez et la bouche
+local function buildMask(look)
+    local mask = newMesh("Mask", "head", Enum.Material.Fabric)
+    sphereGrid(mask, 48, 64, function(d)
+        local p = headPoint(d)
+        local line = -0.065 + 0.05 * math.exp(-(p.X / 0.07) ^ 2)
+        local on = smooth(line + 0.012, line - 0.012, p.Y) * smooth(0.1, -0.02, d.Z)
+        local pleat = math.sin((p.Y + 0.35) * 75) * smooth(0.2, 0.1, math.abs(p.X))
+        local hem = math.exp(-((p.Y - line + 0.022) / 0.012) ^ 2)
+        return p * (0.8 + 0.2 * on) + d * (0.026 + 0.003 * pleat) * on, shade(look.mask, 1 + 0.12 * pleat + 0.7 * hem)
+    end)
+    table.insert(mask.blobs, { cf = CFrame.new(0, -0.18, -0.12), size = V(0.47, 0.36, 0.52), color = look.mask })
+    return mask
+end
+
 -- Casque audio porte par-dessus la capuche
 local function buildHeadphones(look)
     local set = newMesh("Headphones", "head", Enum.Material.SmoothPlastic)
@@ -413,27 +448,6 @@ function Body.build(look)
         { 0.75, 0.6, 0.385, 0, -0.01 }, { 0.35, 0.56, 0.37, 0, -0.01 }, { 0, 0.595, 0.415 }, { -0.14, 0.58, 0.41, 0, 0.01 }, { -0.3, 0.57, 0.405, 0, 0.02 },
     }
     loft(chest, torso, { seg = if look.accent then 64 else 48, sub = 9, square = 0.86, folds = 0.03, wide = look.topWide, color = top })
-    if look.accent then
-        -- grand eclair dans le dos, petit sur la poitrine
-        local function surface(side)
-            return function(x, y)
-                local wide = girth * (look.topWide or 1)
-                for i = 1, #torso - 1 do
-                    local a, b = torso[i], torso[i + 1]
-                    if y <= a[1] and y >= b[1] then
-                        local t = smooth(0, 1, (a[1] - y) / (a[1] - b[1]))
-                        local rx, rz = a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t
-                        local cz = (a[5] or 0) + ((b[5] or 0) - (a[5] or 0)) * t
-                        local k = math.clamp(math.abs(x) / (rx * wide), 0, 0.98)
-                        return V(x * side, y, side * (rz * wide * (1 - k ^ 2.33) ^ 0.43 + 0.028) + cz * wide)
-                    end
-                end
-                return V(x, y, 0)
-            end
-        end
-        addBolt(chest, look.accent, 0, 0.66, 1.15, 1.02, surface(1))
-        addBolt(chest, look.accent, 0.3, 0.98, 0.34, 0.32, surface(-1))
-    end
     if not look.vest then
         -- col de la capuche, cordons
         loft(chest, { { 0.32, 0.1, 0.1 }, { 0.15, 0.15, 0.14, 0, 0.02 }, { -0.15, 0.15, 0.14, 0, 0.02 }, { -0.32, 0.1, 0.1 } }, {
@@ -466,6 +480,12 @@ function Body.build(look)
         add(buildHair(look))
         if look.hood then
             add(buildHood(look))
+        end
+        if look.fringe then
+            add(buildFringe(look))
+        end
+        if look.mask then
+            add(buildMask(look))
         end
         if look.accent then
             add(buildHeadphones(look))

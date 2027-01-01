@@ -14,12 +14,14 @@ local C = Color3.fromRGB
 -- Change les couleurs ici pour changer de tenue
 local ORANGE, VIOLET = C(255, 106, 32), C(150, 60, 255)
 local LOOK = {
-    -- un adolescent streetwear : sweat oversize, cargo, grosses baskets, casque
-    scale = 0.72, girth = 1.06, shoulders = 1.04, headSize = 1.12, young = true, hood = true, cargo = true,
-    topWide = 1.1, pantsWide = 1.1, shoeSize = 1.28,
+    -- un adolescent streetwear : sweat oversize, cargo, grosses baskets,
+    -- capuche, casque, masque noir et meche argentee
+    scale = 0.72, girth = 1.26, shoulders = 1.1, headSize = 1.24, young = true, hood = true, cargo = true,
+    topWide = 1.14, pantsWide = 1.08, shoeSize = 1.28,
     skin = C(208, 156, 124), hair = C(40, 28, 22), eyes = C(84, 58, 38),
     -- tenue full noir : seuls de petits ecarts de noir dessinent les details
     top = C(24, 24, 28), topDark = C(13, 13, 16), yoke = C(15, 15, 18), accent = C(58, 59, 67),
+    fringe = C(206, 210, 222), mask = C(20, 20, 24),
     metal = C(62, 64, 72), cord = C(50, 51, 58),
     pants = C(20, 20, 24), pantsWorn = C(34, 35, 40),
     shoe = C(22, 22, 25), sole = C(40, 41, 47),
@@ -150,7 +152,7 @@ function Runner:effect(kind)
 end
 
 -- mode : "menu", "run", "pause", "over"
-function Runner:update(dt, sim, worldZ, mode)
+function Runner:update(dt, sim, worldZ, mode, yaw)
     local human, moves = self.human, self.moves
     local flying = sim.powers.jet > 0
     local boarding = sim.board > 0 and not flying
@@ -161,8 +163,9 @@ function Runner:update(dt, sim, worldZ, mode)
     local lift = if boarding then 0.62 * K else 0
     self.fx.CFrame = CFrame.new(sim.viewX, sim.viewY + (if sim.grounded then 0.8 else 2), worldZ)
     local base = CFrame.new(sim.viewX, sim.viewY + lift, worldZ) * CFrame.Angles(0, -moves.lean, -moves.lean * 0.6)
-    if mode == "menu" then
-        base *= CFrame.Angles(0, math.pi, 0)
+    yaw = yaw or (if mode == "menu" then math.pi else 0)
+    if yaw ~= 0 then
+        base *= CFrame.Angles(0, yaw, 0)
     end
     -- hauteur du bassin imposee quand les pieds ne touchent pas le sol
     local fixed = nil
