@@ -1,5 +1,5 @@
 --[[
-    MANGO RUSH - personnage humain anime
+    COIN RUNNER - personnage humain anime
     Cree les morceaux du corps (voir Body) et les place a chaque image selon
     une pose : des angles d'articulations, sans animation Roblox.
 ]]
@@ -79,7 +79,7 @@ function Human.new(look, parent)
                 p, offset = meshPart(piece, size)
                 if not p then
                     useMesh = false
-                    warn("[MangoRush] Corps simplifie, maillages refuses : " .. tostring(offset))
+                    warn("[CoinRunner] Corps simplifie, maillages refuses : " .. tostring(offset))
                 end
             end
             if p then

@@ -1,0 +1,466 @@
+// Coin Runner, version navigateur : affichage, commandes, interface et sons.
+import * as T from 'three';
+import { Sky } from 'three/Sky';
+import { Sim, Config } from './sim.js';
+import { loadKit, surface } from './decor.js';
+import { Human, POSES } from './humain.js';
+
+const $ = id => document.getElementById(id);
+const LW = Config.LANE_WIDTH, CHUNK = 120, CHUNKS = 6;
+const phone = matchMedia('(pointer:coarse)').matches;
+
+// ===== Sauvegarde (dans ce navigateur seulement) =====
+const KEY = 'coin-runner-v1';
+const save = { coins: 0, boards: Config.START_BOARDS, levels: { repel: 0, sneakers: 0, slow: 0, jet: 0 }, times: [] };
+try {
+  const old = JSON.parse(localStorage.getItem(KEY) ?? '{}');
+  Object.assign(save, old, { levels: { ...save.levels, ...old.levels } });
+} catch { /* premiere visite, ou stockage bloque */ }
+const store = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* tant pis */ } };
+const number = n => String(Math.floor(n)).replace(/\B(?=(\d{3})+$)/g, ' ');
+const clock = h => `${Math.floor(h / 6000)}:${String(Math.floor(h / 100) % 60).padStart(2, '0')}.${String(h % 100).padStart(2, '0')}`;
+
+// ===== Sons =====
+let audio;
+function sound(from, to, time, type = 'square', volume = .08) {
+  if (!audio) return;
+  const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime;
+  o.type = type;
+  o.frequency.setValueAtTime(from, t);
+  o.frequency.exponentialRampToValueAtTime(to, t + time);
+  g.gain.setValueAtTime(volume, t);
+  g.gain.exponentialRampToValueAtTime(.001, t + time);
+  o.connect(g).connect(audio.destination);
+  o.start(t);
+  o.stop(t + time);
+}
+
+// ===== Chargement =====
+const progress = v => $('charge').children[1].style.setProperty('--v', v + '%');
+const fail = e => { $('charge').lastElementChild.textContent = 'Le jeu n\'a pas pu démarrer sur cet appareil. Recharge la page ou essaie un autre navigateur.'; console.error(e); };
+function units() {
+  document.documentElement.style.fontSize = 10 * Math.max(.5, Math.min(1.4, innerWidth / 560, innerHeight / 640)) + 'px';
+}
+units();
+
+async function start() {
+  const renderer = new T.WebGLRenderer({ canvas: $('vue'), antialias: !phone, powerPreference: 'high-performance' });
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = T.PCFShadowMap;
+  renderer.toneMapping = T.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = .72;
+  let ratio = Math.min(devicePixelRatio, phone ? 1.5 : 1.75);
+
+  const response = await fetch('world.json');
+  if (!response.ok) throw new Error('world.json ' + response.status);
+  const reader = response.body.getReader(), pieces = [];
+  for (let size = 0; ;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    pieces.push(value);
+    size += value.length;
+    progress(Math.min(70, size / 26e5 * 70));
+  }
+  const data = JSON.parse(await new Blob(pieces).text());
+  await Promise.allSettled(['20px Tag', '20px Titre', '20px Texte'].map(f => document.fonts.load(f)));
+  const images = await Promise.all(['g1.png', 'g2.png', 'g3.png'].map(async f => {
+    const map = await new T.TextureLoader().loadAsync(f);
+    map.wrapS = map.wrapT = T.RepeatWrapping;
+    map.anisotropy = 4;
+    return map;
+  }));
+  progress(75);
+
+  const scene = new T.Scene(), camera = new T.PerspectiveCamera(60, 1, .5, 3000);
+  scene.fog = new T.FogExp2('#e0a088', .0022);
+
+  // ciel calcule une fois, puis garde comme image
+  const sky = new Sky(), skyScene = new T.Scene(), u = sky.material.uniforms;
+  sky.scale.setScalar(900);
+  u.mieCoefficient.value = .0125; u.rayleigh.value = 2.6;
+  u.sunPosition.value.set(.35, .16, -1).normalize();
+  skyScene.add(sky);
+  const pmrem = new T.PMREMGenerator(renderer);
+  scene.environment = pmrem.fromScene(skyScene, 0, .1, 2000).texture;
+  scene.environmentIntensity = .3;
+  const cube = new T.WebGLCubeRenderTarget(512, { type: T.HalfFloatType });
+  new T.CubeCamera(.1, 2000, cube).update(renderer, skyScene);
+  scene.background = cube.texture;
+
+  const sunDir = new T.Vector3(.8, .5, -.35).normalize();
+  const sun = new T.DirectionalLight('#ffb070', 3.4);
+  sun.castShadow = true;
+  Object.assign(sun.shadow.camera, { left: -95, right: 95, top: 95, bottom: -95, far: 420 });
+  sun.shadow.mapSize.setScalar(phone ? 1536 : 3072);
+  sun.shadow.bias = -.0006;
+  sun.shadow.normalBias = .12;
+  scene.add(sun, sun.target, new T.HemisphereLight('#c8a8d8', '#a08c90', 3.2));
+
+  const kit = await loadKit(data, images);
+  const chunks = [];
+  for (const parts of data.chunks) {
+    const o = kit.build(kit.bake(parts));
+    chunks.push(o);
+    scene.add(o);
+    progress(75 + chunks.length * 3);
+    await new Promise(r => setTimeout(r));
+  }
+  const skin = surface({ side: T.DoubleSide }); // a part : clignote quand on est invincible
+  const runner = new Human(kit, data.runner, skin), guard = new Human(kit, data.guard);
+  const skate = kit.build(kit.bake(data.skate)), jet = kit.build(kit.bake(data.jet));
+  jet.matrixAutoUpdate = false;
+  const flames = [-1, 1].map(s => {
+    const f = new T.Mesh(new T.ConeGeometry(.34, 1.8, 10).rotateX(Math.PI), new T.MeshBasicMaterial({ color: '#ffa030', transparent: true, opacity: .85 }));
+    f.position.set(s * .5, -2, 1);
+    jet.add(f);
+    return f;
+  });
+  scene.add(runner.group, guard.group, skate, jet);
+
+  // pieces : un seul dessin pour toutes
+  const coinGroup = kit.bake(data.objs.coin).map(({ g }) => {
+    const m = new T.InstancedMesh(g, kit.solid, 400);
+    m.frustumCulled = false;
+    m.castShadow = true;
+    scene.add(m);
+    return m;
+  });
+
+  // etincelles et poussiere
+  const dots = Array.from({ length: 60 }, () => {
+    const m = new T.Mesh(new T.IcosahedronGeometry(.16, 0), new T.MeshBasicMaterial({ transparent: true }));
+    m.visible = false;
+    m.life = 0;
+    m.v = new T.Vector3();
+    scene.add(m);
+    return m;
+  });
+  function burst(n, color, speed, size) {
+    for (const d of dots) {
+      if (d.life > 0 || n-- <= 0) continue;
+      d.life = 1;
+      d.visible = true;
+      d.size = size;
+      d.material.color.set(color);
+      d.position.set(sim.x, sim.y + (size > 2 ? .3 : 2.5), worldZ(sim.z));
+      d.v.set(Math.random() - .5, Math.random() * .8, Math.random() - .5).multiplyScalar(speed);
+      d.v.z -= sim.dead ? 0 : sim.speed * .9;
+    }
+  }
+
+  // ===== Etat =====
+  let mode = 'menu', sim, origin = 0, views = new Map(), pool = {}, baked = {};
+  let guardNear = 0, guardPhase = 0, lean = 0, phase = 0, time = 0, fallen = 0, shake = 0, overIn = 0;
+  let camH = 0, camX = 0, camRoll = 0, wordLeft = 0;
+  const worldZ = z => origin - z;
+
+  function newSim() {
+    for (const v of views.values()) release(v);
+    views.clear();
+    origin = 0;
+    guardNear = fallen = 0;
+    const durations = Object.fromEntries(Config.POWERS.map(p => [p.id, p.base + p.perLevel * save.levels[p.id]]));
+    sim = new Sim(Config, { rng: Math.random, durations, boards: save.boards });
+  }
+  const keyOf = o => o.kind === 'train' ? `train${o.cars}${o.color}${o.moving ? 'm' : ''}` : o.kind + (o.power ?? '');
+  function spawn(o) {
+    if (o.kind === 'coin') { views.set(o.id, { o }); return; }
+    const key = keyOf(o);
+    const inst = pool[key]?.pop() ?? kit.build(baked[key] ??= kit.bake(data.objs[key]));
+    scene.add(inst);
+    views.set(o.id, { o, key, inst });
+  }
+  function release(v) {
+    if (!v.inst) return;
+    scene.remove(v.inst);
+    (pool[v.key] ??= []).push(v.inst);
+  }
+
+  // ===== Interface =====
+  const screens = ['menu', 'course', 'boutique', 'temps-perso', 'pausee', 'fin'];
+  function show(name) {
+    for (const s of screens) $(s).hidden = !(s === name || (s === 'course' && name === 'pausee'));
+    if (name === 'menu') { mode = 'menu'; newSim(); }
+    if (name === 'boutique') drawShop();
+    if (name === 'temps-perso') drawTimes();
+    refresh();
+  }
+  function refresh() {
+    for (const e of document.querySelectorAll('[data-pieces]')) e.textContent = number(save.coins);
+    for (const e of document.querySelectorAll('[data-record]')) e.textContent = save.times[0] ? clock(save.times[0]) : '-';
+  }
+  function say(text, seconds = 1.5) {
+    $('mot').textContent = text;
+    wordLeft = seconds;
+    $('mot').animate?.([{ scale: .5 }, { scale: 1.15 }, { scale: 1 }], 260);
+  }
+  function drawShop() {
+    const rows = [...Config.POWERS.map(p => ({ ...p, level: save.levels[p.id] })), { id: 'board', name: 'Skate', icon: '🛹' }];
+    $('rayon').innerHTML = rows.map(p => {
+      const price = p.id === 'board' ? Config.BOARD_PRICE : p.level < Config.MAX_LEVEL ? p.price * 2 ** p.level : 0;
+      const info = p.id === 'board' ? 'Te protège une fois' : p.desc;
+      const color = !price ? 'jaune' : save.coins >= price ? 'vert' : 'gris';
+      return `<div class="ligne"><i>${p.icon}</i><div>${p.name} ${p.id === 'board' ? '×' + save.boards : `${p.level}/${Config.MAX_LEVEL}`}<small>${info}</small></div><button class="${color}" data-id="${p.id}" data-prix="${price}">${price ? `<span class="piece"></span>${number(price)}` : 'MAX'}</button></div>`;
+    }).join('');
+  }
+  $('rayon').addEventListener('click', e => {
+    const b = e.target.closest('button'), price = +b?.dataset.prix;
+    if (!price || save.coins < price) return;
+    save.coins -= price;
+    if (b.dataset.id === 'board') save.boards++; else save.levels[b.dataset.id]++;
+    store();
+    sound(600, 1200, .2);
+    drawShop();
+    refresh();
+  });
+  function drawTimes() {
+    $('liste').innerHTML = Array.from({ length: 8 }, (_, i) => `<li><b class="t">${i + 1}</b>${save.times[i] ? clock(save.times[i]) : ''}</li>`).join('');
+  }
+  const bars = {};
+  for (const { id, icon } of [{ id: 'board', icon: '🛹' }, ...Config.POWERS]) {
+    const d = document.createElement('div');
+    d.className = 'barre';
+    d.innerHTML = `<i>${icon}</i><div></div>`;
+    $('barres').append(d);
+    bars[id] = d;
+  }
+  let shownTime = '';
+  function updateHud(dt) {
+    const h = Math.floor(sim.time * 100), text = clock(h);
+    if (text !== shownTime) $('chrono').lastElementChild.textContent = shownTime = text;
+    $('chrono').classList.toggle('stop', sim.dead);
+    $('chrono').style.color = save.times[0] && h > save.times[0] ? '#ffd02c' : '#fff';
+    $('skate').hidden = !(sim.boards > 0 && sim.board <= 0);
+    if ($('skate').textContent !== `🛹 ${sim.boards}`) $('skate').textContent = `🛹 ${sim.boards}`;
+    for (const id in bars) {
+      const left = id === 'board' ? sim.board : sim.powers[id], total = id === 'board' ? Config.BOARD_TIME : sim.durations[id];
+      bars[id].hidden = left <= 0;
+      if (left > 0) bars[id].lastElementChild.style.setProperty('--v', left / total * 100 + '%');
+    }
+    wordLeft -= dt;
+    $('mot').hidden = wordLeft <= 0;
+    if (sim.time > 4 || sim.dead) $('aide').hidden = true;
+  }
+
+  // ===== Deroulement =====
+  function play() {
+    if (mode === 'run' || mode === 'pause') return;
+    try { audio ??= new AudioContext(); audio.resume(); } catch { /* sans son */ }
+    document.activeElement?.blur();
+    newSim();
+    mode = 'run';
+    show('course');
+    say('Évite les pièces !', 2.5);
+    $('aide').hidden = save.times.length >= 3; // rappel des commandes aux premieres parties
+    $('aide').innerHTML = phone ? 'Glisse ton doigt : ← → voie · ↑ sauter · ↓ glisser<br>Touche 2 fois l\'écran : skate' : '← → changer de voie · ↑ sauter · ↓ glisser<br>E : skate · P : pause';
+  }
+  function finish() {
+    mode = 'over';
+    const h = Math.floor(sim.time * 100), won = Math.floor(h * Config.COINS_PER_SECOND / 100);
+    const best = save.times[0] ?? 0;
+    save.coins += won;
+    save.times = [...save.times, h].sort((a, b) => b - a).slice(0, 8);
+    store();
+    $('raison').textContent = { coin: 'Pièce touchée !', caught: 'Attrapé !' }[sim.deathReason] ?? (sim.dead ? 'Aïe !' : 'Terminé');
+    $('temps').textContent = clock(h);
+    $('gain').textContent = '+' + number(won);
+    $('detail').textContent = h > best ? 'Nouveau record !' : 'Record : ' + clock(best);
+    show('fin');
+  }
+  const pause = () => { if (mode === 'run' && !sim.dead) { mode = 'pause'; show('pausee'); } };
+  const resume = () => { if (mode === 'pause') { mode = 'run'; document.activeElement?.blur(); show('course'); } };
+  function useBoard() {
+    if (mode === 'run' && sim.useBoard()) { save.boards--; store(); }
+  }
+  const act = { left: () => sim.move(-1), right: () => sim.move(1), jump: () => sim.jump(), slide: () => sim.slide(), board: useBoard };
+  const command = name => { if (mode === 'run') act[name](); };
+  $('jouer').onclick = $('rejouer').onclick = play;
+  $('pause').onclick = pause;
+  $('continuer').onclick = resume;
+  $('abandon').onclick = finish;
+  $('skate').onclick = useBoard;
+  for (const b of document.querySelectorAll('[data-va]')) b.onclick = () => show(b.dataset.va);
+
+  // les touches suivent leur place : WASD = ZQSD sur un clavier AZERTY
+  const KEYS = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'jump', KeyW: 'jump', Space: 'jump', ArrowDown: 'slide', KeyS: 'slide', KeyE: 'board' };
+  addEventListener('keydown', e => {
+    if (e.code === 'KeyP' || e.code === 'Escape') { mode === 'pause' ? resume() : pause(); return; }
+    if (mode === 'run' && KEYS[e.code]) {
+      e.preventDefault();
+      if (!e.repeat) command(KEYS[e.code]);
+    } else if (e.code === 'Enter' && e.target === document.body && (mode === 'over' || !$('menu').hidden)) play();
+  });
+  let swipe, lastTap = 0;
+  addEventListener('pointerdown', e => { if (!e.target.closest('button')) swipe = { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp }; });
+  addEventListener('pointermove', e => {
+    if (!swipe || swipe.id !== e.pointerId || swipe.done) return;
+    const dx = e.clientX - swipe.x, dy = e.clientY - swipe.y;
+    if (Math.max(Math.abs(dx), Math.abs(dy)) < 24) return;
+    swipe.done = true;
+    command(Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 'left' : 'right') : dy < 0 ? 'jump' : 'slide');
+  });
+  const release2 = e => {
+    if (!swipe || swipe.id !== e.pointerId) return;
+    if (!swipe.done && e.timeStamp - swipe.t < 250) {
+      if (e.timeStamp - lastTap < 350) { command('board'); lastTap = 0; } else lastTap = e.timeStamp;
+    }
+    swipe = null;
+  };
+  addEventListener('pointerup', release2);
+  addEventListener('pointercancel', release2);
+  addEventListener('contextmenu', e => e.preventDefault());
+  addEventListener('blur', pause);
+  document.addEventListener('visibilitychange', () => document.hidden && pause());
+
+  // ===== Evenements de la course =====
+  const on = {
+    spawn: o => spawn(o),
+    remove: o => { const v = views.get(o.id); if (v) { release(v); views.delete(o.id); } },
+    coin: () => { sound(900, 160, .5, 'triangle', .25); burst(30, '#ffcd50', 14, 1.4); },
+    land: () => burst(6, '#b8a898', 5, 2.2),
+    power: o => { const p = Config.POWERS.find(p => p.id === o.power); sound(400, 1100, .3); say(`${p.icon} ${p.name} !`); },
+    jump: () => sound(260, 520, .15, 'sine', .15),
+    roll: () => sound(420, 140, .2, 'sine', .15),
+    board: () => { sound(500, 900, .2); say('🛹 Skate !'); },
+    boardBreak: () => { sound(180, 50, .35, 'sawtooth', .2); shake = 1; say('Sauvé par le skate !'); },
+    stumble: () => { sound(160, 70, .25, 'sawtooth', .18); shake = .7; say('Attention, il arrive !'); },
+    crash: () => { sound(140, 40, .5, 'sawtooth', .22); shake = 1.5; overIn = 1.1; say(sim.deathReason === 'coin' ? 'Pièce touchée !' : 'Aïe !'); },
+  };
+
+  // ===== Image par image =====
+  const base = new T.Matrix4(), E = new T.Euler(), P = new T.Vector3(), Qn = new T.Quaternion(), ONE = new T.Vector3(1, 1, 1), I = new T.Matrix4();
+  const at = (x, y, z, ry = 0, rz = 0) => base.compose(P.set(x, y, z), Qn.setFromEuler(E.set(0, ry, rz)), ONE);
+
+  function updateWorld(dt) {
+    if (sim.z - origin > 3600) origin += 3600;
+    const first = Math.floor(sim.z / CHUNK) - 1;
+    for (let i = first; i < first + CHUNKS; i++) chunks[((i % CHUNKS) + CHUNKS) % CHUNKS].position.z = worldZ(i * CHUNK);
+    let n = 0;
+    const now = performance.now() / 1000;
+    for (const { o, inst } of views.values()) {
+      if (o.kind === 'coin') {
+        let x = o.lane * LW, y = o.y, z = worldZ(o.z);
+        if (o.push > 0) { x += (x < sim.x ? -1 : 1) * o.push * 10; y += o.push * 16; z -= o.push * 14; }
+        if (n < 400) { I.copy(at(x, y, z, now * 3 - o.z * .05)); for (const m of coinGroup) m.setMatrixAt(n, I); n++; }
+      } else if (o.kind === 'power') {
+        inst.position.set(o.lane * LW, o.y + Math.sin(now * 4) * .4, worldZ(o.z));
+        inst.rotation.y = now * 3;
+      } else inst.position.set(o.lane * LW, 0, worldZ(sim.nearOf(o)));
+    }
+    for (const m of coinGroup) { m.count = n; m.instanceMatrix.needsUpdate = true; }
+
+    // l'agent
+    const wanted = (sim.stumble > 0 || sim.dead || (mode !== 'menu' && sim.time < 2.5)) && sim.powers.jet <= 0;
+    guardNear = Math.max(0, Math.min(1, guardNear + (wanted ? dt * 2.5 : -dt)));
+    guard.group.visible = guardNear > 0;
+    if (guardNear > 0) {
+      const side = sim.x > 2 ? -1 : 1;
+      guardPhase += dt * 13;
+      guard.blend(sim.dead ? POSES.idle(guardPhase * .1) : POSES.run(guardPhase, .5), dt, sim.dead ? 8 : 40);
+      guard.place(at(sim.x + side * 3.6, 0, worldZ(sim.z - 24 + guardNear * 20), sim.dead ? side * .8 : 0));
+    }
+  }
+
+  function updateRunner(dt) {
+    const flying = sim.powers.jet > 0, boarding = sim.board > 0 && !flying, z = worldZ(sim.z), menu = mode === 'menu';
+    time += dt;
+    if (dt) lean += ((sim.lane * 9 - sim.x) * .05 - lean) * Math.min(1, dt * 14);
+    let target, rate = 16;
+    if (menu) target = POSES.idle(time);
+    else if (sim.dead) { target = POSES.down; rate = 9; }
+    else if (flying) { target = POSES.fly; rate = 8; }
+    else if (sim.roll > 0) { target = boarding ? POSES.crouch : POSES.slide; rate = 22; }
+    else if (boarding) { target = POSES.skate; rate = 12; }
+    else if (!sim.grounded) target = sim.vy > 0 ? POSES.jump : POSES.fall;
+    else { phase += dt * (9 + sim.speed * .06); target = POSES.run(phase, (sim.speed - 45) / 65); rate = 40; }
+    runner.blend(target, dt, rate);
+    let fixed = null;
+    if (flying) fixed = 2.6;
+    else if (sim.dead && !menu) { fixed = Math.max(.42, 2.7 - fallen * 7); fallen += dt; }
+    else if (sim.roll > 0 && sim.grounded && !boarding) fixed = .5;
+    runner.place(at(sim.x, sim.y + (boarding ? .62 : 0), z, menu ? Math.PI : -lean, -lean * .5), fixed);
+    runner.group.visible = !(sim.invuln > 0 && !sim.dead && Math.floor(performance.now() / 83) % 3 === 0);
+    skate.visible = boarding;
+    skate.position.set(sim.x, sim.y + .54, z);
+    skate.rotation.set(0, -lean * 1.6, -lean * 1.2);
+    jet.visible = flying;
+    if (flying) {
+      jet.matrix.copy(runner.bones.spine).multiply(new T.Matrix4().makeTranslation(0, .65, -.2));
+      for (const f of flames) f.scale.y = .8 + Math.random() * .6;
+    }
+    for (const d of dots) {
+      if (d.life <= 0) continue;
+      d.life -= dt * 2.4;
+      d.visible = d.life > 0;
+      d.v.y -= dt * 14;
+      d.position.addScaledVector(d.v, dt);
+      d.scale.setScalar(Math.max(.01, d.life) * d.size);
+      d.material.opacity = Math.max(0, d.life);
+    }
+  }
+
+  function updateCamera(dt) {
+    const z = worldZ(sim.z), portrait = innerHeight > innerWidth;
+    if (mode === 'menu') {
+      const a = Math.sin(performance.now() / 2500) * .35;
+      camera.fov = portrait ? 70 : 50;
+      camH = camX = 0;
+      camera.position.set(Math.sin(a) * 14, 4.2, z + Math.cos(a) * 14);
+      camera.lookAt(0, 2, z);
+    } else {
+      camH += (sim.y - camH) * Math.min(1, dt * 7);
+      camX += (sim.x * .75 - camX) * Math.min(1, dt * 14);
+      shake = Math.max(0, shake - dt * 3);
+      camera.fov = (portrait ? 86 : 64) + 8 * (sim.speed - 45) / 65;
+      camera.position.set(camX + (Math.random() - .5) * shake, camH + 9.2 + (Math.random() - .5) * shake, z + 13.5);
+      camera.lookAt(camX, camH + 3, z - 22);
+      camRoll += ((sim.lane * LW - sim.x) * -.009 - camRoll) * Math.min(1, dt * 8);
+      camera.rotateZ(camRoll);
+    }
+    camera.updateProjectionMatrix();
+    // l'ombre suit par grands pas pour ne pas trembler
+    sun.target.position.set(0, 0, Math.round((z - 62) / 4) * 4);
+    sun.position.copy(sun.target.position).addScaledVector(sunDir, 200);
+  }
+
+  function resize() {
+    units();
+    renderer.setPixelRatio(ratio);
+    renderer.setSize(innerWidth, innerHeight, false);
+    camera.aspect = innerWidth / innerHeight;
+  }
+  addEventListener('resize', resize);
+  resize();
+
+  let last = performance.now(), slow = 0, count = 0;
+  function frame(now) {
+    const real = (now - last) / 1000, dt = Math.min(.1, real);
+    last = now;
+    // trop lent : on baisse la finesse de l'image
+    if (real < .5) { slow += real; count++; }
+    if (count === 90) {
+      if (slow / count > 1 / 42 && ratio > .7) { ratio = Math.max(.7, ratio * .8); resize(); }
+      slow = count = 0;
+    }
+    if (mode === 'run') {
+      sim.step(dt);
+      if (sim.dead && (overIn -= dt) <= 0) finish();
+    }
+    for (const e of sim.drainEvents()) on[e.kind]?.(e.obj);
+    const step = mode === 'pause' ? 0 : dt;
+    updateWorld(step);
+    updateRunner(step);
+    updateCamera(dt);
+    if (mode !== 'menu') updateHud(mode === 'run' ? dt : 0);
+    renderer.render(scene, camera);
+  }
+  show('menu');
+  // prepare les trains a l'avance pour eviter les a-coups
+  for (const key in data.objs) { baked[key] = kit.bake(data.objs[key]); await new Promise(r => setTimeout(r)); }
+  progress(97);
+  renderer.compile(scene, camera);
+  $('charge').hidden = true;
+  renderer.setAnimationLoop(frame);
+  if (location.hostname === 'localhost') window.jeu = { get sim() { return sim; }, get mode() { return mode; }, info: () => renderer.info.render };
+}
+start().catch(fail);

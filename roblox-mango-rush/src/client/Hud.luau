@@ -1,5 +1,5 @@
 --[[
-    MANGO RUSH - interface : menu, boutique, classement, minuteur, fin de course
+    COIN RUNNER - interface : menu, boutique, classement, minuteur, fin de course
 ]]
 local Hud = {}
 Hud.__index = Hud
@@ -145,7 +145,7 @@ function Hud.new(playerGui, config, actions)
     local self = setmetatable({}, Hud)
     self.cfg, self.actions = config, actions
     self.gui = make("ScreenGui", {
-        Name = "MangoHud", ResetOnSpawn = false, IgnoreGuiInset = false,
+        Name = "CoinHud", ResetOnSpawn = false, IgnoreGuiInset = false,
         ZIndexBehavior = Enum.ZIndexBehavior.Sibling, -- un enfant est toujours devant son parent
     }, playerGui)
     self.scales = {}
@@ -299,7 +299,7 @@ function Hud:buildMenu()
     local title, titlePop = self:scaled(frame(root, UDim2.fromOffset(540, 160), UDim2.new(0.5, 0, 0, 20), Vector2.new(0.5, 0)))
     -- titre en relief : une copie noire decalee derriere
     for i = 1, 2 do
-        local name = label(title, "MANGO RUSH", 88, UDim2.new(1, 0, 0, 96), UDim2.fromOffset(0, if i == 1 then 9 else 0), if i == 1 then BLACK else WHITE)
+        local name = label(title, "COIN RUNNER", 88, UDim2.new(1, 0, 0, 96), UDim2.fromOffset(0, if i == 1 then 9 else 0), if i == 1 then BLACK else WHITE)
         name.Font = BIG
         name.Rotation = -3
         name.UIStroke.Thickness = 6

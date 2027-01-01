@@ -1,4 +1,4 @@
-# Mango Rush (jeu Roblox)
+# Coin Runner (jeu Roblox)
 
 Une course sans fin dans le style de Subway Surfers, mais a l'envers : il faut
 **esquiver les pieces** le plus longtemps possible. Un minuteur tourne en haut a gauche ;
@@ -9,7 +9,7 @@ personnage humain anime.
 
 Il faut un **PC ou un Mac** avec **Roblox Studio** (gratuit, https://create.roblox.com).
 
-1. Telecharge `MangoRush.rbxlx`.
+1. Telecharge `CoinRunner.rbxlx`.
 2. Double-clique dessus : il s'ouvre dans Roblox Studio.
 3. Appuie sur **Play**.
 
@@ -55,13 +55,21 @@ plus simple et des surfaces plus propres.
 
 ## Changer le jeu
 
-Dans Studio : **ReplicatedStorage** -> **MangoRush** -> **Config** (vitesse, saut, prix,
+Dans Studio : **ReplicatedStorage** -> **CoinRunner** -> **Config** (vitesse, saut, prix,
 durees...). Le decor est dans **StarterPlayer** -> **StarterPlayerScripts** ->
-**MangoClient** -> **World**. La tenue du joueur (couleurs) est en haut de **Runner**.
+**CoinClient** -> **World**. La tenue du joueur (couleurs) est en haut de **Runner**.
 
 ## Pour les developpeurs
 
 - `src/shared/Sim.luau` : toute la logique, sans aucun objet Roblox.
 - `src/client` : affichage, commandes, camera. `src/server` : pieces, boutique, sauvegarde.
 - Tests : `luau tests/sim.test.luau` (un robot verifie que les pistes sont franchissables).
-- Apres une modification dans `src` : `rojo build -o MangoRush.rbxlx`.
+- Apres une modification dans `src` : `rojo build -o CoinRunner.rbxlx`.
+
+## Version navigateur
+
+Le dossier `web/` contient le meme jeu pour navigateur (ordinateur et telephone), fait avec three.js.
+`sim.js` est la copie exacte de `src/shared/Sim.luau` : si tu changes l'un, change l'autre.
+`world.json` contient le decor et le personnage exportes depuis le code Roblox.
+Les pieces et les temps y sont gardes dans le navigateur ; il n'y a pas de classement mondial.
+Pour le lancer chez toi : `npx serve web`.

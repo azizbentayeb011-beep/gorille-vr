@@ -19,7 +19,7 @@
     </Properties>
     <Item class="Folder" referent="3">
       <Properties>
-        <string name="Name">MangoRush</string>
+        <string name="Name">CoinRunner</string>
       </Properties>
       <Item class="ModuleScript" referent="4">
         <Properties>
@@ -605,10 +605,10 @@ return Sim
     </Properties>
     <Item class="Script" referent="7">
       <Properties>
-        <string name="Name">MangoServer</string>
+        <string name="Name">CoinServer</string>
         <token name="RunContext">0</token>
         <string name="Source"><![CDATA[--[[
-    MANGO RUSH - serveur
+    COIN RUNNER - serveur
     La course se joue sur l'appareil du joueur ; le serveur garde les pieces,
     la boutique, les records et la sauvegarde, et refuse les temps impossibles.
 ]]
@@ -616,19 +616,19 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local DataStoreService = game:GetService("DataStoreService")
 
-local Config = require(ReplicatedStorage:WaitForChild("MangoRush"):WaitForChild("Config"))
+local Config = require(ReplicatedStorage:WaitForChild("CoinRunner"):WaitForChild("Config"))
 
 -- Dans Studio, les DataStores peuvent etre desactives : le jeu marche sans sauvegarde.
 local okStore, store, board = pcall(function()
     return DataStoreService:GetDataStore("MangoRushSave_v1"), DataStoreService:GetOrderedDataStore("MangoRushTime_v1")
 end)
 if not okStore then
-    warn("[MangoRush] Sauvegarde indisponible (jeu non publie ?)")
+    warn("[CoinRunner] Sauvegarde indisponible (jeu non publie ?)")
 end
 
 -- ===== Reseau =====
 local remotes = Instance.new("Folder")
-remotes.Name = "MangoRemotes"
+remotes.Name = "CoinRemotes"
 
 local function remote(class, name)
     local r = Instance.new(class)
@@ -689,7 +689,7 @@ local function save(player, profile)
     saving -= 1
     if not ok then
         profile.dirty = true
-        warn("[MangoRush] Sauvegarde ratee : " .. tostring(err))
+        warn("[CoinRunner] Sauvegarde ratee : " .. tostring(err))
     end
 end
 
@@ -899,7 +899,7 @@ getBoard.OnServerInvoke = function()
             cache = list
         end)
         if not ok then
-            warn("[MangoRush] Classement indisponible : " .. tostring(err))
+            warn("[CoinRunner] Classement indisponible : " .. tostring(err))
         end
     end
     return cache
@@ -920,9 +920,9 @@ remotes.Parent = ReplicatedStorage
       </Properties>
       <Item class="LocalScript" referent="10">
         <Properties>
-          <string name="Name">MangoClient</string>
+          <string name="Name">CoinClient</string>
           <string name="Source"><![CDATA[--[[
-    MANGO RUSH - client
+    COIN RUNNER - client
     Relie la logique (Sim), le decor (World), le coureur (Runner), l'interface
     (Hud), les commandes et la camera.
 ]]
@@ -934,7 +934,7 @@ local UserInputService = game:GetService("UserInputService")
 local SoundService = game:GetService("SoundService")
 local GuiService = game:GetService("GuiService")
 
-local shared = ReplicatedStorage:WaitForChild("MangoRush")
+local shared = ReplicatedStorage:WaitForChild("CoinRunner")
 local Config = require(shared:WaitForChild("Config"))
 local Sim = require(shared:WaitForChild("Sim"))
 local World = require(script:WaitForChild("World"))
@@ -942,7 +942,7 @@ local Runner = require(script:WaitForChild("Runner"))
 local Hud = require(script:WaitForChild("Hud"))
 
 local player = Players.LocalPlayer
-local remotes = ReplicatedStorage:WaitForChild("MangoRemotes")
+local remotes = ReplicatedStorage:WaitForChild("CoinRemotes")
 
 local mode = "menu" -- "menu", "run", "pause", "over"
 local state = { Coins = 0, BestTime = 0, Boards = 0, Levels = { repel = 0, sneakers = 0, slow = 0, jet = 0 } }
@@ -1252,7 +1252,7 @@ local function updateCamera(dt)
     camera.CFrame = CFrame.lookAt(eye, Vector3.new(camX, camHeight + 3, z - 22)) * CFrame.Angles(0, 0, camRoll)
 end
 
-RunService:BindToRenderStep("MangoRush", Enum.RenderPriority.Camera.Value + 1, function(dt)
+RunService:BindToRenderStep("CoinRunner", Enum.RenderPriority.Camera.Value + 1, function(dt)
     if mode == "run" then
         sim:step(dt)
     end
@@ -1295,7 +1295,7 @@ setState(remotes.GetState:InvokeServer())
           <Properties>
             <string name="Name">Body</string>
             <string name="Source"><![CDATA[--[[
-    MANGO RUSH - forme du corps humain
+    COIN RUNNER - forme du corps humain
     Calcule les maillages (sommets, normales, couleurs, triangles) de chaque
     morceau du corps. Aucun objet n'est cree ici, voir Human.
     Unites : studs. Avant = -Z, droite = +X. Chaque morceau part de son articulation.
@@ -1895,7 +1895,7 @@ return Body
           <Properties>
             <string name="Name">Hud</string>
             <string name="Source"><![CDATA[--[[
-    MANGO RUSH - interface : menu, boutique, classement, minuteur, fin de course
+    COIN RUNNER - interface : menu, boutique, classement, minuteur, fin de course
 ]]
 local Hud = {}
 Hud.__index = Hud
@@ -2041,7 +2041,7 @@ function Hud.new(playerGui, config, actions)
     local self = setmetatable({}, Hud)
     self.cfg, self.actions = config, actions
     self.gui = make("ScreenGui", {
-        Name = "MangoHud", ResetOnSpawn = false, IgnoreGuiInset = false,
+        Name = "CoinHud", ResetOnSpawn = false, IgnoreGuiInset = false,
         ZIndexBehavior = Enum.ZIndexBehavior.Sibling, -- un enfant est toujours devant son parent
     }, playerGui)
     self.scales = {}
@@ -2195,7 +2195,7 @@ function Hud:buildMenu()
     local title, titlePop = self:scaled(frame(root, UDim2.fromOffset(540, 160), UDim2.new(0.5, 0, 0, 20), Vector2.new(0.5, 0)))
     -- titre en relief : une copie noire decalee derriere
     for i = 1, 2 do
-        local name = label(title, "MANGO RUSH", 88, UDim2.new(1, 0, 0, 96), UDim2.fromOffset(0, if i == 1 then 9 else 0), if i == 1 then BLACK else WHITE)
+        local name = label(title, "COIN RUNNER", 88, UDim2.new(1, 0, 0, 96), UDim2.fromOffset(0, if i == 1 then 9 else 0), if i == 1 then BLACK else WHITE)
         name.Font = BIG
         name.Rotation = -3
         name.UIStroke.Thickness = 6
@@ -2345,7 +2345,7 @@ return Hud
           <Properties>
             <string name="Name">Human</string>
             <string name="Source"><![CDATA[--[[
-    MANGO RUSH - personnage humain anime
+    COIN RUNNER - personnage humain anime
     Cree les morceaux du corps (voir Body) et les place a chaque image selon
     une pose : des angles d'articulations, sans animation Roblox.
 ]]
@@ -2425,7 +2425,7 @@ function Human.new(look, parent)
                 p, offset = meshPart(piece, size)
                 if not p then
                     useMesh = false
-                    warn("[MangoRush] Corps simplifie, maillages refuses : " .. tostring(offset))
+                    warn("[CoinRunner] Corps simplifie, maillages refuses : " .. tostring(offset))
                 end
             end
             if p then
@@ -2577,7 +2577,7 @@ return Human
           <Properties>
             <string name="Name">Runner</string>
             <string name="Source"><![CDATA[--[[
-    MANGO RUSH - le coureur
+    COIN RUNNER - le coureur
     Un humain (voir Human), son skate et son jetpack, selon l'etat de la course.
 ]]
 local Human = require(script.Parent:WaitForChild("Human"))
@@ -2793,7 +2793,7 @@ return Runner
           <Properties>
             <string name="Name">Textures</string>
             <string name="Source"><![CDATA[--[[
-    MANGO RUSH - textures de salissures
+    COIN RUNNER - textures de salissures
     Dessine au lancement des images repetables (blanches + transparence) que le
     decor teinte. Si Roblox refuse de creer des images, le jeu s'en passe.
 ]]
@@ -2877,7 +2877,7 @@ function Textures.load()
             images[name] = Content.fromObject(image)
         end)
         if not ok then
-            warn("[MangoRush] Texture " .. name .. " indisponible : " .. tostring(err))
+            warn("[CoinRunner] Texture " .. name .. " indisponible : " .. tostring(err))
         end
     end
     return images
@@ -2891,7 +2891,7 @@ return Textures
           <Properties>
             <string name="Name">World</string>
             <string name="Source"><![CDATA[--[[
-    MANGO RUSH - decor et objets 3D
+    COIN RUNNER - decor et objets 3D
     Tout est construit avec des Parts et reutilise au lieu d'etre recree.
     La distance z de la logique devient -Z dans Roblox.
 ]]
@@ -2923,6 +2923,9 @@ local FACADES = {
 local AWNINGS = { C(112, 30, 32), C(28, 66, 52), C(34, 48, 78), C(150, 116, 60) }
 local CARS = { C(28, 30, 34), C(188, 192, 196), C(120, 24, 26), C(38, 62, 98), C(226, 226, 222) }
 local STEEL, DARK, RUST = C(150, 154, 160), C(38, 40, 44), C(108, 70, 50)
+
+-- declare avant World.new, qui le remplit
+local images = {} -- salissures calculees au lancement (voir Textures)
 
 local function part(parent, size, cf, color, material, shape)
     local p = Instance.new("Part")
@@ -2989,7 +2992,7 @@ function World.new(config, sim, isLite)
     self.origin = 0
     self.views, self.pools = {}, {}
     self.folder = Instance.new("Folder")
-    self.folder.Name = "MangoWorld"
+    self.folder.Name = "CoinWorld"
     self.folder.Parent = workspace
     self:setupLighting()
     images = Textures.load()
@@ -3031,8 +3034,6 @@ function World:setupLighting()
 end
 
 -- ===== Textures et inscriptions =====
-local images = {} -- salissures calculees au lancement (voir Textures)
-
 local function grime(p, faces, name, color, transparency, studs)
     for _, face in faces do
         local t = Instance.new("Texture")

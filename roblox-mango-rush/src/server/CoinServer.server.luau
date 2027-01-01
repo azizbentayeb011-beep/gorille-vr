@@ -1,5 +1,5 @@
 --[[
-    MANGO RUSH - serveur
+    COIN RUNNER - serveur
     La course se joue sur l'appareil du joueur ; le serveur garde les pieces,
     la boutique, les records et la sauvegarde, et refuse les temps impossibles.
 ]]
@@ -7,19 +7,19 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local DataStoreService = game:GetService("DataStoreService")
 
-local Config = require(ReplicatedStorage:WaitForChild("MangoRush"):WaitForChild("Config"))
+local Config = require(ReplicatedStorage:WaitForChild("CoinRunner"):WaitForChild("Config"))
 
 -- Dans Studio, les DataStores peuvent etre desactives : le jeu marche sans sauvegarde.
 local okStore, store, board = pcall(function()
     return DataStoreService:GetDataStore("MangoRushSave_v1"), DataStoreService:GetOrderedDataStore("MangoRushTime_v1")
 end)
 if not okStore then
-    warn("[MangoRush] Sauvegarde indisponible (jeu non publie ?)")
+    warn("[CoinRunner] Sauvegarde indisponible (jeu non publie ?)")
 end
 
 -- ===== Reseau =====
 local remotes = Instance.new("Folder")
-remotes.Name = "MangoRemotes"
+remotes.Name = "CoinRemotes"
 
 local function remote(class, name)
     local r = Instance.new(class)
@@ -80,7 +80,7 @@ local function save(player, profile)
     saving -= 1
     if not ok then
         profile.dirty = true
-        warn("[MangoRush] Sauvegarde ratee : " .. tostring(err))
+        warn("[CoinRunner] Sauvegarde ratee : " .. tostring(err))
     end
 end
 
@@ -290,7 +290,7 @@ getBoard.OnServerInvoke = function()
             cache = list
         end)
         if not ok then
-            warn("[MangoRush] Classement indisponible : " .. tostring(err))
+            warn("[CoinRunner] Classement indisponible : " .. tostring(err))
         end
     end
     return cache

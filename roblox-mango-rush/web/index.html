@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Coin Runner</title>
+<meta name="claude:search" content="Coin Runner, un jeu de course sans fin en 3D dans le style de Subway Surfers, mais à l'envers : il faut esquiver les pièces. On change de voie, on saute et on glisse entre les trains pendant qu'un minuteur tourne. Toucher une pièce l'arrête. Interface cartoon, clavier ou doigt.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<style>
+@font-face{font-family:Titre;src:url(titre.woff2)}
+@font-face{font-family:Texte;src:url(texte.woff2)}
+@font-face{font-family:Tag;src:url(tag.woff2)}
+/* 1rem = 10 unites de l'interface Roblox, taille calculee dans main.js */
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#6d5570;color:#fff;color-scheme:dark;font-family:Texte,sans-serif;touch-action:none;user-select:none;-webkit-user-select:none}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+.ecran{position:fixed;inset:0;pointer-events:none}
+.ecran>*{pointer-events:auto}
+[hidden]{display:none!important}
+.t{-webkit-text-stroke:.55rem #0e0a14;paint-order:stroke fill}
+button{font:inherit;color:#fff;border:0;border-radius:1.8rem;padding:.2rem 1rem 1.1rem;cursor:pointer;background:linear-gradient(#fff6 0 34%,#0000 34%) no-repeat .8rem .5rem/calc(100% - 1.6rem) 100%,linear-gradient(#fff0,#0002),var(--c);box-shadow:0 0 0 .5rem #0e0a14,inset 0 -.9rem 0 #0006;-webkit-text-stroke:.5rem #0e0a14;paint-order:stroke fill;touch-action:manipulation}
+button:hover{filter:brightness(1.07)}
+button:active{transform:translateY(.5rem);box-shadow:0 0 0 .5rem #0e0a14,inset 0 -.3rem 0 #0006}
+button:focus-visible{outline:.4rem solid #fff;outline-offset:.7rem}
+.vert{--c:#46d052}.orange{--c:#ff8a1e}.bleu{--c:#2ca8ff}.rouge{--c:#ff4842}.gris{--c:#9692ac}.jaune{--c:#ffd02c}
+.pilule{display:flex;align-items:center;gap:.8rem;height:4.4rem;padding:0 1.6rem 0 .5rem;border-radius:2.2rem;background:#3a228c;box-shadow:0 0 0 .4rem #0e0a14;color:#ffd02c;font-size:2.5rem;-webkit-text-stroke:.45rem #0e0a14;paint-order:stroke fill}
+.pilule b{flex:1;text-align:center;font-weight:400}
+.piece{flex:none;width:3.6rem;height:3.6rem;border-radius:50%;background:#ffb018;box-shadow:0 0 0 .3rem #0e0a14;display:grid;place-items:center}
+.piece::before{content:"";width:72%;height:72%;border-radius:50%;background:linear-gradient(45deg,#0000 36%,#e0840a 36% 64%,#0000 64%),#ffde4a;transform:rotate(0);clip-path:circle()}
+.ico{width:3.8rem;text-align:center;-webkit-text-stroke:0}
+/* menu */
+#menu header{position:absolute;top:2rem;left:0;right:0;display:grid;justify-items:center;gap:1.8rem;pointer-events:none}
+h1{margin:0;font:400 8.2rem/1 Titre,Texte,sans-serif;rotate:-3deg;position:relative;white-space:nowrap;color:#0e0a14;-webkit-text-stroke:1.3rem #0e0a14;paint-order:stroke fill;text-shadow:0 .9rem #0e0a14}
+h1::after{content:attr(data-t);position:absolute;inset:0;background:linear-gradient(#ffec46 15%,#ff603c 85%);-webkit-background-clip:text;background-clip:text;color:#0000;-webkit-text-stroke:0;text-shadow:none}
+.rang{display:flex;gap:1.6rem}.rang .pilule{min-width:17rem}
+#menu nav{position:absolute;bottom:2.2rem;left:50%;translate:-50%;width:46rem;display:grid;grid-template-columns:1fr 1fr;gap:1.8rem 1.6rem}
+#menu nav button{height:7.2rem;font-size:3rem}
+#menu #jouer{grid-column:1/3;height:10rem;font:5.6rem/1 Titre,Texte,sans-serif;padding-top:1.2rem;-webkit-text-stroke-width:1rem;animation:pouls 1.6s ease-in-out infinite}
+@keyframes pouls{50%{scale:1.03}}
+@media(orientation:landscape){#menu header{position:static}#menu h1{position:absolute;top:2rem}#menu .rang .pilule{position:absolute;top:2.4rem;left:2rem}#menu .rang .pilule+.pilule{top:8.4rem}#menu .rang .pilule{min-width:15rem}#menu header{justify-items:center}#menu nav{width:66rem;grid-template-columns:1.4fr 1fr 1fr}#menu nav button{white-space:nowrap}#aide{bottom:1.6rem!important}#menu #jouer{grid-column:auto;height:7.2rem;font-size:4.2rem}}
+/* course */
+#chrono{position:absolute;top:1.8rem;left:1.8rem;width:27rem;height:7.6rem;border-radius:2.2rem;background:linear-gradient(#fff6 0 34%,#0000 34%) no-repeat .8rem .5rem/calc(100% - 1.6rem) 100%,var(--c,#623ed6);box-shadow:0 0 0 .5rem #0e0a14;display:flex;align-items:center;font:4.5rem/1 Titre,Texte,sans-serif;-webkit-text-stroke:.9rem #0e0a14;paint-order:stroke fill;pointer-events:none}
+#chrono .ico{width:6.6rem;font-size:3.8rem}#chrono span:last-child{padding-top:.9rem}
+#chrono.stop{--c:#ff4842;animation:choc .45s}@keyframes choc{30%{scale:1.2}}
+#cible{position:absolute;top:10.6rem;left:1.8rem;width:18rem;pointer-events:none}
+#pause{position:absolute;top:1.8rem;right:1.8rem;width:7.2rem;height:7.6rem;--c:#2ca8ff}
+#pause::before{content:"";position:absolute;left:2.1rem;top:1.8rem;width:3rem;height:3.2rem;background:linear-gradient(90deg,#fff 35%,#0000 35% 65%,#fff 65%);filter:drop-shadow(0 0 .1rem #0e0a14) drop-shadow(0 0 .1rem #0e0a14)}
+#skate{position:absolute;left:1.8rem;bottom:2rem;width:14rem;height:8rem;font-size:3.6rem}
+#barres{position:absolute;right:1.8rem;bottom:2rem;width:23rem;display:grid;gap:1.6rem;pointer-events:none}
+.barre{display:flex;align-items:center;height:4.4rem}
+.barre i{flex:none;z-index:1;width:4.4rem;height:4.4rem;border-radius:50%;display:grid;place-items:center;font:2.5rem Texte;background:#ff4c8c;box-shadow:0 0 0 .4rem #0e0a14}
+.barre div{flex:1;height:2.4rem;margin-left:-1.4rem;border-radius:1.2rem;background:#3a228c;box-shadow:0 0 0 .4rem #0e0a14;overflow:hidden}
+.barre div::before{content:"";display:block;height:100%;width:var(--v);background:linear-gradient(#ffd02c,#ff9a1e)}
+#aide{position:absolute;bottom:13rem;left:50%;translate:-50%;width:max-content;max-width:92vw;padding:.8rem 1.8rem;border-radius:1.6rem;background:#3a228c;box-shadow:0 0 0 .4rem #0e0a14;font-size:2.1rem;line-height:1.35;text-align:center;pointer-events:none}
+#mot{position:absolute;top:26%;left:0;right:0;text-align:center;font-size:4.2rem;rotate:-3deg;color:#ffd02c;-webkit-text-stroke:.9rem #0e0a14;paint-order:stroke fill;pointer-events:none}
+/* fenetres */
+.pan{position:absolute;left:50%;top:calc(50% + 1.6rem);translate:-50% -50%;width:50rem;padding:4.8rem 2rem 1.8rem;border-radius:2.8rem;background:linear-gradient(#623ed6,#4f2fc4);box-shadow:0 0 0 .6rem #0e0a14;display:grid;gap:1.2rem;justify-items:center;animation:saut .4s cubic-bezier(.3,1.7,.5,1)}
+@keyframes saut{from{scale:.7}}
+.pan h2{position:absolute;top:-2.7rem;width:35rem;height:6.6rem;margin:0;border-radius:2rem;display:grid;place-items:center;font:3.5rem/1 Texte;rotate:-2deg;background:linear-gradient(#fff6 0 34%,#0000 34%) no-repeat .8rem .5rem/calc(100% - 1.6rem) 100%,var(--c);box-shadow:0 0 0 .5rem #0e0a14}
+.pan .pilule{min-width:18rem}
+.ligne{width:100%;display:flex;align-items:center;gap:1rem;padding:.45rem .8rem;border-radius:1.6rem;background:#805cf0;box-shadow:0 0 0 .3rem #0e0a14;text-align:left}
+.ligne>i{flex:none;width:4.8rem;height:4.8rem;display:grid;place-items:center;font:2.8rem Texte;border-radius:1.4rem;background:#ff4c8c;box-shadow:0 0 0 .3rem #0e0a14}
+.ligne>div{flex:1;font-size:2.3rem;line-height:1.1}.ligne small{display:block;font-size:1.9rem;-webkit-text-stroke-width:.35rem}
+.ligne button{flex:none;width:12rem;height:5rem;border-radius:1.4rem;font-size:2.3rem;padding:0 .4rem .9rem;display:flex;align-items:center;justify-content:center;gap:.8rem}
+.ligne .piece{width:2.5rem;height:2.5rem}
+.retour{width:24rem;height:5.8rem;font-size:2.7rem;margin-top:.5rem}
+.duo{width:100%;display:grid;grid-template-columns:27.6rem 1fr;gap:1.6rem;margin-top:.6rem}.duo button{height:8.4rem;font-size:3.6rem}.duo button+button{font-size:2.5rem}
+#temps{font:7rem/1 Titre,Texte;color:#ffd02c;-webkit-text-stroke-width:1rem;padding-top:1rem}
+#detail{font-size:2.6rem}
+ol{list-style:none;margin:0;padding:0;width:100%;display:grid;gap:.9rem}
+ol li{display:flex;align-items:center;height:4.2rem;border-radius:1.2rem;background:#3a228c;box-shadow:0 0 0 .3rem #0e0a14;font-size:2.3rem;color:#ffd02c;padding-right:1.6rem}
+ol b{font-weight:400;width:4.6rem;height:100%;display:grid;place-items:center;border-radius:1.2rem;background:#9692ac;color:#fff;margin-right:auto}
+ol li:nth-child(1) b{background:#ffd02c}ol li:nth-child(2) b{background:#d6deec}ol li:nth-child(3) b{background:#f09650}
+#charge{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;gap:3rem;background:#623ed6;text-align:center;font-size:2.4rem;padding:2rem}
+#charge div{width:34rem;max-width:80vw;height:3rem;border-radius:1.5rem;background:#3a228c;box-shadow:0 0 0 .5rem #0e0a14;overflow:hidden}
+#charge div::before{content:"";display:block;height:100%;width:var(--v,3%);background:#ffd02c;transition:width .3s}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+</head>
+<body>
+<canvas id="vue"></canvas>
+
+<section class="ecran" id="menu" hidden>
+  <header><h1 data-t="COIN RUNNER">COIN RUNNER</h1>
+  <div class="rang"><div class="pilule"><span class="piece"></span><b data-pieces>0</b></div><div class="pilule"><span class="ico">🏆</span><b data-record>-</b></div></div></header>
+  <nav><button id="jouer" class="vert">JOUER</button><button class="orange" data-va="boutique">Boutique</button><button class="bleu" data-va="temps-perso">Mes temps</button></nav>
+</section>
+
+<section class="ecran" id="course" hidden>
+  <div id="chrono"><span class="ico">⏱️</span><span>0:00.00</span></div>
+  <div id="cible" class="pilule"><span class="ico">🏆</span><b data-record>-</b></div>
+  <button id="pause" aria-label="Pause"></button>
+  <button id="skate" class="orange">🛹 3</button>
+  <div id="barres"></div>
+  <div id="mot" aria-live="polite"></div>
+  <div id="aide" hidden></div>
+</section>
+
+<section class="ecran t" id="boutique" hidden><div class="pan"><h2 class="orange">Boutique</h2>
+  <div class="pilule"><span class="piece"></span><b data-pieces>0</b></div><div id="rayon" style="display:contents"></div>
+  <button class="rouge retour" data-va="menu">Retour</button></div></section>
+
+<section class="ecran t" id="temps-perso" hidden><div class="pan"><h2 class="bleu">Mes temps</h2><ol id="liste"></ol>
+  <button class="rouge retour" data-va="menu">Retour</button></div></section>
+
+<section class="ecran t" id="pausee" hidden><div class="pan"><h2 class="bleu">Pause</h2>
+  <div class="duo"><button class="vert" id="continuer">Continuer</button><button class="rouge" id="abandon">Abandonner</button></div></div></section>
+
+<section class="ecran t" id="fin" hidden><div class="pan"><h2 class="rouge" id="raison">Pièce touchée !</h2>
+  <div id="temps">0:00.00</div><div class="pilule"><span class="piece"></span><b id="gain">+0</b></div><div id="detail"></div>
+  <div class="duo"><button class="vert" id="rejouer">Rejouer</button><button class="bleu" data-va="menu">Menu</button></div></div></section>
+
+<div id="charge" class="t"><h1 data-t="COIN RUNNER">COIN RUNNER</h1><div></div><span>La ville se construit…</span></div>
+
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js","three/Sky":"https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/objects/Sky.js"}}</script>
+<script type="module" src="main.js"></script>
+</body>
+</html>

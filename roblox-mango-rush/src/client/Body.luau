@@ -1,5 +1,5 @@
 --[[
-    MANGO RUSH - forme du corps humain
+    COIN RUNNER - forme du corps humain
     Calcule les maillages (sommets, normales, couleurs, triangles) de chaque
     morceau du corps. Aucun objet n'est cree ici, voir Human.
     Unites : studs. Avant = -Z, droite = +X. Chaque morceau part de son articulation.

@@ -1,5 +1,5 @@
 --[[
-    MANGO RUSH - decor et objets 3D
+    COIN RUNNER - decor et objets 3D
     Tout est construit avec des Parts et reutilise au lieu d'etre recree.
     La distance z de la logique devient -Z dans Roblox.
 ]]
@@ -31,6 +31,9 @@ local FACADES = {
 local AWNINGS = { C(112, 30, 32), C(28, 66, 52), C(34, 48, 78), C(150, 116, 60) }
 local CARS = { C(28, 30, 34), C(188, 192, 196), C(120, 24, 26), C(38, 62, 98), C(226, 226, 222) }
 local STEEL, DARK, RUST = C(150, 154, 160), C(38, 40, 44), C(108, 70, 50)
+
+-- declare avant World.new, qui le remplit
+local images = {} -- salissures calculees au lancement (voir Textures)
 
 local function part(parent, size, cf, color, material, shape)
     local p = Instance.new("Part")
@@ -97,7 +100,7 @@ function World.new(config, sim, isLite)
     self.origin = 0
     self.views, self.pools = {}, {}
     self.folder = Instance.new("Folder")
-    self.folder.Name = "MangoWorld"
+    self.folder.Name = "CoinWorld"
     self.folder.Parent = workspace
     self:setupLighting()
     images = Textures.load()
@@ -139,8 +142,6 @@ function World:setupLighting()
 end
 
 -- ===== Textures et inscriptions =====
-local images = {} -- salissures calculees au lancement (voir Textures)
-
 local function grime(p, faces, name, color, transparency, studs)
     for _, face in faces do
         local t = Instance.new("Texture")

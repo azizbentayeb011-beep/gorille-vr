@@ -1,5 +1,5 @@
 --[[
-    MANGO RUSH - le coureur
+    COIN RUNNER - le coureur
     Un humain (voir Human), son skate et son jetpack, selon l'etat de la course.
 ]]
 local Human = require(script.Parent:WaitForChild("Human"))

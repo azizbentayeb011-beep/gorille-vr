@@ -1,5 +1,5 @@
 --[[
-    MANGO RUSH - client
+    COIN RUNNER - client
     Relie la logique (Sim), le decor (World), le coureur (Runner), l'interface
     (Hud), les commandes et la camera.
 ]]
@@ -11,7 +11,7 @@ local UserInputService = game:GetService("UserInputService")
 local SoundService = game:GetService("SoundService")
 local GuiService = game:GetService("GuiService")
 
-local shared = ReplicatedStorage:WaitForChild("MangoRush")
+local shared = ReplicatedStorage:WaitForChild("CoinRunner")
 local Config = require(shared:WaitForChild("Config"))
 local Sim = require(shared:WaitForChild("Sim"))
 local World = require(script:WaitForChild("World"))
@@ -19,7 +19,7 @@ local Runner = require(script:WaitForChild("Runner"))
 local Hud = require(script:WaitForChild("Hud"))
 
 local player = Players.LocalPlayer
-local remotes = ReplicatedStorage:WaitForChild("MangoRemotes")
+local remotes = ReplicatedStorage:WaitForChild("CoinRemotes")
 
 local mode = "menu" -- "menu", "run", "pause", "over"
 local state = { Coins = 0, BestTime = 0, Boards = 0, Levels = { repel = 0, sneakers = 0, slow = 0, jet = 0 } }
@@ -329,7 +329,7 @@ local function updateCamera(dt)
     camera.CFrame = CFrame.lookAt(eye, Vector3.new(camX, camHeight + 3, z - 22)) * CFrame.Angles(0, 0, camRoll)
 end
 
-RunService:BindToRenderStep("MangoRush", Enum.RenderPriority.Camera.Value + 1, function(dt)
+RunService:BindToRenderStep("CoinRunner", Enum.RenderPriority.Camera.Value + 1, function(dt)
     if mode == "run" then
         sim:step(dt)
     end

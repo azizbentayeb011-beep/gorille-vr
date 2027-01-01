@@ -1,5 +1,5 @@
 --[[
-    MANGO RUSH - textures de salissures
+    COIN RUNNER - textures de salissures
     Dessine au lancement des images repetables (blanches + transparence) que le
     decor teinte. Si Roblox refuse de creer des images, le jeu s'en passe.
 ]]
@@ -83,7 +83,7 @@ function Textures.load()
             images[name] = Content.fromObject(image)
         end)
         if not ok then
-            warn("[MangoRush] Texture " .. name .. " indisponible : " .. tostring(err))
+            warn("[CoinRunner] Texture " .. name .. " indisponible : " .. tostring(err))
         end
     end
     return images

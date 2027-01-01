@@ -1,16 +1,16 @@
 {
-  "name": "MangoRush",
+  "name": "CoinRunner",
   "tree": {
     "$className": "DataModel",
     "ReplicatedStorage": {
-      "MangoRush": { "$path": "src/shared" }
+      "CoinRunner": { "$path": "src/shared" }
     },
     "ServerScriptService": {
-      "MangoServer": { "$path": "src/server/MangoServer.server.luau" }
+      "CoinServer": { "$path": "src/server/CoinServer.server.luau" }
     },
     "StarterPlayer": {
       "StarterPlayerScripts": {
-        "MangoClient": { "$path": "src/client" }
+        "CoinClient": { "$path": "src/client" }
       }
     },
     "Lighting": {
