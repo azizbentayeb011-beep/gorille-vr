@@ -56,7 +56,7 @@ local function loft(mesh, rings, opts)
         for j = 0, if i == n - 1 then sub else sub - 1 do
             local t = j / sub
             local ring = {}
-            local wide = if opts.fixed then 1 else girth
+            local wide = (if opts.fixed then 1 else girth) * (opts.wide or 1)
             for k = 1, 5 do
                 local a, b, c, d = get(i - 1, k), get(i, k), get(i + 1, k), get(i + 2, k)
                 ring[k] = 0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t * t * t)
@@ -110,12 +110,12 @@ local function loft(mesh, rings, opts)
             local function mix(k)
                 return (a[k] or 0) + ((b[k] or 0) - (a[k] or 0)) * t
             end
-            local wide = if opts.fixed then 1 else girth
+            local wide = (if opts.fixed then 1 else girth) * (opts.wide or 1)
             local p = V(mix(4) * wide, mix(1), mix(5) * wide)
             table.insert(mesh.blobs, {
                 cf = cf * CFrame.new(p),
                 size = V(mix(2) * 2 * wide, math.max(math.abs(a[1] - b[1]) * 1.5, math.min(mix(2), mix(3)) * 1.1), mix(3) * 2 * wide),
-                color = opts.color((i - 1 + t) / (n - 1), -math.pi / 2, p),
+                color = opts.color((i - 1 + t) / (n - 1), -math.pi / 2, p + V(0.08, 0, 0)), -- a cote de la fermeture eclair
             })
         end
     end
@@ -134,6 +134,42 @@ local function computeNormals(mesh)
         sums[i] = if sum.Magnitude > 1e-9 then sum.Unit else Vector3.yAxis
     end
     mesh.normals = sums
+end
+
+-- Eclair centre en 0, environ 0.5 x 1 stud
+local BOLT = { { 0.12, 0.5 }, { -0.25, -0.05 }, { -0.03, -0.05 }, { -0.14, -0.5 }, { 0.25, 0.1 }, { 0.03, 0.1 }, { 0.24, 0.5 } }
+
+-- Applique un eclair net sur une surface : surface(x, y) donne le point 3D
+local function addBolt(mesh, color, cx, cy, width, height, surface)
+    local first, rows, columns = #mesh.verts + 1, 0, 5
+    -- bord gauche et bord droit du dessin a la hauteur y
+    for i = 0, 40 do
+        local y = 0.4999 - i / 40 * 0.9998
+        local left, right = math.huge, -math.huge
+        for k = 1, #BOLT do
+            local a, b = BOLT[k], BOLT[k % #BOLT + 1]
+            if (a[2] > y) ~= (b[2] > y) then
+                local x = a[1] + (b[1] - a[1]) * (y - a[2]) / (b[2] - a[2])
+                left, right = math.min(left, x), math.max(right, x)
+            end
+        end
+        for c = 0, columns do
+            local x = left + (right - left) * c / columns
+            table.insert(mesh.verts, surface(cx + x * width, cy + y * height))
+            table.insert(mesh.colors, color)
+        end
+        rows += 1
+    end
+    for r = 0, rows - 2 do
+        for c = 0, columns - 1 do
+            local p = first + r * (columns + 1) + c
+            local q = p + columns + 1
+            -- visible de l exterieur
+            for _, t in { { p, q, p + 1 }, { p + 1, q, q + 1 } } do
+                table.insert(mesh.tris, t)
+            end
+        end
+    end
 end
 
 -- ===== Tete =====
@@ -161,8 +197,8 @@ local function headPoint(d)
         push -= 0.045 * bump(ax - 0.108, y - 0.035, 0.058, 0.036)
         push += 0.014 * bump(ax - 0.165, y + 0.05, 0.06, 0.05)
         -- bouche et menton
-        push += 0.024 * bump(x, y + 0.165, 0.075, 0.018)
-        push += 0.026 * bump(x, y + 0.208, 0.06, 0.02)
+        push += 0.012 * bump(x, y + 0.168, 0.095, 0.018)
+        push += 0.014 * bump(x, y + 0.207, 0.075, 0.02)
         push -= 0.014 * bump(x, y + 0.187, 0.085, 0.007)
         push -= 0.014 * bump(x, y + 0.25, 0.07, 0.02)
         push += (if young then 0.02 else 0.032) * bump(x, y + 0.315, 0.08, 0.045)
@@ -196,7 +232,7 @@ local function buildHead(look)
         local color = skin
         if d.Z < 0 then
             local ax = math.abs(p.X)
-            local lips = math.max(bump(p.X, p.Y + 0.165, 0.07, 0.016), bump(p.X, p.Y + 0.207, 0.058, 0.018))
+            local lips = math.max(bump(p.X, p.Y + 0.17, 0.085, 0.014), bump(p.X, p.Y + 0.204, 0.07, 0.015))
             color = color:Lerp(C(164, 92, 84), 0.75 * smooth(0.35, 0.8, lips))
             color = color:Lerp(C(90, 44, 40), 0.7 * bump(p.X, p.Y + 0.187, 0.075, 0.006))
             color = color:Lerp(C(200, 112, 92), 0.22 * bump(ax - 0.15, p.Y + 0.07, 0.07, 0.06))
@@ -276,6 +312,9 @@ local function buildHood(look)
         -- le haut retombe un peu vers l'arriere, le bord forme un ourlet
         out += V(0, 0, 0.05 * smooth(0.2, 1, d.Y)) + d * 0.03 * rim
         local color = shade(look.top, (1 + 0.14 * fold) * (1 - 0.25 * math.exp(-((e - 1.75) / 0.12) ^ 2) * front))
+        if look.accent then
+            color = color:Lerp(look.accent, smooth(1.36, 1.26, e) * front) -- doublure de couleur
+        end
         return out:Lerp(p * 0.8, open), color:Lerp(look.topDark, open)
     end)
     for _, b in {
@@ -285,6 +324,35 @@ local function buildHood(look)
         table.insert(hood.blobs, { cf = CFrame.new(b[1]), size = b[2], color = look.top })
     end
     return hood
+end
+
+-- Casque audio porte par-dessus la capuche
+local function buildHeadphones(look)
+    local set = newMesh("Headphones", "head", Enum.Material.SmoothPlastic)
+    local first, rows, seg = #set.verts + 1, 25, 12
+    for i = 0, rows - 1 do
+        local a = math.pi * i / (rows - 1)
+        local out = V(math.cos(a), math.sin(a), 0)
+        for s = 0, seg - 1 do
+            local b = s / seg * TAU
+            local p = V(out.X * 0.44, out.Y * 0.56, 0.02) + out * (math.cos(b) * 0.032) + V(0, 0, math.sin(b) * 0.085)
+            table.insert(set.verts, p)
+            table.insert(set.colors, if math.abs(math.sin(b)) < 0.35 then look.accent else C(30, 31, 36))
+        end
+        if i % 3 == 0 then
+            table.insert(set.blobs, { cf = CFrame.new(out.X * 0.44, out.Y * 0.56, 0.02), size = V(0.16, 0.16, 0.16), color = C(30, 31, 36) })
+        end
+    end
+    stitch(set, first, rows, seg)
+    for side = -1, 1, 2 do
+        loft(set, { { 0.06, 0.17, 0.2 }, { 0.03, 0.2, 0.23 }, { -0.05, 0.2, 0.23 }, { -0.08, 0.16, 0.19 } }, {
+            fixed = true, seg = 28, sub = 4, cf = CFrame.new(side * 0.44, -0.01, 0.02) * CFrame.Angles(0, 0, -side * math.pi / 2), color = function(_, _, p)
+                local r = math.sqrt(p.X * p.X + p.Z * p.Z)
+                return if p.Y > 0.05 and r < 0.165 then look.accent elseif p.Y > 0.05 then C(210, 212, 218) else C(30, 31, 36)
+            end,
+        })
+    end
+    return set
 end
 
 -- ===== Corps =====
@@ -317,6 +385,14 @@ function Body.build(look)
             return if band then C(206, 210, 214) else look.vest
         end
         local color = if p.Y < -0.13 then look.topDark else look.top
+        if look.accent then
+            -- empiecement fonce aux epaules, lisere de couleur
+            if p.Y > 1.3 then
+                return look.yoke
+            elseif p.Y > 1.25 then
+                return look.accent
+            end
+        end
         if math.abs(p.X) < 0.022 and math.sin(a) < 0 then
             color = look.topDark -- fermeture eclair
         end
@@ -332,10 +408,32 @@ function Body.build(look)
     add(pelvis)
 
     local chest = newMesh("Chest", "spine", M.Fabric)
-    loft(chest, {
+    local torso = {
         { 1.63, 0.2, 0.2, 0, 0.03 }, { 1.53, 0.4, 0.26, 0, 0.03 }, { 1.4, 0.58, 0.31, 0, 0.02 }, { 1.1, 0.635, 0.38 },
         { 0.75, 0.6, 0.385, 0, -0.01 }, { 0.35, 0.56, 0.37, 0, -0.01 }, { 0, 0.595, 0.415 }, { -0.14, 0.58, 0.41, 0, 0.01 }, { -0.3, 0.57, 0.405, 0, 0.02 },
-    }, { seg = 48, sub = 8, square = 0.86, folds = 0.03, color = top })
+    }
+    loft(chest, torso, { seg = if look.accent then 64 else 48, sub = 9, square = 0.86, folds = 0.03, wide = look.topWide, color = top })
+    if look.accent then
+        -- grand eclair dans le dos, petit sur la poitrine
+        local function surface(side)
+            return function(x, y)
+                local wide = girth * (look.topWide or 1)
+                for i = 1, #torso - 1 do
+                    local a, b = torso[i], torso[i + 1]
+                    if y <= a[1] and y >= b[1] then
+                        local t = smooth(0, 1, (a[1] - y) / (a[1] - b[1]))
+                        local rx, rz = a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t
+                        local cz = (a[5] or 0) + ((b[5] or 0) - (a[5] or 0)) * t
+                        local k = math.clamp(math.abs(x) / (rx * wide), 0, 0.98)
+                        return V(x * side, y, side * (rz * wide * (1 - k ^ 2.33) ^ 0.43 + 0.028) + cz * wide)
+                    end
+                end
+                return V(x, y, 0)
+            end
+        end
+        addBolt(chest, look.accent, 0, 0.66, 1.15, 1.02, surface(1))
+        addBolt(chest, look.accent, 0.3, 0.98, 0.34, 0.32, surface(-1))
+    end
     if not look.vest then
         -- col de la capuche, cordons
         loft(chest, { { 0.32, 0.1, 0.1 }, { 0.15, 0.15, 0.14, 0, 0.02 }, { -0.15, 0.15, 0.14, 0, 0.02 }, { -0.32, 0.1, 0.1 } }, {
@@ -369,6 +467,9 @@ function Body.build(look)
         if look.hood then
             add(buildHood(look))
         end
+        if look.accent then
+            add(buildHeadphones(look))
+        end
     else
         local cap = newMesh("Cap", "head", M.Fabric)
         loft(cap, { { 0.42, 0.2, 0.24 }, { 0.36, 0.33, 0.37, 0, 0.01 }, { 0.24, 0.32, 0.37, 0, 0.02 }, { 0.14, 0.305, 0.365, 0, 0.02 } }, { fixed = true, seg = 32, color = function(_, _, p)
@@ -382,16 +483,24 @@ function Body.build(look)
 
     for side = -1, 1, 2 do
         local tag = if side > 0 then "R" else "L"
-        local function sleeve(t)
+        local function stripe(a)
+            -- deux bandes le long de la manche
+            local out = math.cos(a) * side
+            return look.accent and out > 0.8 and out < 0.97
+        end
+        local function sleeve(t, a)
+            if t < 0.88 and stripe(a) then
+                return look.accent
+            end
             return if t > 0.9 then look.topDark else look.top
         end
         local upper = newMesh("UpperArm" .. tag, "arm" .. tag, M.Fabric)
-        loft(upper, { { 0.16, 0.13, 0.17, -side * 0.1 }, { 0.02, 0.215, 0.23, -side * 0.03 }, { -0.14, 0.225, 0.24 }, { -0.4, 0.205, 0.225 }, { -0.75, 0.18, 0.19 }, { -1, 0.17, 0.18 } }, { folds = 0.055, sub = 7, color = function()
-            return look.top
+        loft(upper, { { 0.16, 0.13, 0.17, -side * 0.1 }, { 0.02, 0.215, 0.23, -side * 0.03 }, { -0.14, 0.225, 0.24 }, { -0.4, 0.205, 0.225 }, { -0.75, 0.18, 0.19 }, { -1, 0.17, 0.18 } }, { folds = 0.055, sub = 7, seg = 40, wide = look.topWide, color = function(_, a)
+            return if stripe(a) then look.accent else look.top
         end })
         add(upper)
         local fore = newMesh("ForeArm" .. tag, "fore" .. tag, M.Fabric)
-        loft(fore, { { 0.06, 0.17, 0.18 }, { -0.2, 0.18, 0.185 }, { -0.5, 0.15, 0.155 }, { -0.75, 0.135, 0.14 }, { -0.82, 0.115, 0.12 }, { -0.9, 0.11, 0.115 } }, { folds = 0.055, sub = 7, color = sleeve })
+        loft(fore, { { 0.06, 0.17, 0.18 }, { -0.2, 0.18, 0.185 }, { -0.5, 0.165, 0.17 }, { -0.74, 0.155, 0.16 }, { -0.81, 0.11, 0.115 }, { -0.9, 0.105, 0.11 } }, { folds = 0.055, sub = 7, seg = 40, wide = look.topWide, color = sleeve })
         add(fore)
 
         -- main a demi fermee : paume, 4 doigts, pouce
@@ -413,10 +522,17 @@ function Body.build(look)
         add(hand)
 
         local thigh = newMesh("Thigh" .. tag, "thigh" .. tag, M.Fabric)
-        loft(thigh, { { 0.14, 0.24, 0.28, 0, 0.02 }, { -0.1, 0.3, 0.345, 0, 0.02 }, { -0.5, 0.27, 0.3 }, { -1, 0.215, 0.235 }, { -1.38, 0.2, 0.215 } }, { folds = 0.045, sub = 8, color = denim(side) })
+        loft(thigh, { { 0.14, 0.24, 0.28, 0, 0.02 }, { -0.1, 0.3, 0.345, 0, 0.02 }, { -0.5, 0.27, 0.3 }, { -1, 0.215, 0.235 }, { -1.38, 0.2, 0.215 } }, { folds = 0.045, sub = 8, wide = look.pantsWide, color = denim(side) })
+        if look.cargo then -- poche cargo et son rabat
+            loft(thigh, { { 0.2, 0.06, 0.15 }, { 0.17, 0.085, 0.19 }, { -0.17, 0.085, 0.19 }, { -0.21, 0.06, 0.16 } }, {
+                sub = 3, square = 0.6, folds = 0.03, cf = CFrame.new(side * 0.265 * (look.pantsWide or 1) * girth, -0.72, 0), color = function(_, _, p)
+                    return shade(look.pants, if p.Y > 0.07 then 0.72 elseif p.Y > 0.04 then 0.5 else 0.88)
+                end,
+            })
+        end
         add(thigh)
         local shin = newMesh("Shin" .. tag, "shin" .. tag, M.Fabric)
-        loft(shin, { { 0.08, 0.185, 0.195, 0, -0.01 }, { -0.35, 0.205, 0.235, 0, 0.05 }, { -0.8, 0.17, 0.185, 0, 0.03 }, { -1.1, 0.165, 0.18, 0, 0.01 }, { -1.2, 0.175, 0.195 } }, { folds = 0.06, sub = 8, color = denim(side) })
+        loft(shin, { { 0.08, 0.185, 0.195, 0, -0.01 }, { -0.35, 0.205, 0.235, 0, 0.05 }, { -0.8, 0.17, 0.185, 0, 0.03 }, { -1.02, 0.17, 0.185, 0, 0.01 }, { -1.12, 0.125, 0.14 }, { -1.22, 0.12, 0.135 } }, { folds = 0.06, sub = 8, wide = look.pantsWide, color = denim(side) })
         add(shin)
 
         -- basket : tige, languette, semelle
@@ -425,7 +541,7 @@ function Body.build(look)
         loft(foot, { { 0.27, 0.12, 0.11, 0, 0.03 }, { 0.14, 0.15, 0.17, 0, 0 }, { -0.1, 0.16, 0.15, 0, 0.04 }, { -0.35, 0.175, 0.1, 0, 0.09 }, { -0.6, 0.13, 0.07, 0, 0.11 } }, {
             seg = 24, cf = CFrame.new(0, -0.1, 0) * lie, color = function(t, a)
                 local lace = math.abs(t - 0.5) < 0.16 and math.abs(math.cos(a)) < 0.4 and math.sin(a) < 0 and math.floor(t * 40) % 2 == 0
-                return if lace or (math.abs(math.cos(a)) > 0.75 and math.abs(t - 0.5) < 0.07) then look.sole else look.shoe
+                return if lace then look.sole elseif look.accent and (math.abs(math.cos(a)) > 0.6 and math.abs(t - 0.45 - math.cos(a) * 0.02) < 0.08 or t < 0.2) then look.accent else look.shoe
             end,
         })
         loft(foot, { { 0.3, 0.13, 0.04 }, { 0.1, 0.16, 0.05 }, { -0.35, 0.19, 0.045 }, { -0.64, 0.13, 0.035, 0, -0.02 } }, { seg = 20, square = 0.8, cf = CFrame.new(0, -0.265, 0) * lie, color = function()
@@ -434,9 +550,45 @@ function Body.build(look)
         loft(foot, { { 0.1, 0.13, 0.14 }, { -0.12, 0.14, 0.16 } }, { seg = 16, sub = 2, color = function()
             return shade(look.shoe, 0.7)
         end })
+        if look.shoeSize then -- grosses baskets : agrandies autour de la semelle
+            local k = look.shoeSize
+            for i, v in foot.verts do
+                foot.verts[i] = V(v.X * k, (v.Y + 0.31) * (0.5 + k / 2) - 0.31, v.Z * k)
+            end
+            for _, b in foot.blobs do
+                b.size *= k
+                b.cf = b.cf.Rotation + V(b.cf.X * k, b.cf.Y, b.cf.Z * k)
+            end
+        end
         add(foot)
     end
     return pieces
+end
+
+-- Planche de skate galbee : grip dessus, bois sur la tranche, dessin dessous
+function Body.buildDeck(accent, accent2)
+    girth = 1
+    local deck = newMesh("Deck", "deck", Enum.Material.SmoothPlastic)
+    local rings = {}
+    for _, r in { { 1.86, 0.2, 0.36 }, { 1.76, 0.42, 0.31 }, { 1.5, 0.55, 0.17 }, { 1.2, 0.585, 0.04 }, { 0.8, 0.59, 0 }, { 0, 0.58, 0 }, { -0.8, 0.59, 0 }, { -1.2, 0.585, 0.04 }, { -1.5, 0.55, 0.17 }, { -1.76, 0.42, 0.31 }, { -1.86, 0.2, 0.36 } } do
+        table.insert(rings, { r[1], r[2], 0.06, 0, -r[3] })
+    end
+    loft(deck, rings, { seg = 56, sub = 9, square = 0.55, flat = true, cf = CFrame.Angles(math.pi / 2, 0, 0), color = function(_, a, p)
+        if math.abs(math.cos(a)) > 0.985 then
+            return C(214, 170, 112)
+        elseif math.sin(a) < 0 then
+            -- grip noir, bande et eclair
+            return if math.abs(math.abs(p.Y) - 1.28) < 0.045 then accent2 else C(26, 27, 31)
+        end
+        local k = (p.Y + 1.86) / 3.72
+        local stripe = math.floor((p.Y + p.X * 0.9) * 3.2) % 3
+        return if stripe == 0 then C(244, 240, 232) else accent:Lerp(accent2, k)
+    end })
+    addBolt(deck, accent, 0, 0, 1.05, 1.9, function(x, y)
+        return V(-x, 0.068, y)
+    end)
+    computeNormals(deck)
+    return deck
 end
 
 return Body

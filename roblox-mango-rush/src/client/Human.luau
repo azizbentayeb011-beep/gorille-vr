@@ -30,7 +30,10 @@ local function meshPart(piece, scale)
             normalIds[i] = mesh:AddNormal(piece.normals[i])
             colorIds[i] = mesh:AddColor(piece.colors[i], 1)
         end
-        for _, t in piece.tris do
+        for i, t in piece.tris do
+            if i % 3000 == 0 then
+                task.wait() -- ne bloque pas le jeu
+            end
             local a, b, c = t[1], t[2], t[3]
             local face = mesh:AddTriangle(vertexIds[a], vertexIds[b], vertexIds[c])
             mesh:SetFaceNormals(face, { normalIds[a], normalIds[b], normalIds[c] })
@@ -47,6 +50,8 @@ local function meshPart(piece, scale)
     return nil, result
 end
 
+Human.meshPart = meshPart
+
 -- look : voir Body.build
 function Human.new(look, parent)
     local self = setmetatable({}, Human)
@@ -55,7 +60,8 @@ function Human.new(look, parent)
     self.folder.Parent = parent
     self.items = {} -- { part, bone, offset }
     self.pose, self.bones = {}, {}
-    self.girth = look.girth or 1
+    self.girth = (look.girth or 1) * (look.shoulders or 1)
+    self.sole = 0.31
     self.scale = look.scale or 1
     local scale, headScale = self.scale, (look.scale or 1) * (look.headSize or 1)
 
@@ -150,6 +156,7 @@ POSES.jump = with({ pitch = -0.12, spine = -0.1, hipL = 1.25, kneeL = 1.5, ankle
 POSES.fall = with({ pitch = -0.08, hipL = 0.7, kneeL = 0.95, hipR = 0.15, kneeR = 0.6, ankleR = -0.3, armL = 0.4, outL = 1.1, elbowL = 0.6, armR = 0.4, outR = 1.1, elbowR = 0.6 })
 POSES.slide = with({ pitch = 1.12, spine = -0.3, nod = -0.45, hipL = 0.12, kneeL = 0.1, ankleL = 0.1, hipR = 0.75, kneeR = 1.35, armL = -0.75, outL = 0.5, elbowL = 0.3, armR = 0.7, outR = 0.3, elbowR = 0.7 })
 POSES.skate = with({ yaw = -1.15, pitch = -0.12, spine = -0.22, hipL = 0.75, kneeL = 1.05, ankleL = 0.3, hipR = 0.75, kneeR = 1.05, ankleR = 0.3, apart = 0.42, look = 0.9, armL = 0.3, outL = 0.95, elbowL = 0.45, armR = 0.25, outR = 0.85, elbowR = 0.6 })
+POSES.crouch = with({ yaw = -1.15, pitch = -0.35, spine = -0.75, nod = 0.5, hipL = 1.75, kneeL = 2.25, ankleL = 0.45, hipR = 1.75, kneeR = 2.25, ankleR = 0.45, apart = 0.4, look = 0.9, armL = 0.9, outL = 0.8, elbowL = 0.5, armR = 0.1, outR = 0.9, elbowR = 0.5 })
 POSES.fly = with({ pitch = -0.85, spine = 0.18, nod = 0.55, hipL = -0.1, kneeL = 0.35, ankleL = -0.6, hipR = 0.15, kneeR = 0.6, ankleR = -0.6, armL = -0.35, outL = 0.5, elbowL = 0.3, armR = -0.35, outR = 0.5, elbowR = 0.3 })
 POSES.down = with({ pitch = 1.5, spine = 0.05, hipL = 0.35, kneeL = 0.7, hipR = 0.02, kneeR = 0.15, apart = 0.2, armL = 0.3, outL = 1.15, elbowL = 0.5, armR = 0.2, outR = 1.3, elbowR = 0.4, look = 0.4 })
 Human.POSES = POSES

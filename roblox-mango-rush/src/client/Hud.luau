@@ -7,7 +7,8 @@ Hud.__index = Hud
 local C = Color3.fromRGB
 local WHITE, MUTED = C(244, 245, 247), C(164, 170, 182)
 local PANEL, ROW, INK = C(18, 20, 25), C(36, 39, 47), C(52, 56, 67)
-local GOLD, GREEN, CORAL = C(236, 180, 60), C(38, 140, 84), C(190, 54, 46)
+local GOLD, GREEN, CORAL = C(255, 190, 64), C(38, 160, 92), C(214, 60, 52)
+local ORANGE, PINK, VIOLET = C(255, 128, 38), C(255, 60, 120), C(130, 64, 255)
 local FONT = Enum.Font.GothamBold
 
 local function make(class, props, parent)
@@ -71,6 +72,10 @@ function Hud.format(n)
     local text = tostring(math.floor(n))
     local result = text:reverse():gsub("(%d%d%d)", "%1 "):reverse():gsub("^ ", "")
     return result
+end
+
+local function gradient(parent, from, to, rotation)
+    make("UIGradient", { Color = ColorSequence.new(from, to), Rotation = rotation or 0 }, parent)
 end
 
 -- actions : play, menu, pause, resume, buy(id), leaderboard() -> liste
@@ -179,13 +184,16 @@ function Hud:buildMenu()
     local title = self:scaled(frame(root, UDim2.fromOffset(540, 130), UDim2.new(0.5, 0, 0, 20), Vector2.new(0.5, 0)))
     local name = label(title, "MANGO RUSH", 70, UDim2.new(1, 0, 0, 84), UDim2.new(), WHITE)
     name.Font = Enum.Font.GothamBlack
+    name.Rotation = -3
+    gradient(name, C(255, 206, 84), PINK, 90)
     make("UIStroke", { Thickness = 2, Color = PANEL }, name)
     self.wallet = label(title, "", 26, UDim2.new(1, 0, 0, 36), UDim2.fromOffset(0, 88), WHITE)
     make("UIStroke", { Thickness = 1.5, Color = PANEL }, self.wallet)
 
     local bottom = self:scaled(frame(root, UDim2.fromOffset(460, 176), UDim2.new(0.5, 0, 1, -20), Vector2.new(0.5, 1)))
-    button(bottom, "JOUER", 44, UDim2.fromOffset(460, 84), UDim2.new(), GREEN, self.actions.play)
-    button(bottom, "Boutique", 28, UDim2.fromOffset(224, 60), UDim2.fromOffset(0, 96), GOLD, function()
+    local start = button(bottom, "JOUER", 44, UDim2.fromOffset(460, 84), UDim2.new(), WHITE, self.actions.play)
+    gradient(start, ORANGE, PINK)
+    button(bottom, "Boutique", 28, UDim2.fromOffset(224, 60), UDim2.fromOffset(0, 96), VIOLET, function()
         self:show("shop")
     end)
     button(bottom, "Classement", 28, UDim2.fromOffset(224, 60), UDim2.fromOffset(236, 96), INK, function()

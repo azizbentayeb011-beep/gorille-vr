@@ -271,6 +271,9 @@ local function handle(event)
         coinStreak = if now - lastCoin < 0.5 then math.min(coinStreak + 1, 12) else 0
         lastCoin = now
         playSound("coin", 1 + coinStreak * 0.05)
+        runner:effect("coin")
+    elseif kind == "land" then
+        runner:effect("land")
     elseif kind == "power" then
         playSound("power", 0.7)
         hud:say(POWER_NAMES[obj.power])
@@ -300,7 +303,7 @@ local function handle(event)
 end
 
 -- ===== Camera et boucle principale =====
-local camHeight, camX = 0, 0
+local camHeight, camX, camRoll = 0, 0, 0
 
 local function updateCamera(dt)
     local camera = workspace.CurrentCamera
@@ -324,7 +327,9 @@ local function updateCamera(dt)
     local jitter = Vector3.new(math.random() - 0.5, math.random() - 0.5, 0) * shake
     camera.FieldOfView = (if portrait then 86 else 64) + 8 * (sim.speed - Config.START_SPEED) / (Config.MAX_SPEED - Config.START_SPEED)
     local eye = Vector3.new(camX, camHeight + 9.2, z + 13.5) + jitter
-    camera.CFrame = CFrame.lookAt(eye, Vector3.new(camX, camHeight + 3, z - 22))
+    -- la camera penche dans les virages
+    camRoll += ((sim.lane * Config.LANE_WIDTH - sim.x) * -0.009 - camRoll) * math.min(1, dt * 8)
+    camera.CFrame = CFrame.lookAt(eye, Vector3.new(camX, camHeight + 3, z - 22)) * CFrame.Angles(0, 0, camRoll)
 end
 
 RunService:BindToRenderStep("MangoRush", Enum.RenderPriority.Camera.Value + 1, function(dt)

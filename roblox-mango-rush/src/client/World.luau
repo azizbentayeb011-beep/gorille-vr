@@ -112,11 +112,11 @@ function World.new(config, sim, isLite)
 end
 
 function World:setupLighting()
-    Lighting.ClockTime = 14.6
+    Lighting.ClockTime = 16.3 -- lumiere doree de fin d'apres-midi
     Lighting.GeographicLatitude = 38
-    Lighting.Brightness = 2.6
-    Lighting.Ambient = C(58, 60, 68)
-    Lighting.OutdoorAmbient = C(104, 108, 120)
+    Lighting.Brightness = 3
+    Lighting.Ambient = C(112, 102, 122)
+    Lighting.OutdoorAmbient = C(176, 160, 176)
     Lighting.EnvironmentDiffuseScale = 1
     Lighting.EnvironmentSpecularScale = 1
     Lighting.ShadowSoftness = 0.15
@@ -128,13 +128,13 @@ function World:setupLighting()
         end
         e.Parent = parent or Lighting
     end
-    effect("Atmosphere", { Density = 0.34, Offset = 0.15, Color = C(206, 200, 192), Decay = C(150, 128, 110), Glare = 0.3, Haze = 1.9 })
-    effect("BloomEffect", { Intensity = 0.35, Size = 28, Threshold = 1.6 })
+    effect("Atmosphere", { Density = 0.34, Offset = 0.15, Color = C(255, 196, 160), Decay = C(200, 104, 120), Glare = 0.5, Haze = 2 })
+    effect("BloomEffect", { Intensity = 0.7, Size = 30, Threshold = 1.3 })
     effect("SunRaysEffect", { Intensity = 0.07, Spread = 0.7 })
-    effect("ColorCorrectionEffect", { Contrast = 0.12, Saturation = -0.08, TintColor = C(255, 247, 236) })
+    effect("ColorCorrectionEffect", { Contrast = 0.16, Saturation = 0.14, TintColor = C(255, 244, 238) })
     local terrain = workspace:FindFirstChildOfClass("Terrain")
     if terrain then
-        effect("Clouds", { Cover = 0.55, Density = 0.6, Color = C(236, 232, 228) }, terrain)
+        effect("Clouds", { Cover = 0.55, Density = 0.6, Color = C(255, 200, 180) }, terrain)
     end
 end
 
@@ -177,16 +177,13 @@ local function write(p, face, text, color, font, angle, glow)
 end
 
 local SHOPS = { "BOULANGERIE", "PHARMACIE", "CAFÉ DE LA GARE", "ÉPICERIE", "LIBRAIRIE", "COIFFEUR", "PIZZERIA", "FLEURISTE", "PRESSING", "HÔTEL", "CORDONNERIE", "FROMAGERIE" }
+local NEONS = { C(255, 120, 60), C(255, 84, 150), C(90, 220, 255), C(255, 214, 90), C(190, 130, 255) }
 local TAGS = { "RAIL", "RUSH", "KOZ", "NOVA 93", "ZEK", "LA VOIE", "ORAGE", "SKEW" }
 local TAG_COLORS = { C(196, 60, 120), C(40, 130, 170), C(220, 170, 40), C(230, 230, 226), C(80, 160, 80) }
 local DESTINATIONS = { "CENTRE-VILLE", "GARE DU NORD", "LE PORT", "AÉROPORT" }
 
 -- ===== Decor =====
 local FRONT = 31 -- distance des facades
-
-local function shadeOf(c)
-    return Color3.new(c.R * 0.6, c.G * 0.6, c.B * 0.6)
-end
 
 local function building(m, rng, side, z, w)
     local floors = rng:NextInteger(2, 5)
@@ -216,14 +213,14 @@ local function building(m, rng, side, z, w)
     face(part, 0.5, shopHeight, w - 0.4, 0.15, shopHeight / 2, 0, if shop then C(46, 46, 48) else C(128, 124, 116), if shop then M.Metal else M.Concrete)
     if shop then
         for _, dz in { -w * 0.27, w * 0.27 } do
-            local glass = face(detail, 0.2, 4.6, w * 0.34, 0.45, 3.7, dz, C(44, 56, 62), M.Glass)
-            glass.Reflectance = 0.25
+            local glass = face(detail, 0.2, 4.6, w * 0.34, 0.45, 3.7, dz, C(214, 150, 84), M.Neon)
+            glass.Transparency = 0.25
             face(detail, 0.3, 0.9, w * 0.36, 0.45, 0.9, dz, C(70, 66, 62), M.Slate)
         end
         local awning = AWNINGS[rng:NextInteger(1, #AWNINGS)]
         wedge(m, Vector3.new(w * 0.86, 1.5, 3), at(side * (FRONT - 1.8), 7, mid) * CFrame.Angles(0, side * math.pi / 2, 0), awning, M.Fabric)
-        local sign = face(detail, 0.3, 1.7, w * 0.62, 0.7, 8.6, 0, shadeOf(awning), M.SmoothPlastic)
-        write(sign, inward, SHOPS[rng:NextInteger(1, #SHOPS)], C(238, 226, 196), Enum.Font.Garamond)
+        local sign = face(detail, 0.3, 1.7, w * 0.62, 0.7, 8.6, 0, C(22, 20, 28), M.SmoothPlastic)
+        write(sign, inward, SHOPS[rng:NextInteger(1, #SHOPS)], NEONS[rng:NextInteger(1, #NEONS)], Enum.Font.GothamBlack, 0, true)
     end
     face(detail, 0.3, 5.6, 2.8, 0.5, 2.8, 0, C(66, 44, 32), M.Wood)
     face(detail, 0.2, 1.6, 2, 0.65, 4.4, 0, C(60, 74, 80), M.Glass)
@@ -236,9 +233,9 @@ local function building(m, rng, side, z, w)
         for column = 1, columns do
             local dz = (column - (columns + 1) / 2) * (w - 2) / columns
             face(detail, 0.5, 5.4, 3.9, 0.05, y, dz, trim, M.Concrete)
-            local lit = rng:NextNumber() < 0.12
-            local glass = face(detail, 0.3, 4.7, 3.2, 0.2, y, dz, if lit then C(198, 158, 104) else C(40, 50, 58), M.Glass)
-            glass.Reflectance = if lit then 0.05 else 0.28
+            local lit = rng:NextNumber() < 0.34
+            local glass = face(detail, 0.3, 4.7, 3.2, 0.2, y, dz, if lit then C(226, 158, 82) else C(40, 50, 66), if lit then M.Neon else M.Glass)
+            glass.Reflectance = if lit then 0 else 0.28
             face(fine, 0.35, 4.7, 0.18, 0.24, y, dz, trim, M.SmoothPlastic)
             face(fine, 0.35, 0.18, 3.2, 0.24, y + 0.7, dz, trim, M.SmoothPlastic)
             face(detail, 1, 0.35, 4.4, 0.3, y - 2.8, dz, trim, M.Concrete)
@@ -412,7 +409,11 @@ function World:buildChunk(index)
             end
             cylinder(m, 0.5, 19, at(side * 26.6, 10, -55), C(52, 56, 58), M.Metal)
             detail(m, Vector3.new(4.5, 0.25, 0.25), at(side * 24.6, 19.3, -55), C(52, 56, 58), M.Metal)
-            detail(m, Vector3.new(2, 0.35, 0.9), at(side * 22.8, 19.2, -55), C(70, 72, 74), M.Metal)
+            detail(m, Vector3.new(2, 0.35, 0.9), at(side * 22.8, 19.2, -55), C(255, 214, 150), M.Neon)
+            local glow = Instance.new("PointLight")
+            glow.Color, glow.Range, glow.Brightness = C(255, 190, 120), 34, 1.6
+            glow.Parent = part(m, Vector3.new(0.5, 0.5, 0.5), at(side * 22.8, 17, -55), DARK)
+            glow.Parent.Transparency = 1
             -- poteau de catenaire
             part(m, Vector3.new(0.8, 44, 0.8), at(side * 15.8, 21, -100), C(98, 104, 104), M.Metal)
         end
@@ -485,7 +486,7 @@ local function buildTrain(cfg, cars, colorIndex, moving)
             end
             for d = -1, 1, 2 do
                 side(Vector3.new(0.14, 3.2, 7.4), 3.72, 7, z + d * 6.5, C(52, 54, 58), M.Metal)
-                side(Vector3.new(0.16, 2.7, 6.9), 3.76, 7, z + d * 6.5, C(28, 34, 40), M.Glass, 0.28)
+                side(Vector3.new(0.16, 2.7, 6.9), 3.76, 7, z + d * 6.5, C(206, 168, 112), M.Neon)
             end
             -- chassis, bogies, roues
             part(m, Vector3.new(6.2, 0.8, len - 1), at(0, 1.9, z), DARK, M.Metal)
@@ -614,12 +615,11 @@ local BUILDERS = {
     end,
     coin = function()
         -- piece d'or : tranche epaisse, coeur plus clair, losange en relief
-        local p = part(nil, Vector3.new(0.34, 2.3, 2.3), CFrame.new(), GOLD, M.Metal, Enum.PartType.Cylinder)
+        local p = part(nil, Vector3.new(0.34, 2.3, 2.3), CFrame.new(), GOLD, M.SmoothPlastic, Enum.PartType.Cylinder)
         p.Reflectance = 0.2
-        local heart = detail(p, Vector3.new(0.38, 1.75, 1.75), CFrame.new(), C(196, 134, 26), M.Metal, Enum.PartType.Cylinder)
+        local heart = detail(p, Vector3.new(0.38, 1.75, 1.75), CFrame.new(), C(226, 150, 24), M.SmoothPlastic, Enum.PartType.Cylinder)
         heart.Reflectance = 0.1
-        local mark = detail(p, Vector3.new(0.46, 0.8, 0.8), CFrame.Angles(math.pi / 4, 0, 0), C(255, 214, 96), M.Metal)
-        mark.Reflectance = 0.2
+        local mark = detail(p, Vector3.new(0.46, 0.8, 0.8), CFrame.Angles(math.pi / 4, 0, 0), C(255, 206, 84), M.Neon)
         return p
     end,
 }
