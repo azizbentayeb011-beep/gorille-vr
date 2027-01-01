@@ -1,0 +1,50 @@
+# Mango Rush (jeu Roblox)
+
+Une course sans fin dans le style de Subway Surfers : trois voies, des trains, des
+barrieres, des mangues a ramasser et un robot gardien a tes trousses. Tu cours avec
+ton propre avatar Roblox.
+
+## Lancer le jeu
+
+Il faut un **PC ou un Mac** avec **Roblox Studio** (gratuit, https://create.roblox.com).
+
+1. Telecharge `MangoRush.rbxlx`.
+2. Double-clique dessus : il s'ouvre dans Roblox Studio.
+3. Appuie sur **Play**.
+
+Pour y jouer sur telephone ou avec tes amis : **File** -> **Publish to Roblox**.
+
+Pour tester la sauvegarde et le classement dans Studio, publie le jeu, puis active
+**File** -> **Game Settings** -> **Security** -> **Enable Studio Access to API Services**.
+
+## Commandes
+
+| Action | Clavier | Telephone | Manette |
+|---|---|---|---|
+| Changer de voie | fleches ou Q / D | glisser a gauche / droite | croix ou stick |
+| Sauter | fleche haut, Z ou Espace | glisser vers le haut | A |
+| Glisser | fleche bas ou S | glisser vers le bas | B |
+| Skate (bouclier) | E | double tape ou bouton | X |
+| Pause | P | bouton II | Start |
+
+## Regles
+
+- Percuter un obstacle de face : perdu. Cogner un cote : tu trebuches, et si tu
+  recommences dans les 6 secondes, le gardien t'attrape.
+- Les rampes jaunes menent sur le toit des trains.
+- Bonus : aimant, super baskets, score x2, jetpack. Ils durent plus longtemps si tu
+  les ameliores dans la boutique.
+- Le skate te sauve d'un choc pendant 30 secondes. Tu en as 3 au depart.
+
+## Changer le jeu
+
+Dans Studio : **ReplicatedStorage** -> **MangoRush** -> **Config** (vitesse, saut, prix,
+durees...). Le decor est dans **StarterPlayer** -> **StarterPlayerScripts** ->
+**MangoClient** -> **World**.
+
+## Pour les developpeurs
+
+- `src/shared/Sim.luau` : toute la logique, sans aucun objet Roblox.
+- `src/client` : affichage, commandes, camera. `src/server` : mangues, boutique, sauvegarde.
+- Tests : `luau tests/sim.test.luau` (un robot verifie que les pistes sont franchissables).
+- Apres une modification dans `src` : `rojo build -o MangoRush.rbxlx`.

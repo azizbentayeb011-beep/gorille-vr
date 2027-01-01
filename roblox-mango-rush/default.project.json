@@ -1,0 +1,20 @@
+{
+  "name": "MangoRush",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "MangoRush": { "$path": "src/shared" }
+    },
+    "ServerScriptService": {
+      "MangoServer": { "$path": "src/server/MangoServer.server.luau" }
+    },
+    "StarterPlayer": {
+      "StarterPlayerScripts": {
+        "MangoClient": { "$path": "src/client" }
+      }
+    },
+    "Workspace": {
+      "$properties": { "StreamingEnabled": false }
+    }
+  }
+}

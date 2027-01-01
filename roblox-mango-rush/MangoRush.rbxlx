@@ -1,0 +1,2126 @@
+<roblox version="4">
+  <Item class="ReplicatedStorage" referent="0">
+    <Properties>
+      <string name="Name">ReplicatedStorage</string>
+    </Properties>
+    <Item class="Folder" referent="1">
+      <Properties>
+        <string name="Name">MangoRush</string>
+      </Properties>
+      <Item class="ModuleScript" referent="2">
+        <Properties>
+          <string name="Name">Config</string>
+          <string name="Source"><![CDATA[--[[
+    MANGO RUSH - reglages
+    Tout ce que tu peux changer facilement est ici.
+    Distances en studs, durees en secondes.
+]]
+local Config = {}
+
+-- Piste
+Config.LANE_WIDTH = 9
+Config.VIEW = 450 -- distance generee devant le joueur
+
+-- Vitesse
+Config.START_SPEED = 45
+Config.MAX_SPEED = 110
+Config.ACCEL = 0.4 -- vitesse gagnee chaque seconde
+
+-- Mouvements
+Config.LANE_CHANGE_SPEED = 56
+Config.GRAVITY = 122
+Config.JUMP = 43
+Config.SUPER_JUMP = 59
+Config.ROLL_TIME = 0.6
+Config.JET_HEIGHT = 28
+
+-- Tailles des obstacles
+Config.TRAIN_HEIGHT = 11
+Config.CAR_LENGTH = 40
+Config.RAMP_LENGTH = 16
+Config.LOW_TOP = 3.5
+Config.HIGH_BOTTOM = 3.2
+Config.HIGH_TOP = 9
+
+-- Skate (bouclier)
+Config.BOARD_TIME = 30
+Config.BOARD_PRICE = 300
+Config.START_BOARDS = 3
+
+-- Bonus : duree = base + perLevel * niveau
+Config.POWERS = {
+    { Id = "magnet", Name = "Aimant", Icon = "🧲", Desc = "Attire les mangues", Base = 8, PerLevel = 2, Price = 250 },
+    { Id = "sneakers", Name = "Super baskets", Icon = "👟", Desc = "Saute jusque sur les trains", Base = 8, PerLevel = 2, Price = 250 },
+    { Id = "double", Name = "Score x2", Icon = "✖️", Desc = "Double le score", Base = 10, PerLevel = 2.5, Price = 250 },
+    { Id = "jet", Name = "Jetpack", Icon = "🚀", Desc = "Vole au-dessus des trains", Base = 6, PerLevel = 1, Price = 400 },
+}
+Config.MAX_LEVEL = 5
+
+function Config.upgradePrice(power, level)
+    return power.Price * 2 ^ level
+end
+
+function Config.duration(power, level)
+    return power.Base + power.PerLevel * level
+end
+
+return Config
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="3">
+        <Properties>
+          <string name="Name">Sim</string>
+          <string name="Source"><![CDATA[--[[
+    MANGO RUSH - logique d'une course
+    Aucun objet Roblox ici : ce module calcule la piste, la physique, les
+    collisions et les bonus. L'affichage lit ensuite son etat.
+    Repere : x = gauche/droite, y = hauteur des pieds, z = distance parcourue.
+]]
+local Sim = {}
+Sim.__index = Sim
+
+local STEP = 1 / 120
+local STEP_UP = 2 -- hauteur qu'on peut monter sans se cogner
+local PLAYER_HALF = 1.2
+local STAND_HEIGHT = 5
+local ROLL_HEIGHT = 2.2
+local STUMBLE_TIME = 6
+local TRAIN_APPROACH = 0.5 -- un train mobile avance de 0.5 stud par stud couru
+local TRAIN_WAKE = 200 -- il demarre quand le joueur est a cette distance
+local HALF_WIDTH = { train = 4, ramp = 4, low = 3.5, high = 3.5 }
+
+-- opts : rng() -> [0,1[ ; durations = {magnet=..}; boards = nombre de skates
+function Sim.new(config, opts)
+    local self = setmetatable({}, Sim)
+    self.cfg = config
+    self.rng = opts.rng
+    self.durations = opts.durations
+    self.boards = opts.boards or 0
+
+    self.time, self.z, self.speed = 0, 0, config.START_SPEED
+    self.lane, self.x, self.y, self.vy = 0, 0, 0, 0
+    self.grounded, self.sinceGround, self.jumpBuffer = true, 0, 0
+    self.roll, self.invuln, self.stumble, self.board = 0, 0, 0, 0
+    self.powers = { magnet = 0, sneakers = 0, double = 0, jet = 0 }
+    self.score, self.coins = 0, 0
+    self.dead = false
+
+    self.obstacles, self.pickups, self.events = {}, {}, {}
+    self.nextId = 0
+    self.accumulator = 0
+
+    -- Generation : "path" est un couloir toujours franchissable
+    self.path = 0
+    self.pathLog = {} -- { z, lane, kind } (sert aux tests)
+    self.busy = { [-1] = 0, [0] = 0, [1] = 0 }
+    self.rowZ, self.nextRow = 0, 110
+    self.nextPower = 350
+    self:generate()
+    return self
+end
+
+function Sim:emit(kind, obj)
+    table.insert(self.events, { kind = kind, obj = obj })
+end
+
+function Sim:drainEvents()
+    local events = self.events
+    self.events = {}
+    return events
+end
+
+-- ===== Generation de la piste =====
+
+function Sim:addObstacle(kind, lane, z, len, bottom, top, extra)
+    self.nextId += 1
+    local o = { id = self.nextId, kind = kind, lane = lane, z = z, len = len, bottom = bottom, top = top }
+    for k, v in extra or {} do
+        o[k] = v
+    end
+    table.insert(self.obstacles, o)
+    self:emit("spawn", o)
+    return o
+end
+
+function Sim:addPickup(kind, lane, z, y, power)
+    self.nextId += 1
+    local p = { id = self.nextId, kind = kind, lane = lane, z = z, y = y, power = power, pull = 0 }
+    table.insert(self.pickups, p)
+    self:emit("spawn", p)
+end
+
+function Sim:addBarrier(lane, z)
+    local c = self.cfg
+    if self.rng() < 0.55 then
+        return self:addObstacle("low", lane, z, 1.5, 0, c.LOW_TOP)
+    end
+    return self:addObstacle("high", lane, z, 1.5, c.HIGH_BOTTOM, c.HIGH_TOP)
+end
+
+function Sim:addTrain(lane, z, onlyRamp)
+    local c = self.cfg
+    local cars = 1 + math.floor(self.rng() * 3)
+    local len = cars * c.CAR_LENGTH
+    local r = self.rng()
+    local color = 1 + math.floor(self.rng() * 4)
+    if onlyRamp or r < 0.35 then
+        self:addObstacle("ramp", lane, z, c.RAMP_LENGTH, 0, c.TRAIN_HEIGHT)
+        z += c.RAMP_LENGTH
+        self:addObstacle("train", lane, z, len, 0, c.TRAIN_HEIGHT, { cars = cars, color = color })
+        for d = 6, len - 6, 6 do
+            self:addPickup("coin", lane, z + d, c.TRAIN_HEIGHT + 2.5)
+        end
+        self.busy[lane] = z + len
+    elseif r < 0.65 and z > 700 then
+        self:addObstacle("train", lane, z, len, 0, c.TRAIN_HEIGHT, { cars = cars, color = color, moving = true })
+        -- il arrive de plus loin : ce qu'il traverse doit rester vide
+        self.busy[lane] = z + len + TRAIN_WAKE * TRAIN_APPROACH + 10
+    else
+        self:addObstacle("train", lane, z, len, 0, c.TRAIN_HEIGHT, { cars = cars, color = color })
+        self.busy[lane] = z + len
+    end
+end
+
+function Sim:generateRow()
+    local prev, z = self.rowZ, self.nextRow
+    local rng = self.rng
+
+    -- 1. Le couloir sur : il ne bouge que vers un couloir libre
+    local oldPath = self.path
+    local options = {}
+    for _, lane in { oldPath - 1, oldPath + 1 } do
+        if lane >= -1 and lane <= 1 and self.busy[lane] <= prev + 6 then
+            table.insert(options, lane)
+        end
+    end
+    if #options > 0 and rng() < 0.5 then
+        self.path = options[1 + math.floor(rng() * #options)]
+    end
+    local path = self.path
+
+    local kind = "none"
+    if rng() < 0.6 then
+        kind = self:addBarrier(path, z).kind
+    end
+    table.insert(self.pathLog, { z = z, lane = path, kind = kind })
+
+    -- 2. Les autres couloirs (le milieu d'abord)
+    for _, lane in { 0, -1, 1 } do
+        -- il faut le temps de retomber d'un toit avant l'obstacle suivant
+        if lane ~= path and self.busy[lane] + self.speed * 0.55 <= z then
+            local r = rng()
+            -- pas de cul-de-sac derriere un train au milieu
+            local trapped = lane ~= 0 and path == -lane and self.busy[0] > z
+            if r < 0.6 then
+                self:addTrain(lane, z, trapped)
+            elseif r < 0.85 then
+                self:addBarrier(lane, z)
+            end
+        end
+    end
+
+    -- 3. Mangues et bonus sur le couloir sur
+    local from = if path == oldPath then prev + 14 else (prev + z) / 2
+    if z >= self.nextPower then
+        local powers = self.cfg.POWERS
+        self:addPickup("power", path, (prev + z) / 2, 3, powers[1 + math.floor(rng() * #powers)].Id)
+        self.nextPower = z + 500 + rng() * 400
+    elseif rng() < 0.65 then
+        local d = from
+        while d <= z - 16 do
+            self:addPickup("coin", path, d, 2.5)
+            d += 6
+        end
+    end
+    if kind == "low" and rng() < 0.7 then
+        for i = -2, 2 do
+            self:addPickup("coin", path, z + i * 6, 8.5 - i * i * 1.3)
+        end
+    end
+
+    self.rowZ = z
+    self.nextRow = z + math.max(55, self.speed * 1.05)
+end
+
+function Sim:generate()
+    while self.nextRow < self.z + self.cfg.VIEW do
+        self:generateRow()
+    end
+end
+
+-- ===== Commandes du joueur =====
+
+function Sim:move(dir)
+    if not self.dead then
+        self.lane = math.clamp(self.lane + dir, -1, 1)
+    end
+end
+
+function Sim:jump()
+    self.jumpBuffer = 0.15
+end
+
+function Sim:slide()
+    if self.dead or self.powers.jet > 0 then
+        return
+    end
+    self.roll = self.cfg.ROLL_TIME
+    self.jumpBuffer = 0
+    if not self.grounded then
+        self.vy = math.min(self.vy, -90)
+    end
+    self:emit("roll")
+end
+
+function Sim:useBoard()
+    if self.dead or self.board > 0 or self.boards <= 0 then
+        return false
+    end
+    self.boards -= 1
+    self.board = self.cfg.BOARD_TIME
+    self:emit("board")
+    return true
+end
+
+-- ===== Physique =====
+
+-- Avant d'un obstacle, pour une position donnee du joueur
+function Sim:nearOf(o, playerZ)
+    if o.moving then
+        return o.z + math.min(o.z - (playerZ or self.z), TRAIN_WAKE) * TRAIN_APPROACH
+    end
+    return o.z
+end
+
+local function surfaceOf(o, near, z)
+    if o.kind == "ramp" then
+        return o.top * math.clamp((z - near) / o.len, 0, 1)
+    end
+    return o.top
+end
+
+function Sim:touches(o, near)
+    return self.z >= near
+        and self.z <= near + o.len
+        and math.abs(self.x - o.lane * self.cfg.LANE_WIDTH) < HALF_WIDTH[o.kind] + PLAYER_HALF
+end
+
+function Sim:floor()
+    local best = 0
+    for _, o in self.obstacles do
+        if o.kind == "train" or o.kind == "ramp" then
+            local near = self:nearOf(o)
+            if self:touches(o, near) then
+                local top = surfaceOf(o, near, self.z)
+                if self.y >= top - STEP_UP then
+                    best = math.max(best, top)
+                end
+            end
+        end
+    end
+    return best
+end
+
+function Sim:removeObstacle(index)
+    local o = table.remove(self.obstacles, index)
+    self:emit("remove", o)
+end
+
+function Sim:clearAhead(distance)
+    for i = #self.obstacles, 1, -1 do
+        if self:nearOf(self.obstacles[i]) < self.z + distance then
+            self:removeObstacle(i)
+        end
+    end
+end
+
+function Sim:die(reason)
+    self.dead = true
+    self.deathReason = reason
+    self:emit("crash")
+end
+
+-- Renvoie true si la course continue
+function Sim:hit(o, lateral)
+    if lateral then
+        -- cogne sur le cote : renvoye dans le couloir d'ou il vient
+        local center = o.lane * self.cfg.LANE_WIDTH
+        local side = if self.x < center then -1 else 1
+        self.x = center + side * (HALF_WIDTH[o.kind] + PLAYER_HALF + 0.05)
+        self.lane = math.clamp(o.lane + side, -1, 1)
+        if self.invuln > 0 then
+            return
+        end
+        if self.board <= 0 then
+            if self.stumble > 0 then
+                self:die("caught")
+            else
+                self.stumble = STUMBLE_TIME
+                self:emit("stumble")
+            end
+            return
+        end
+    end
+    if self.invuln > 0 then
+        self:clearAhead(20)
+    elseif self.board > 0 then
+        self.board = 0
+        self.invuln = 2
+        self:clearAhead(120)
+        self:emit("boardBreak")
+    else
+        self:die("crash")
+    end
+end
+
+function Sim:checkObstacles(prevZ)
+    local height = if self.roll > 0 then ROLL_HEIGHT else STAND_HEIGHT
+    for _, o in self.obstacles do
+        local near = self:nearOf(o)
+        if self:touches(o, near) then
+            local blocked
+            if o.kind == "train" or o.kind == "ramp" then
+                blocked = self.y < surfaceOf(o, near, self.z) - STEP_UP
+            else
+                blocked = self.y < o.top and self.y + height > o.bottom
+            end
+            if blocked then
+                self:hit(o, prevZ >= self:nearOf(o, prevZ))
+                return -- la liste a pu changer
+            end
+        end
+    end
+end
+
+function Sim:collect(p)
+    if p.kind == "coin" then
+        self.coins += 1
+        self:emit("coin", p)
+        return
+    end
+    self.powers[p.power] = self.durations[p.power]
+    self:emit("power", p)
+    if p.power == "jet" then
+        self.roll, self.grounded = 0, false
+        -- une trainee de mangues dans le ciel
+        local lane, z = self.lane, self.z + 50
+        local finish = self.z + self.speed * self.durations.jet
+        while z < finish do
+            for _ = 1, 8 do
+                self:addPickup("coin", lane, z, self.cfg.JET_HEIGHT + 2.5)
+                z += 7
+            end
+            z += 12
+            lane = math.clamp(lane + (if self.rng() < 0.5 then -1 else 1), -1, 1)
+        end
+    end
+end
+
+function Sim:checkPickups(prevZ, dt)
+    local center = self.y + 2.5
+    local taken = {}
+    for i = #self.pickups, 1, -1 do
+        local p = self.pickups[i]
+        local near = p.z >= prevZ - 2.5 and p.z <= self.z + 2.5
+        if p.pull > 0 then
+            p.pull += dt * 5
+        elseif
+            self.powers.magnet > 0
+            and p.kind == "coin"
+            and p.z < self.z + 35
+            and p.z > self.z - 3
+            and math.abs(p.y - center) < 14
+        then
+            p.pull = dt
+        end
+        if
+            p.pull >= 1
+            or (near and math.abs(p.lane * self.cfg.LANE_WIDTH - self.x) < 3.2 and math.abs(p.y - center) < 3.8)
+        then
+            table.remove(self.pickups, i)
+            self:emit("remove", p)
+            table.insert(taken, p)
+        elseif p.pull <= 0 and p.z < self.z - 15 then
+            table.remove(self.pickups, i)
+            self:emit("remove", p)
+        end
+    end
+    for _, p in taken do
+        self:collect(p)
+    end
+end
+
+function Sim:tick(dt)
+    local c = self.cfg
+    self.time += dt
+    self.speed = math.min(c.MAX_SPEED, c.START_SPEED + self.time * c.ACCEL)
+    local prevZ = self.z
+    self.z += self.speed * dt
+    self.score += self.speed * dt * (if self.powers.double > 0 then 2 else 1)
+
+    local target = self.lane * c.LANE_WIDTH
+    local maxMove = c.LANE_CHANGE_SPEED * (0.7 + 0.5 * self.speed / c.MAX_SPEED) * dt
+    self.x += math.clamp(target - self.x, -maxMove, maxMove)
+
+    -- minuteurs
+    self.roll = math.max(0, self.roll - dt)
+    self.invuln = math.max(0, self.invuln - dt)
+    self.stumble = math.max(0, self.stumble - dt)
+    self.jumpBuffer = math.max(0, self.jumpBuffer - dt)
+    if self.board > 0 then
+        self.board = math.max(0, self.board - dt)
+        if self.board == 0 then
+            self:emit("boardEnd")
+        end
+    end
+    local flying = self.powers.jet > 0
+    for id, left in self.powers do
+        self.powers[id] = math.max(0, left - dt)
+    end
+
+    if flying then
+        self.vy = 0
+        self.y += (c.JET_HEIGHT - self.y) * math.min(1, dt * 5)
+        self.grounded, self.sinceGround = false, 1
+        if self.powers.jet <= 0 then
+            self.invuln = 2.5 -- le temps d'atterrir tranquillement
+        end
+    else
+        self.vy -= c.GRAVITY * dt
+        self.y += self.vy * dt
+        local floor = self:floor()
+        if self.y <= floor and self.vy <= 0 then
+            if not self.grounded then
+                self:emit("land")
+            end
+            self.y, self.vy = floor, 0
+            self.grounded, self.sinceGround = true, 0
+        else
+            self.grounded = false
+            self.sinceGround += dt
+        end
+        if self.jumpBuffer > 0 and self.sinceGround < 0.08 then
+            self.vy = if self.powers.sneakers > 0 then c.SUPER_JUMP else c.JUMP
+            self.jumpBuffer, self.roll = 0, 0
+            self.grounded, self.sinceGround = false, 1
+            self:emit("jump")
+        end
+        self:checkObstacles(prevZ)
+    end
+
+    self:checkPickups(prevZ, dt)
+end
+
+function Sim:step(dt)
+    self.accumulator += math.min(dt, 0.25)
+    while self.accumulator >= STEP and not self.dead do
+        self.accumulator -= STEP
+        self:tick(STEP)
+    end
+    for i = #self.obstacles, 1, -1 do
+        local o = self.obstacles[i]
+        if self:nearOf(o) + o.len < self.z - 40 then
+            self:removeObstacle(i)
+        end
+    end
+    while self.pathLog[2] and self.pathLog[2].z < self.z - 40 do
+        table.remove(self.pathLog, 1)
+    end
+    self:generate()
+end
+
+return Sim
+]]></string>
+        </Properties>
+      </Item>
+    </Item>
+  </Item>
+  <Item class="ServerScriptService" referent="4">
+    <Properties>
+      <string name="Name">ServerScriptService</string>
+    </Properties>
+    <Item class="Script" referent="5">
+      <Properties>
+        <string name="Name">MangoServer</string>
+        <token name="RunContext">0</token>
+        <string name="Source"><![CDATA[--[[
+    MANGO RUSH - serveur
+    La course se joue sur l'appareil du joueur ; le serveur garde les mangues,
+    la boutique, les records et la sauvegarde, et refuse les scores impossibles.
+]]
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local DataStoreService = game:GetService("DataStoreService")
+
+local Config = require(ReplicatedStorage:WaitForChild("MangoRush"):WaitForChild("Config"))
+
+-- Dans Studio, les DataStores peuvent etre desactives : le jeu marche sans sauvegarde.
+local okStore, store, board = pcall(function()
+    return DataStoreService:GetDataStore("MangoRushSave_v1"), DataStoreService:GetOrderedDataStore("MangoRushBest_v1")
+end)
+if not okStore then
+    warn("[MangoRush] Sauvegarde indisponible (jeu non publie ?)")
+end
+
+-- ===== Reseau =====
+local remotes = Instance.new("Folder")
+remotes.Name = "MangoRemotes"
+
+local function remote(class, name)
+    local r = Instance.new(class)
+    r.Name = name
+    r.Parent = remotes
+    return r
+end
+
+local getState = remote("RemoteFunction", "GetState")
+local buy = remote("RemoteFunction", "Buy")
+local endRun = remote("RemoteFunction", "EndRun")
+local getBoard = remote("RemoteFunction", "GetLeaderboard")
+local startRun = remote("RemoteEvent", "StartRun")
+local useBoard = remote("RemoteEvent", "UseBoard")
+
+-- ===== Donnees =====
+local profiles = {} -- [player] = { data, canSave, dirty, runStart, busy }
+
+local function newData()
+    local levels = {}
+    for _, power in Config.POWERS do
+        levels[power.Id] = 0
+    end
+    return { Coins = 0, Best = 0, Boards = Config.START_BOARDS, Levels = levels }
+end
+
+local function readSave(saved)
+    local data = newData()
+    if type(saved) == "table" then
+        data.Coins = tonumber(saved.Coins) or data.Coins
+        data.Best = tonumber(saved.Best) or data.Best
+        data.Boards = tonumber(saved.Boards) or data.Boards
+        for id in data.Levels do
+            data.Levels[id] = math.clamp(tonumber((saved.Levels or {})[id]) or 0, 0, Config.MAX_LEVEL)
+        end
+    end
+    return data
+end
+
+local saving = 0 -- sauvegardes en cours
+
+local function save(player, profile)
+    if not profile.canSave or not profile.dirty then
+        return
+    end
+    profile.dirty = false
+    saving += 1
+    local ok, err = pcall(function()
+        store:SetAsync("p_" .. player.UserId, profile.data)
+        if profile.data.Best > 0 then
+            board:SetAsync(tostring(player.UserId), profile.data.Best)
+        end
+    end)
+    saving -= 1
+    if not ok then
+        profile.dirty = true
+        warn("[MangoRush] Sauvegarde ratee : " .. tostring(err))
+    end
+end
+
+local function refreshStats(player, profile)
+    local stats = player:FindFirstChild("leaderstats")
+    if stats then
+        stats.Record.Value = profile.data.Best
+        stats.Mangues.Value = profile.data.Coins
+    end
+end
+
+-- Attend que les donnees soient chargees
+local function getProfile(player)
+    local limit = os.clock() + 20
+    while not profiles[player] and player.Parent and os.clock() < limit do
+        task.wait(0.1)
+    end
+    return profiles[player]
+end
+
+-- ===== Le vrai personnage attend dans un coin =====
+-- (le coureur a l'ecran est une copie, geree par le client)
+local waitingRoom = Instance.new("SpawnLocation")
+waitingRoom.Name = "SalleAttente"
+waitingRoom.Anchored = true
+waitingRoom.Neutral = true
+waitingRoom.Size = Vector3.new(40, 1, 40)
+waitingRoom.Position = Vector3.new(0, 300, 1500)
+waitingRoom.Transparency = 1
+waitingRoom.Parent = workspace
+
+local function parkCharacter(character)
+    local root = character:WaitForChild("HumanoidRootPart", 10)
+    if root then
+        task.wait(0.2)
+        character:PivotTo(waitingRoom.CFrame + Vector3.new(0, 5, 0))
+        root.Anchored = true
+    end
+end
+
+local function onPlayer(player)
+    player.DevTouchMovementMode = Enum.DevTouchMovementMode.Scriptable
+    player.DevComputerMovementMode = Enum.DevComputerMovementMode.Scriptable
+    player.CharacterAdded:Connect(parkCharacter)
+    if player.Character then
+        task.spawn(parkCharacter, player.Character)
+    end
+
+    local stats = Instance.new("Folder")
+    stats.Name = "leaderstats"
+    for _, name in { "Record", "Mangues" } do
+        local value = Instance.new("IntValue")
+        value.Name = name
+        value.Parent = stats
+    end
+    stats.Parent = player
+
+    local ok, saved = false, nil
+    if okStore then
+        for attempt = 1, 3 do
+            ok, saved = pcall(store.GetAsync, store, "p_" .. player.UserId)
+            if ok then
+                break
+            end
+            task.wait(attempt)
+        end
+    end
+    if not player.Parent then
+        return
+    end
+    -- si le chargement a echoue, on n'ecrase surtout pas l'ancienne sauvegarde
+    local profile = { data = readSave(ok and saved or nil), canSave = ok, dirty = false }
+    profiles[player] = profile
+    refreshStats(player, profile)
+end
+
+Players.PlayerAdded:Connect(onPlayer)
+for _, player in Players:GetPlayers() do
+    task.spawn(onPlayer, player)
+end
+
+Players.PlayerRemoving:Connect(function(player)
+    local profile = profiles[player]
+    profiles[player] = nil
+    if profile then
+        save(player, profile)
+    end
+end)
+
+game:BindToClose(function()
+    for player, profile in profiles do
+        task.spawn(save, player, profile)
+    end
+    local limit = os.clock() + 20
+    while saving > 0 and os.clock() < limit do
+        task.wait(0.1)
+    end
+end)
+
+task.spawn(function()
+    while true do
+        task.wait(90)
+        for player, profile in table.clone(profiles) do
+            save(player, profile)
+        end
+    end
+end)
+
+-- ===== Demandes des joueurs =====
+getState.OnServerInvoke = function(player)
+    local profile = getProfile(player)
+    return profile and profile.data
+end
+
+startRun.OnServerEvent:Connect(function(player)
+    local profile = profiles[player]
+    if profile then
+        profile.runStart = os.clock()
+    end
+end)
+
+useBoard.OnServerEvent:Connect(function(player)
+    local profile = profiles[player]
+    if profile and profile.runStart and profile.data.Boards > 0 then
+        profile.data.Boards -= 1
+        profile.dirty = true
+    end
+end)
+
+local function cleanNumber(value, max)
+    if type(value) ~= "number" or value ~= value then
+        return 0
+    end
+    return math.floor(math.clamp(value, 0, max))
+end
+
+endRun.OnServerInvoke = function(player, score, coins)
+    local profile = profiles[player]
+    if not profile then
+        return nil
+    end
+    local record = false
+    if profile.runStart then
+        -- plafonds : ce qu'on peut gagner au maximum dans ce temps
+        local elapsed = os.clock() - profile.runStart + 2
+        profile.runStart = nil
+        local data = profile.data
+        data.Coins += cleanNumber(coins, elapsed * Config.MAX_SPEED / 6)
+        local final = cleanNumber(score, elapsed * Config.MAX_SPEED * 2)
+        if final > data.Best then
+            data.Best = final
+            record = true
+        end
+        profile.dirty = true
+        refreshStats(player, profile)
+        if record then
+            task.spawn(save, player, profile) -- pour le classement
+        end
+    end
+    return profile.data, record
+end
+
+buy.OnServerInvoke = function(player, id)
+    local profile = profiles[player]
+    if not profile then
+        return nil
+    end
+    local data = profile.data
+    local price
+    if id == "board" then
+        price = Config.BOARD_PRICE
+        if data.Coins >= price then
+            data.Coins -= price
+            data.Boards += 1
+            profile.dirty = true
+        end
+    else
+        for _, power in Config.POWERS do
+            if power.Id == id and data.Levels[id] < Config.MAX_LEVEL then
+                price = Config.upgradePrice(power, data.Levels[id])
+                if data.Coins >= price then
+                    data.Coins -= price
+                    data.Levels[id] += 1
+                    profile.dirty = true
+                end
+            end
+        end
+    end
+    refreshStats(player, profile)
+    return data
+end
+
+-- Classement mondial, relu au plus une fois par minute
+local cache, cacheTime, names = {}, -math.huge, {}
+getBoard.OnServerInvoke = function()
+    if okStore and os.clock() - cacheTime > 60 then
+        cacheTime = os.clock()
+        local ok, err = pcall(function()
+            local list = {}
+            for _, entry in board:GetSortedAsync(false, 10):GetCurrentPage() do
+                if not names[entry.key] then
+                    local found, name = pcall(Players.GetNameFromUserIdAsync, Players, tonumber(entry.key))
+                    names[entry.key] = found and name or nil
+                end
+                table.insert(list, { Name = names[entry.key] or "???", Score = entry.value })
+            end
+            cache = list
+        end)
+        if not ok then
+            warn("[MangoRush] Classement indisponible : " .. tostring(err))
+        end
+    end
+    return cache
+end
+
+remotes.Parent = ReplicatedStorage
+]]></string>
+      </Properties>
+    </Item>
+  </Item>
+  <Item class="StarterPlayer" referent="6">
+    <Properties>
+      <string name="Name">StarterPlayer</string>
+    </Properties>
+    <Item class="StarterPlayerScripts" referent="7">
+      <Properties>
+        <string name="Name">StarterPlayerScripts</string>
+      </Properties>
+      <Item class="LocalScript" referent="8">
+        <Properties>
+          <string name="Name">MangoClient</string>
+          <string name="Source"><![CDATA[--[[
+    MANGO RUSH - client
+    Relie la logique (Sim), le decor (World), le coureur (Runner), l'interface
+    (Hud), les commandes et la camera.
+]]
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local StarterGui = game:GetService("StarterGui")
+local UserInputService = game:GetService("UserInputService")
+local SoundService = game:GetService("SoundService")
+local GuiService = game:GetService("GuiService")
+
+local shared = ReplicatedStorage:WaitForChild("MangoRush")
+local Config = require(shared:WaitForChild("Config"))
+local Sim = require(shared:WaitForChild("Sim"))
+local World = require(script:WaitForChild("World"))
+local Runner = require(script:WaitForChild("Runner"))
+local Hud = require(script:WaitForChild("Hud"))
+
+local player = Players.LocalPlayer
+local remotes = ReplicatedStorage:WaitForChild("MangoRemotes")
+
+local mode = "menu" -- "menu", "run", "pause", "over"
+local state = { Coins = 0, Best = 0, Boards = 0, Levels = { magnet = 0, sneakers = 0, double = 0, jet = 0 } }
+local hud
+
+local function newSim()
+    local rng = Random.new()
+    local durations = {}
+    for _, power in Config.POWERS do
+        durations[power.Id] = Config.duration(power, state.Levels[power.Id])
+    end
+    return Sim.new(Config, {
+        rng = function()
+            return rng:NextNumber() * 0.999999 -- toujours < 1
+        end,
+        durations = durations,
+        boards = state.Boards,
+    })
+end
+
+local sim = newSim()
+local world = World.new(Config, sim)
+local runner = Runner.new(player, world.folder)
+
+-- ===== Sons (fournis avec Roblox) =====
+local sounds = {}
+for name, info in {
+    coin = { "rbxasset://sounds/electronicpingshort.wav", 0.25 },
+    jump = { "rbxasset://sounds/action_jump.mp3", 0.5 },
+    roll = { "rbxasset://sounds/swoosh.wav", 0.4 },
+    power = { "rbxasset://sounds/electronicpingshort.wav", 0.6 },
+    hit = { "rbxasset://sounds/collide.wav", 0.8 },
+} do
+    local sound = Instance.new("Sound")
+    sound.SoundId, sound.Volume = info[1], info[2]
+    sound.Parent = SoundService
+    sounds[name] = sound
+end
+local coinStreak, lastCoin = 0, 0
+
+local function playSound(name, pitch)
+    sounds[name].PlaybackSpeed = pitch or 1
+    SoundService:PlayLocalSound(sounds[name])
+end
+
+-- ===== Deroulement =====
+local shake = 0
+
+local function setState(data)
+    if data then
+        state = data
+        hud:setState(state)
+    end
+end
+
+local function play()
+    if mode == "run" or mode == "pause" then
+        return
+    end
+    sim = newSim()
+    sim.started = true
+    world:reset(sim)
+    mode = "run"
+    hud:show("run")
+    hud:say("C'est parti !")
+    remotes.StartRun:FireServer()
+end
+
+local function finish()
+    mode = "over"
+    hud:showOver(sim)
+    local data, isRecord = remotes.EndRun:InvokeServer(math.floor(sim.score), sim.coins)
+    setState(data)
+    if data then
+        hud:setRecord(isRecord, data.Best)
+    end
+end
+
+local function goMenu()
+    sim = newSim()
+    world:reset(sim)
+    mode = "menu"
+    hud:show("menu")
+end
+
+local function pause()
+    if mode == "run" and not sim.dead then
+        mode = "pause"
+        hud:show("pause")
+    end
+end
+
+local function resume()
+    if mode == "pause" then
+        mode = "run"
+        hud:show("run")
+    end
+end
+
+local function useBoard()
+    if mode == "run" and sim:useBoard() then
+        state.Boards -= 1
+        remotes.UseBoard:FireServer()
+    end
+end
+
+local buying = false
+hud = Hud.new(player:WaitForChild("PlayerGui"), Config, {
+    play = play,
+    menu = goMenu,
+    pause = pause,
+    resume = resume,
+    board = useBoard,
+    quit = function()
+        if mode == "pause" then
+            finish()
+        end
+    end,
+    buy = function(id)
+        if not buying then
+            buying = true
+            local before = state.Coins
+            setState(remotes.Buy:InvokeServer(id))
+            if state.Coins < before then
+                playSound("power", 1.3)
+            end
+            buying = false
+        end
+    end,
+    leaderboard = function()
+        return remotes.GetLeaderboard:InvokeServer() or {}
+    end,
+})
+hud:setState(state)
+hud:show("menu")
+
+-- ===== Commandes =====
+local function command(name)
+    if mode ~= "run" then
+        return
+    end
+    if name == "left" then
+        sim:move(-1)
+    elseif name == "right" then
+        sim:move(1)
+    elseif name == "jump" then
+        sim:jump()
+    elseif name == "slide" then
+        sim:slide()
+    elseif name == "board" then
+        useBoard()
+    end
+end
+
+-- Les touches suivent leur place sur le clavier : WASD = ZQSD sur un AZERTY
+local K = Enum.KeyCode
+local KEYS = {
+    [K.Left] = "left", [K.A] = "left", [K.DPadLeft] = "left",
+    [K.Right] = "right", [K.D] = "right", [K.DPadRight] = "right",
+    [K.Up] = "jump", [K.W] = "jump", [K.Space] = "jump", [K.DPadUp] = "jump", [K.ButtonA] = "jump",
+    [K.Down] = "slide", [K.S] = "slide", [K.DPadDown] = "slide", [K.ButtonB] = "slide",
+    [K.E] = "board", [K.ButtonX] = "board",
+}
+
+local swipe, lastTap = nil, 0
+local stickReady = true
+
+UserInputService.InputBegan:Connect(function(input, processed)
+    if input.UserInputType == Enum.UserInputType.Touch then
+        if not processed then
+            swipe = { input = input, from = input.Position, start = os.clock() }
+        end
+        return
+    end
+    if processed then
+        return
+    end
+    if input.KeyCode == K.P or input.KeyCode == K.ButtonStart then
+        if mode == "pause" then
+            resume()
+        else
+            pause()
+        end
+    elseif (input.KeyCode == K.Return or input.KeyCode == K.ButtonA) and (mode == "over" or hud.screens.menu.Visible) then
+        play()
+    elseif KEYS[input.KeyCode] then
+        command(KEYS[input.KeyCode])
+    end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+    if swipe and input == swipe.input and not swipe.done then
+        local d = input.Position - swipe.from
+        if math.max(math.abs(d.X), math.abs(d.Y)) > 28 then
+            swipe.done = true
+            if math.abs(d.X) > math.abs(d.Y) then
+                command(if d.X < 0 then "left" else "right")
+            else
+                command(if d.Y < 0 then "jump" else "slide")
+            end
+        end
+    elseif input.KeyCode == K.Thumbstick1 then
+        local p = input.Position
+        if p.Magnitude < 0.4 then
+            stickReady = true
+        elseif stickReady and p.Magnitude > 0.7 then
+            stickReady = false
+            if math.abs(p.X) > math.abs(p.Y) then
+                command(if p.X < 0 then "left" else "right")
+            else
+                command(if p.Y > 0 then "jump" else "slide")
+            end
+        end
+    end
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+    if swipe and input == swipe.input then
+        -- double tape = skate
+        if not swipe.done and os.clock() - swipe.start < 0.25 then
+            if os.clock() - lastTap < 0.35 then
+                command("board")
+                lastTap = 0
+            else
+                lastTap = os.clock()
+            end
+        end
+        swipe = nil
+    end
+end)
+
+UserInputService.WindowFocusReleased:Connect(pause)
+GuiService.MenuOpened:Connect(pause)
+
+-- ===== Evenements de la course =====
+local POWER_NAMES = {}
+for _, power in Config.POWERS do
+    POWER_NAMES[power.Id] = power.Icon .. " " .. power.Name .. " !"
+end
+
+local function handle(event)
+    local kind, obj = event.kind, event.obj
+    if kind == "spawn" then
+        world:spawn(obj)
+    elseif kind == "remove" then
+        world:remove(obj)
+    elseif kind == "coin" then
+        local now = os.clock()
+        coinStreak = if now - lastCoin < 0.5 then math.min(coinStreak + 1, 12) else 0
+        lastCoin = now
+        playSound("coin", 1 + coinStreak * 0.05)
+    elseif kind == "power" then
+        playSound("power", 0.7)
+        hud:say(POWER_NAMES[obj.power])
+    elseif kind == "jump" or kind == "roll" then
+        playSound(kind)
+    elseif kind == "board" then
+        playSound("power", 1.3)
+        hud:say("🛹 Skate !")
+    elseif kind == "boardBreak" then
+        playSound("hit", 1.2)
+        shake = 1
+        hud:say("Sauvé par le skate !")
+    elseif kind == "stumble" then
+        playSound("hit", 1.5)
+        shake = 0.7
+        hud:say("Attention, il arrive !")
+    elseif kind == "crash" then
+        playSound("hit", 0.8)
+        shake = 1.5
+        local crashed = sim
+        task.delay(1.1, function()
+            if sim == crashed and mode == "run" then
+                finish()
+            end
+        end)
+    end
+end
+
+-- ===== Camera et boucle principale =====
+local camHeight, camX = 0, 0
+
+local function updateCamera(dt)
+    local camera = workspace.CurrentCamera
+    if not camera then
+        return
+    end
+    local z = world:toWorld(sim.z)
+    local portrait = camera.ViewportSize.Y > camera.ViewportSize.X
+    camera.CameraType = Enum.CameraType.Scriptable
+    if mode == "menu" then
+        camera.FieldOfView = if portrait then 70 else 50
+        camHeight, camX = 0, 0
+        local angle = math.sin(os.clock() * 0.4) * 0.35
+        local eye = Vector3.new(math.sin(angle) * 19, 5, z + math.cos(angle) * 19)
+        camera.CFrame = CFrame.lookAt(eye, Vector3.new(0, 1.2, z))
+        return
+    end
+    camHeight += (sim.y - camHeight) * math.min(1, dt * 7)
+    camX += (sim.x * 0.75 - camX) * math.min(1, dt * 14)
+    shake = math.max(0, shake - dt * 3)
+    local jitter = Vector3.new(math.random() - 0.5, math.random() - 0.5, 0) * shake
+    camera.FieldOfView = (if portrait then 88 else 70) + 8 * (sim.speed - Config.START_SPEED) / (Config.MAX_SPEED - Config.START_SPEED)
+    local eye = Vector3.new(camX, camHeight + 12, z + 17) + jitter
+    camera.CFrame = CFrame.lookAt(eye, Vector3.new(camX, camHeight + 3, z - 22))
+end
+
+RunService:BindToRenderStep("MangoRush", Enum.RenderPriority.Camera.Value + 1, function(dt)
+    if mode == "run" then
+        sim:step(dt)
+    end
+    for _, event in sim:drainEvents() do
+        handle(event)
+    end
+    world:update(dt)
+    runner:update(dt, sim, world:toWorld(sim.z), mode)
+    updateCamera(dt)
+    hud:updateRun(if mode == "run" then dt else 0, sim)
+end)
+
+-- Cache l'interface Roblox inutile ici (peut echouer au tout debut, on reessaie)
+task.spawn(function()
+    for _ = 1, 10 do
+        local ok = pcall(function()
+            StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, false)
+            StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, false)
+            StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.EmotesMenu, false)
+            StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Health, false)
+            StarterGui:SetCore("ResetButtonCallback", false)
+        end)
+        if ok then
+            break
+        end
+        task.wait(1)
+    end
+end)
+
+-- Le modele Baseplate a un sol inutile
+local baseplate = workspace:FindFirstChild("Baseplate")
+if baseplate then
+    baseplate:Destroy()
+end
+
+setState(remotes.GetState:InvokeServer())
+]]></string>
+        </Properties>
+        <Item class="ModuleScript" referent="9">
+          <Properties>
+            <string name="Name">Hud</string>
+            <string name="Source"><![CDATA[--[[
+    MANGO RUSH - interface : menu, boutique, classement, score, fin de course
+]]
+local Hud = {}
+Hud.__index = Hud
+
+local C = Color3.fromRGB
+local INK, CREAM, MANGO, GREEN, CORAL = C(44, 30, 62), C(255, 246, 226), C(255, 168, 38), C(52, 178, 106), C(238, 84, 74)
+local WHITE = C(255, 255, 255)
+local FONT = Enum.Font.FredokaOne
+
+local function make(class, props, parent)
+    local inst = Instance.new(class)
+    for key, value in props do
+        inst[key] = value
+    end
+    inst.Parent = parent
+    return inst
+end
+
+local function round(parent, radius)
+    make("UICorner", { CornerRadius = UDim.new(0, radius) }, parent)
+end
+
+local function frame(parent, size, pos, anchor, color, radius)
+    local f = make("Frame", {
+        Size = size,
+        Position = pos,
+        AnchorPoint = anchor or Vector2.zero,
+        BackgroundColor3 = color or WHITE,
+        BackgroundTransparency = if color then 0 else 1,
+        BorderSizePixel = 0,
+    }, parent)
+    if radius then
+        round(f, radius)
+    end
+    return f
+end
+
+local function label(parent, text, textSize, size, pos, color, align)
+    return make("TextLabel", {
+        Text = text,
+        TextSize = textSize,
+        Size = size,
+        Position = pos,
+        TextColor3 = color or INK,
+        TextXAlignment = align or Enum.TextXAlignment.Center,
+        Font = FONT,
+        BackgroundTransparency = 1,
+    }, parent)
+end
+
+local function button(parent, text, textSize, size, pos, color, onClick)
+    local b = make("TextButton", {
+        Text = text,
+        TextSize = textSize,
+        Size = size,
+        Position = pos,
+        TextColor3 = WHITE,
+        BackgroundColor3 = color,
+        BorderSizePixel = 0,
+        Font = FONT,
+    }, parent)
+    round(b, 14)
+    b.Activated:Connect(onClick)
+    return b
+end
+
+function Hud.format(n)
+    local text = tostring(math.floor(n))
+    local result = text:reverse():gsub("(%d%d%d)", "%1 "):reverse():gsub("^ ", "")
+    return result
+end
+
+-- actions : play, menu, pause, resume, buy(id), leaderboard() -> liste
+function Hud.new(playerGui, config, actions)
+    local self = setmetatable({}, Hud)
+    self.cfg, self.actions = config, actions
+    self.gui = make("ScreenGui", { Name = "MangoHud", ResetOnSpawn = false, IgnoreGuiInset = false }, playerGui)
+    self.scales = {}
+    self.screens = {}
+    self:buildRun()
+    self:buildMenu()
+    self:buildShop()
+    self:buildBoard()
+    self:buildOver()
+    self:buildPause()
+
+    local function resize()
+        local size = self.gui.AbsoluteSize
+        for _, scale in self.scales do
+            scale.Scale = math.clamp(math.min(size.X / 560, size.Y / 560), 0.5, 1.4)
+        end
+    end
+    self.gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(resize)
+    resize()
+    return self
+end
+
+function Hud:scaled(f)
+    table.insert(self.scales, make("UIScale", {}, f))
+    return f
+end
+
+function Hud:panel(name, title, height)
+    local f = self:scaled(frame(self.gui, UDim2.fromOffset(500, height), UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5), CREAM, 24))
+    label(f, title, 38, UDim2.new(1, 0, 0, 50), UDim2.fromOffset(0, 16), INK)
+    self.screens[name] = f
+    return f
+end
+
+-- ===== Pendant la course =====
+function Hud:buildRun()
+    local root = frame(self.gui, UDim2.fromScale(1, 1), UDim2.new())
+    self.screens.run = root
+
+    local top = self:scaled(frame(root, UDim2.fromOffset(230, 92), UDim2.new(1, -14, 0, 14), Vector2.new(1, 0), INK, 18))
+    top.BackgroundTransparency = 0.15
+    self.score = label(top, "0", 38, UDim2.new(1, -36, 0, 46), UDim2.fromOffset(18, 4), WHITE, Enum.TextXAlignment.Right)
+    self.coins = label(top, "🥭 0", 26, UDim2.new(1, -36, 0, 34), UDim2.fromOffset(18, 50), MANGO, Enum.TextXAlignment.Right)
+
+    local left = self:scaled(frame(root, UDim2.fromOffset(64, 64), UDim2.fromOffset(14, 14)))
+    button(left, "II", 30, UDim2.fromScale(1, 1), UDim2.new(), INK, self.actions.pause)
+
+    self.boardButton = self:scaled(frame(root, UDim2.fromOffset(120, 64), UDim2.new(0, 14, 1, -14), Vector2.new(0, 1)))
+    self.boardText = button(self.boardButton, "🛹 0", 30, UDim2.fromScale(1, 1), UDim2.new(), CORAL, self.actions.board)
+
+    local list = self:scaled(frame(root, UDim2.fromOffset(230, 220), UDim2.new(1, -14, 1, -14), Vector2.new(1, 1)))
+    make("UIListLayout", { Padding = UDim.new(0, 6), VerticalAlignment = Enum.VerticalAlignment.Bottom }, list)
+    self.bars = {}
+    local function bar(id, icon, total)
+        local row = frame(list, UDim2.new(1, 0, 0, 38), UDim2.new(), nil, INK, 12)
+        row.BackgroundTransparency = 0.15
+        label(row, icon, 24, UDim2.fromOffset(40, 38), UDim2.new(), WHITE)
+        local track = frame(row, UDim2.new(1, -56, 0, 14), UDim2.fromOffset(44, 12), nil, C(90, 76, 110), 7)
+        local fill = frame(track, UDim2.fromScale(1, 1), UDim2.new(), nil, MANGO, 7)
+        row.Visible = false
+        self.bars[id] = { row = row, fill = fill, total = total }
+    end
+    bar("board", "🛹", self.cfg.BOARD_TIME)
+    for _, power in self.cfg.POWERS do
+        bar(power.Id, power.Icon, power.Base)
+    end
+
+    self.toast = self:scaled(frame(root, UDim2.fromOffset(540, 60), UDim2.fromScale(0.5, 0.2), Vector2.new(0.5, 0.5)))
+    self.toastText = label(self.toast, "", 40, UDim2.fromScale(1, 1), UDim2.new(), WHITE)
+    make("UIStroke", { Thickness = 3, Color = INK }, self.toastText)
+    self.toastLeft = 0
+end
+
+function Hud:say(text, seconds)
+    self.toastText.Text = text
+    self.toastLeft = seconds or 1.5
+end
+
+function Hud:updateRun(dt, sim)
+    self.score.Text = Hud.format(sim.score)
+    self.score.TextColor3 = if sim.powers.double > 0 then C(150, 200, 255) else WHITE
+    self.coins.Text = "🥭 " .. Hud.format(sim.coins)
+    self.boardText.Text = "🛹 " .. sim.boards
+    self.boardButton.Visible = sim.boards > 0 and sim.board <= 0
+    for id, bar in self.bars do
+        local left = if id == "board" then sim.board else sim.powers[id]
+        local total = if id == "board" then bar.total else sim.durations[id]
+        bar.row.Visible = left > 0
+        bar.fill.Size = UDim2.fromScale(math.clamp(left / total, 0, 1), 1)
+    end
+    self.toastLeft -= dt
+    self.toast.Visible = self.toastLeft > 0
+end
+
+-- ===== Menus =====
+function Hud:buildMenu()
+    local root = frame(self.gui, UDim2.fromScale(1, 1), UDim2.new())
+    self.screens.menu = root
+    local title = self:scaled(frame(root, UDim2.fromOffset(540, 130), UDim2.new(0.5, 0, 0, 20), Vector2.new(0.5, 0)))
+    local name = label(title, "MANGO RUSH", 78, UDim2.new(1, 0, 0, 84), UDim2.new(), MANGO)
+    make("UIStroke", { Thickness = 5, Color = INK }, name)
+    self.wallet = label(title, "", 26, UDim2.new(1, 0, 0, 36), UDim2.fromOffset(0, 88), WHITE)
+    make("UIStroke", { Thickness = 2.5, Color = INK }, self.wallet)
+
+    local bottom = self:scaled(frame(root, UDim2.fromOffset(460, 176), UDim2.new(0.5, 0, 1, -20), Vector2.new(0.5, 1)))
+    button(bottom, "JOUER", 44, UDim2.fromOffset(460, 84), UDim2.new(), GREEN, self.actions.play)
+    button(bottom, "Boutique", 28, UDim2.fromOffset(224, 60), UDim2.fromOffset(0, 96), MANGO, function()
+        self:show("shop")
+    end)
+    button(bottom, "Classement", 28, UDim2.fromOffset(224, 60), UDim2.fromOffset(236, 96), INK, function()
+        self:show("board")
+        self:loadBoard()
+    end)
+end
+
+function Hud:buildShop()
+    local f = self:panel("shop", "Boutique", 530)
+    self.shopCoins = label(f, "", 26, UDim2.new(1, 0, 0, 30), UDim2.fromOffset(0, 62), C(196, 110, 0))
+    self.shopRows = {}
+    local function row(i, id, icon, name, desc)
+        local r = frame(f, UDim2.fromOffset(460, 62), UDim2.fromOffset(20, 100 + (i - 1) * 68), nil, WHITE, 14)
+        label(r, icon, 32, UDim2.fromOffset(56, 62), UDim2.new())
+        label(r, name, 22, UDim2.fromOffset(250, 28), UDim2.fromOffset(60, 6), INK, Enum.TextXAlignment.Left)
+        local info = label(r, desc, 16, UDim2.fromOffset(250, 20), UDim2.fromOffset(60, 34), C(110, 96, 126), Enum.TextXAlignment.Left)
+        local b = button(r, "", 22, UDim2.fromOffset(124, 46), UDim2.fromOffset(328, 8), GREEN, function()
+            self.actions.buy(id)
+        end)
+        self.shopRows[id] = { button = b, info = info, desc = desc }
+    end
+    for i, power in self.cfg.POWERS do
+        row(i, power.Id, power.Icon, power.Name, power.Desc)
+    end
+    row(#self.cfg.POWERS + 1, "board", "🛹", "Skate", "Te sauve d'un choc")
+    button(f, "Retour", 24, UDim2.fromOffset(460, 50), UDim2.fromOffset(20, 464), INK, function()
+        self:show("menu")
+    end)
+end
+
+function Hud:buildBoard()
+    local f = self:panel("board", "Classement mondial", 530)
+    self.boardLines = {}
+    for i = 1, 10 do
+        local y = 74 + (i - 1) * 37
+        local name = label(f, "", 22, UDim2.fromOffset(300, 34), UDim2.fromOffset(34, y), INK, Enum.TextXAlignment.Left)
+        name.TextTruncate = Enum.TextTruncate.AtEnd
+        local score = label(f, "", 22, UDim2.fromOffset(130, 34), UDim2.fromOffset(336, y), C(196, 110, 0), Enum.TextXAlignment.Right)
+        self.boardLines[i] = { name = name, score = score }
+    end
+    button(f, "Retour", 24, UDim2.fromOffset(460, 50), UDim2.fromOffset(20, 464), INK, function()
+        self:show("menu")
+    end)
+end
+
+function Hud:loadBoard()
+    self.boardLines[1].name.Text = "Chargement..."
+    local list = self.actions.leaderboard()
+    for i, line in self.boardLines do
+        local entry = list[i]
+        line.name.Text = if entry then `{i}. {entry.Name}` elseif i == 1 then "Pas encore de score" else ""
+        line.score.Text = if entry then Hud.format(entry.Score) else ""
+    end
+end
+
+function Hud:buildOver()
+    local f = self:panel("over", "Attrapé !", 340)
+    self.overScore = label(f, "", 58, UDim2.new(1, 0, 0, 64), UDim2.fromOffset(0, 74), CORAL)
+    self.overInfo = label(f, "", 26, UDim2.new(1, 0, 0, 34), UDim2.fromOffset(0, 144), INK)
+    self.overRecord = label(f, "", 26, UDim2.new(1, 0, 0, 34), UDim2.fromOffset(0, 182), GREEN)
+    button(f, "Rejouer", 32, UDim2.fromOffset(280, 72), UDim2.fromOffset(20, 244), GREEN, self.actions.play)
+    button(f, "Menu", 28, UDim2.fromOffset(168, 72), UDim2.fromOffset(312, 244), INK, self.actions.menu)
+end
+
+function Hud:buildPause()
+    local f = self:panel("pause", "Pause", 180)
+    button(f, "Continuer", 30, UDim2.fromOffset(280, 72), UDim2.fromOffset(20, 84), GREEN, self.actions.resume)
+    button(f, "Abandonner", 24, UDim2.fromOffset(168, 72), UDim2.fromOffset(312, 84), CORAL, self.actions.quit)
+end
+
+function Hud:show(name)
+    for id, screen in self.screens do
+        screen.Visible = id == name or (id == "run" and (name == "pause"))
+    end
+end
+
+function Hud:showOver(sim)
+    self.overScore.Text = Hud.format(sim.score)
+    self.overInfo.Text = "🥭 +" .. Hud.format(sim.coins)
+    self.overRecord.Text = ""
+    self:show("over")
+end
+
+function Hud:setRecord(isRecord, best)
+    self.overRecord.Text = if isRecord then "Nouveau record !" else "Record : " .. Hud.format(best)
+end
+
+function Hud:setState(data)
+    self.wallet.Text = `🥭 {Hud.format(data.Coins)}     Record : {Hud.format(data.Best)}`
+    self.shopCoins.Text = "🥭 " .. Hud.format(data.Coins)
+    local function setRow(id, price, info)
+        local row = self.shopRows[id]
+        row.info.Text = info
+        row.button.Text = if price then "🥭 " .. Hud.format(price) else "MAX"
+        row.button.BackgroundColor3 = if price and data.Coins >= price then GREEN else C(160, 152, 170)
+    end
+    for _, power in self.cfg.POWERS do
+        local level = data.Levels[power.Id]
+        local price = if level < self.cfg.MAX_LEVEL then self.cfg.upgradePrice(power, level) else nil
+        setRow(power.Id, price, `{power.Desc} · niv. {level}/{self.cfg.MAX_LEVEL}`)
+    end
+    setRow("board", self.cfg.BOARD_PRICE, `Te sauve d'un choc · tu en as {data.Boards}`)
+end
+
+return Hud
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="10">
+          <Properties>
+            <string name="Name">Runner</string>
+            <string name="Source"><![CDATA[--[[
+    MANGO RUSH - le coureur
+    Une copie locale de ton avatar, placee a la main a chaque image.
+]]
+local Runner = {}
+Runner.__index = Runner
+
+-- Secours si le script Animate de l'avatar est introuvable
+local FALLBACK = {
+    R15 = { idle = "rbxassetid://507766388", run = "rbxassetid://507767714", jump = "rbxassetid://507765000", fall = "rbxassetid://507767968" },
+    R6 = { idle = "rbxassetid://180435571", run = "rbxassetid://180426354", jump = "rbxassetid://125750702", fall = "rbxassetid://180436148" },
+}
+
+local function gadget(size, color, material)
+    local p = Instance.new("Part")
+    p.Anchored = true
+    p.CanCollide, p.CanTouch, p.CanQuery = false, false, false
+    p.Size, p.Color, p.Material = size, color, material or Enum.Material.SmoothPlastic
+    return p
+end
+
+function Runner.new(player, parent)
+    local self = setmetatable({}, Runner)
+    self.parent = parent
+    self.lean, self.tilt, self.slide, self.spinTime = 0, 0, 0, 0
+
+    self.board = gadget(Vector3.new(2.6, 0.4, 6), Color3.fromRGB(255, 90, 140), Enum.Material.Neon)
+    self.tanks, self.flames = {}, {}
+    for side = -1, 1, 2 do
+        table.insert(self.tanks, { x = side * 0.6, part = gadget(Vector3.new(0.9, 2.2, 0.9), Color3.fromRGB(225, 230, 240), Enum.Material.Metal) })
+        table.insert(self.flames, { x = side * 0.6, part = gadget(Vector3.new(0.6, 1.6, 0.6), Color3.fromRGB(255, 140, 30), Enum.Material.Neon) })
+    end
+
+    local function use(character)
+        task.spawn(function()
+            local limit = os.clock() + 10
+            while not player:HasAppearanceLoaded() and os.clock() < limit do
+                task.wait(0.1)
+            end
+            if player.Character == character then
+                self:copy(character)
+            end
+        end)
+    end
+    player.CharacterAdded:Connect(use)
+    if player.Character then
+        use(player.Character)
+    end
+    return self
+end
+
+function Runner:copy(character)
+    if not character:WaitForChild("HumanoidRootPart", 10) or not character:WaitForChild("Humanoid", 10) then
+        return
+    end
+    character.Archivable = true
+    local rig = character:Clone()
+    rig.Name = "Coureur"
+
+    -- animations de l'avatar
+    local humanoid = rig:FindFirstChildOfClass("Humanoid")
+    local r15 = humanoid.RigType == Enum.HumanoidRigType.R15
+    local animate = rig:FindFirstChild("Animate")
+    local ids = table.clone(if r15 then FALLBACK.R15 else FALLBACK.R6)
+    for name in ids do
+        local holder = animate and animate:FindFirstChild(name)
+        local anim = holder and holder:FindFirstChildWhichIsA("Animation")
+        if anim and anim.AnimationId ~= "" then
+            ids[name] = anim.AnimationId
+        end
+    end
+    for _, item in rig:GetDescendants() do
+        if item:IsA("LuaSourceContainer") or item:IsA("Sound") or item:IsA("ForceField") then
+            item:Destroy()
+        elseif item:IsA("BasePart") then
+            item.CanCollide, item.CanTouch, item.CanQuery = false, false, false
+            item.Anchored = false
+        end
+    end
+    local root = rig.HumanoidRootPart
+    root.Anchored = true
+    humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+    humanoid.EvaluateStateMachine = false
+
+    self.hip = if r15 then humanoid.HipHeight + root.Size.Y / 2 else 3
+    if self.rig then
+        self.rig:Destroy()
+    end
+    self.rig, self.root = rig, root
+    rig.Parent = self.parent
+
+    local animator = humanoid:FindFirstChildOfClass("Animator") or Instance.new("Animator", humanoid)
+    self.tracks, self.playing = {}, nil
+    for name, id in ids do
+        local anim = Instance.new("Animation")
+        anim.AnimationId = id
+        local ok, track = pcall(animator.LoadAnimation, animator, anim)
+        if ok then
+            track.Looped = name ~= "jump"
+            track.Priority = Enum.AnimationPriority.Action
+            self.tracks[name] = track
+        end
+    end
+end
+
+function Runner:play(name, speed)
+    local track = self.tracks[name]
+    if self.playing ~= name then
+        for other, t in self.tracks do
+            if other ~= name then
+                t:Stop(0.12)
+            end
+        end
+        if track then
+            track:Play(0.12)
+        end
+        self.playing = name
+    end
+    if track then
+        track:AdjustSpeed(speed or 1)
+    end
+end
+
+-- mode : "menu", "run", "pause", "over"
+function Runner:update(dt, sim, worldZ, mode)
+    if not self.rig or not self.rig.Parent then
+        return
+    end
+    local flying = sim.powers.jet > 0
+    local boarding = sim.board > 0 and not flying
+    local function ease(from, to, rate)
+        return from + (to - from) * math.min(1, dt * rate)
+    end
+    if mode ~= "pause" then
+        self.lean = ease(self.lean, (sim.lane * 9 - sim.x) * 0.05, 14)
+        self.tilt = ease(self.tilt, if sim.dead then 1 else 0, 9)
+        self.slide = ease(self.slide, if sim.roll > 0 then 1 else 0, 22)
+    end
+
+    if mode == "menu" then
+        self:play("idle")
+    elseif mode == "pause" then
+        self:play(self.playing or "idle", 0)
+    elseif sim.dead or boarding then
+        self:play("idle")
+    elseif flying or not sim.grounded then
+        self:play("fall")
+    else
+        self:play("run", 1 + sim.speed / 90)
+    end
+
+    local lift = if boarding then 0.9 else 0
+    local height = self.hip + (1.2 - self.hip) * math.max(self.slide, self.tilt)
+    local cf = CFrame.new(sim.x, sim.y + lift + height, worldZ)
+        * CFrame.Angles(0, -self.lean, -self.lean * 0.6)
+        * CFrame.Angles(self.slide * 1.3 + self.tilt * 1.5, 0, 0)
+    if flying then
+        cf *= CFrame.Angles(-0.7, 0, 0)
+    elseif mode == "menu" then
+        cf *= CFrame.Angles(0, math.pi, 0)
+    elseif boarding then
+        cf *= CFrame.Angles(0, -1.1, 0)
+    end
+    self.root.CFrame = cf
+
+    -- clignote quand on est invincible
+    local hidden = sim.invuln > 0 and not sim.dead and math.floor(os.clock() * 12) % 2 == 0
+    if hidden ~= self.hidden then
+        self.hidden = hidden
+        for _, item in self.rig:GetDescendants() do
+            if item:IsA("BasePart") then
+                item.LocalTransparencyModifier = if hidden then 0.6 else 0
+            end
+        end
+    end
+
+    self.board.Parent = if boarding then self.parent else nil
+    if boarding then
+        self.board.CFrame = CFrame.new(sim.x, sim.y + 0.6, worldZ) * CFrame.Angles(0, -self.lean, -self.lean)
+    end
+    for _, tank in self.tanks do
+        tank.part.Parent = if flying then self.parent else nil
+        tank.part.CFrame = cf * CFrame.new(tank.x, 0.4, 1.1)
+    end
+    for _, flame in self.flames do
+        flame.part.Parent = if flying then self.parent else nil
+        flame.part.CFrame = cf * CFrame.new(flame.x, -1.4 - math.random() * 0.4, 1.1)
+    end
+end
+
+return Runner
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="11">
+          <Properties>
+            <string name="Name">World</string>
+            <string name="Source"><![CDATA[--[[
+    MANGO RUSH - decor et objets 3D
+    Tout est construit avec des Parts et reutilise au lieu d'etre recree.
+    La distance z de la logique devient -Z dans Roblox.
+]]
+local Lighting = game:GetService("Lighting")
+
+local World = {}
+World.__index = World
+
+local CHUNK = 120
+local CHUNKS = 7
+local REBASE = 4000 -- on ramene le monde vers 0 pour garder des positions precises
+local C = Color3.fromRGB
+local MANGO = C(255, 160, 30)
+local TRAIN_COLORS = { C(226, 74, 66), C(48, 126, 214), C(40, 168, 110), C(140, 84, 200) }
+local HOUSE_COLORS = { C(244, 196, 120), C(236, 138, 108), C(126, 190, 186), C(238, 222, 190), C(178, 148, 204), C(240, 168, 84) }
+local POWER_COLORS = { magnet = C(235, 60, 60), sneakers = C(60, 200, 100), double = C(70, 130, 255), jet = C(190, 90, 255) }
+
+local function part(parent, size, cf, color, material, shape)
+    local p = Instance.new("Part")
+    p.Anchored = true
+    p.CanCollide, p.CanTouch, p.CanQuery = false, false, false
+    p.TopSurface, p.BottomSurface = Enum.SurfaceType.Smooth, Enum.SurfaceType.Smooth
+    p.Size = size
+    p.Color = color
+    p.Material = material or Enum.Material.SmoothPlastic
+    if shape then
+        p.Shape = shape
+    end
+    p.CFrame = cf
+    p.Parent = parent
+    return p
+end
+
+local function at(x, y, z)
+    return CFrame.new(x, y, z)
+end
+
+local function model(build)
+    local m = Instance.new("Model")
+    m.WorldPivot = CFrame.new()
+    build(m)
+    return m
+end
+
+function World.new(config, sim)
+    local self = setmetatable({}, World)
+    self.cfg, self.sim = config, sim
+    self.origin = 0
+    self.views, self.pools = {}, {}
+    self.folder = Instance.new("Folder")
+    self.folder.Name = "MangoWorld"
+    self.folder.Parent = workspace
+    self:setupLighting()
+    self.chunks = {}
+    for i = 1, CHUNKS do
+        local m = self:buildChunk(i)
+        m.Parent = self.folder
+        self.chunks[i] = { model = m }
+    end
+    self:buildGuard()
+    return self
+end
+
+function World:setupLighting()
+    Lighting.ClockTime = 15.5
+    Lighting.GeographicLatitude = 30
+    Lighting.Brightness = 2.5
+    Lighting.Ambient = C(110, 100, 110)
+    Lighting.OutdoorAmbient = C(140, 130, 140)
+    Lighting.GlobalShadows = true
+    local air = Instance.new("Atmosphere")
+    air.Density = 0.3
+    air.Offset = 0.1
+    air.Color = C(255, 224, 190)
+    air.Decay = C(250, 170, 130)
+    air.Haze = 1.4
+    air.Parent = Lighting
+end
+
+-- ===== Decor =====
+function World:buildChunk(index)
+    local rng = Random.new(index * 97)
+    local lw = self.cfg.LANE_WIDTH
+    return model(function(m)
+        part(m, Vector3.new(34, 2, CHUNK), at(0, -1.3, -CHUNK / 2), C(150, 134, 118), Enum.Material.Pebble)
+        for side = -1, 1, 2 do
+            part(m, Vector3.new(14, 3, CHUNK), at(side * 24, -0.5, -CHUNK / 2), C(214, 200, 176), Enum.Material.Concrete)
+            part(m, Vector3.new(60, 2, CHUNK), at(side * 61, -0.6, -CHUNK / 2), C(112, 176, 84), Enum.Material.Grass)
+        end
+        for lane = -1, 1 do
+            for z = 4, CHUNK - 4, 8 do
+                part(m, Vector3.new(6.6, 0.3, 1.6), at(lane * lw, -0.2, -z), C(112, 78, 54), Enum.Material.Wood)
+            end
+            for side = -1, 1, 2 do
+                part(m, Vector3.new(0.4, 0.35, CHUNK), at(lane * lw + side * 2.4, 0.05, -CHUNK / 2), C(190, 194, 204), Enum.Material.Metal)
+            end
+        end
+        -- maisons, palmiers, lampadaires
+        for side = -1, 1, 2 do
+            local z = 0
+            while z < CHUNK - 18 do
+                local w = math.min(rng:NextInteger(22, 34), CHUNK - z)
+                local h = rng:NextInteger(18, 46)
+                local cx = side * 42
+                part(m, Vector3.new(22, h, w - 2), at(cx, h / 2, -z - w / 2), HOUSE_COLORS[rng:NextInteger(1, #HOUSE_COLORS)])
+                part(m, Vector3.new(24, 1.5, w), at(cx, h + 0.7, -z - w / 2), C(120, 74, 66))
+                for y = 6, h - 5, 9 do
+                    for wz = 6, w - 6, 9 do
+                        part(m, Vector3.new(0.4, 4.5, 4), at(side * 30.9, y, -z - wz), C(70, 104, 138), Enum.Material.Glass)
+                    end
+                end
+                z += w
+            end
+            for i = 0, 1 do
+                local pz = -(20 + i * 60 + rng:NextInteger(0, 12))
+                part(m, Vector3.new(1.3, 15, 1.3), at(side * 25, 8, pz), C(134, 94, 62), Enum.Material.Wood)
+                for a = 0, 5 do
+                    local leaf = at(side * 25, 15.5, pz) * CFrame.Angles(0, a * math.pi / 3, 0) * CFrame.Angles(-0.35, 0, 0)
+                    part(m, Vector3.new(1.8, 0.3, 7), leaf * at(0, 0, -3.4), C(64, 156, 74))
+                end
+                for a = 0, 2 do
+                    local r = a * math.pi * 2 / 3
+                    part(m, Vector3.new(1.3, 1.3, 1.3), at(side * 25 + math.cos(r), 14.6, pz + math.sin(r)), MANGO, nil, Enum.PartType.Ball)
+                end
+            end
+            part(m, Vector3.new(0.6, 18, 0.6), at(side * 18.5, 9, -50), C(70, 74, 90), Enum.Material.Metal)
+            part(m, Vector3.new(4, 0.6, 1.4), at(side * 17, 18, -50), C(255, 236, 180), Enum.Material.Neon)
+        end
+        -- un portique de signalisation de temps en temps, plus haut que le jetpack
+        if index % 3 == 0 then
+            for side = -1, 1, 2 do
+                part(m, Vector3.new(1.4, 44, 1.4), at(side * 19, 22, -90), C(86, 92, 110), Enum.Material.Metal)
+            end
+            part(m, Vector3.new(40, 2.4, 2), at(0, 43, -90), C(86, 92, 110), Enum.Material.Metal)
+            part(m, Vector3.new(18, 5, 0.8), at(0, 43, -88.8), C(36, 132, 86))
+        end
+    end)
+end
+
+-- Le gardien robot qui te poursuit quand tu trebuches
+function World:buildGuard()
+    self.guardNear = 0
+    local k = 0.65 -- taille du robot
+    self.guard = model(function(m)
+        local dark, blue = C(50, 56, 74), C(66, 92, 160)
+        local function piece(w, h, d, x, y, z, color, material)
+            return part(m, Vector3.new(w, h, d) * k, at(x * k, y * k, z * k), color, material)
+        end
+        piece(4.4, 4, 2.6, 0, 4.6, 0, blue)
+        piece(4.5, 0.7, 2.7, 0, 3.2, 0, dark)
+        piece(2.6, 2, 2.4, 0, 7.7, 0, C(200, 206, 216), Enum.Material.Metal)
+        piece(2, 0.6, 0.2, 0, 7.8, -1.25, C(255, 60, 60), Enum.Material.Neon)
+        piece(3, 0.7, 3, 0, 9, 0, dark)
+        self.guardLimbs = {}
+        for side = -1, 1, 2 do
+            table.insert(self.guardLimbs, { part = piece(1.5, 2.9, 1.5, side, 1.45, 0, dark), x = side * k, y = 2.9 * k, sign = side })
+            table.insert(self.guardLimbs, { part = piece(1.2, 3.8, 1.3, side * 2.9, 4.6, 0, blue), x = side * 2.9 * k, y = 6.4 * k, sign = -side })
+        end
+    end)
+end
+
+-- ===== Objets de la course =====
+local function buildTrain(cfg, cars, colorIndex, moving)
+    local color = TRAIN_COLORS[colorIndex]
+    local h = cfg.TRAIN_HEIGHT
+    return model(function(m)
+        for car = 0, cars - 1 do
+            local len = cfg.CAR_LENGTH - 1
+            local z = -(car * cfg.CAR_LENGTH + cfg.CAR_LENGTH / 2)
+            part(m, Vector3.new(7.6, h - 2.2, len), at(0, 1.2 + (h - 2.2) / 2, z), color)
+            part(m, Vector3.new(6.4, 1.2, len - 2), at(0, 0.7, z), C(52, 54, 64))
+            part(m, Vector3.new(7.9, 1, len), at(0, h - 0.5, z), C(226, 228, 234))
+            part(m, Vector3.new(7.8, 0.7, len), at(0, 3.6, z), C(250, 240, 220))
+            for w = -1, 1 do
+                part(m, Vector3.new(7.8, 2.8, 8), at(0, 7, z + w * 11.5), C(56, 78, 104), Enum.Material.Glass)
+            end
+        end
+        -- face avant
+        part(m, Vector3.new(6, 3.4, 0.5), at(0, 7.3, 0.3), C(40, 58, 80), Enum.Material.Glass)
+        part(m, Vector3.new(7.7, 1.4, 0.8), at(0, 2, 0.2), C(255, 206, 60))
+        for side = -1, 1, 2 do
+            local lamp = if moving then C(255, 250, 200) else C(150, 60, 56)
+            part(m, Vector3.new(1.3, 1.1, 0.4), at(side * 2.7, 4.2, 0.4), lamp, if moving then Enum.Material.Neon else nil)
+        end
+    end)
+end
+
+local function stripes(m, width, height, y, z)
+    for i = 0, 5 do
+        local w = width / 6
+        part(m, Vector3.new(w, height, 0.7), at(-width / 2 + w * (i + 0.5), y, z), if i % 2 == 0 then C(232, 62, 54) else C(250, 250, 250))
+    end
+end
+
+local BUILDERS = {
+    train = function(cfg, o)
+        return buildTrain(cfg, o.cars, o.color, o.moving)
+    end,
+    ramp = function(cfg)
+        return model(function(m)
+            local len, h = cfg.RAMP_LENGTH, cfg.TRAIN_HEIGHT
+            local wedge = Instance.new("WedgePart")
+            wedge.Anchored = true
+            wedge.CanCollide, wedge.CanTouch, wedge.CanQuery = false, false, false
+            wedge.Size = Vector3.new(7.6, h, len)
+            wedge.CFrame = CFrame.new(0, h / 2, -len / 2) * CFrame.Angles(0, math.pi, 0)
+            wedge.Color = C(255, 196, 50)
+            wedge.Material = Enum.Material.Metal
+            wedge.Parent = m
+            local slope = CFrame.new(0, h / 2, -len / 2) * CFrame.Angles(math.atan2(h, len), 0, 0)
+            for i = -1, 1 do
+                part(m, Vector3.new(5.6, 0.25, 1.2), slope * at(0, 0.1, i * 5), C(60, 56, 60))
+            end
+        end)
+    end,
+    low = function(cfg)
+        return model(function(m)
+            local h = cfg.LOW_TOP
+            stripes(m, 7.4, 1.5, h - 0.75, -0.75)
+            for side = -1, 1, 2 do
+                part(m, Vector3.new(0.7, h, 1.2), at(side * 3, h / 2, -0.75), C(70, 74, 90))
+            end
+        end)
+    end,
+    high = function(cfg)
+        return model(function(m)
+            local b, t = cfg.HIGH_BOTTOM, cfg.HIGH_TOP
+            part(m, Vector3.new(7.4, t - b - 1.6, 0.8), at(0, (b + 1.6 + t) / 2, -0.75), C(38, 104, 190))
+            stripes(m, 7.4, 1.6, b + 0.8, -0.75)
+            -- fleche vers le bas : il faut glisser
+            for side = -1, 1, 2 do
+                part(m, Vector3.new(0.7, 2.4, 0.3), at(side * 0.7, 6.8, -0.2) * CFrame.Angles(0, 0, -side * 0.7), C(255, 255, 255))
+                part(m, Vector3.new(0.7, t, 1), at(side * 3.9, t / 2, -0.75), C(70, 74, 90))
+            end
+        end)
+    end,
+    power = function(_, o)
+        return model(function(m)
+            local color = POWER_COLORS[o.power]
+            local ball = part(m, Vector3.new(4.6, 4.6, 4.6), CFrame.new(), color, Enum.Material.ForceField, Enum.PartType.Ball)
+            ball.Transparency = 0.1
+            local white = C(255, 255, 255)
+            if o.power == "magnet" then
+                part(m, Vector3.new(2.6, 0.8, 0.8), at(0, 0.9, 0), color)
+                for side = -1, 1, 2 do
+                    part(m, Vector3.new(0.8, 1.6, 0.8), at(side * 0.9, 0, 0), color)
+                    part(m, Vector3.new(0.8, 0.6, 0.8), at(side * 0.9, -1, 0), white)
+                end
+            elseif o.power == "sneakers" then
+                part(m, Vector3.new(1.2, 0.5, 2.8), at(0, -0.7, 0), white)
+                part(m, Vector3.new(1.1, 0.8, 2.6), at(0, -0.1, 0), color)
+                part(m, Vector3.new(1.1, 1, 1.2), at(0, 0.7, 0.7), color)
+            elseif o.power == "double" then
+                for side = -1, 1, 2 do
+                    part(m, Vector3.new(0.7, 3, 0.7), CFrame.Angles(0, 0, side * math.pi / 4), white)
+                end
+            else
+                for side = -1, 1, 2 do
+                    part(m, Vector3.new(1, 2, 1), at(side * 0.65, 0.2, 0), white)
+                    part(m, Vector3.new(0.7, 0.8, 0.7), at(side * 0.65, -1.2, 0), C(255, 130, 30), Enum.Material.Neon)
+                end
+            end
+        end)
+    end,
+    coin = function()
+        local p = part(nil, Vector3.new(2, 2, 2), CFrame.new(), MANGO)
+        local mesh = Instance.new("SpecialMesh")
+        mesh.MeshType = Enum.MeshType.Sphere
+        mesh.Scale = Vector3.new(0.85, 1.2, 0.7)
+        mesh.Parent = p
+        return p
+    end,
+}
+
+local function poolKey(o)
+    if o.kind == "train" then
+        return `train{o.cars}{o.color}{o.moving and "m" or ""}`
+    end
+    return o.kind .. (o.power or "")
+end
+
+function World:spawn(o)
+    local key = poolKey(o)
+    local pool = self.pools[key]
+    local inst = pool and table.remove(pool) or BUILDERS[o.kind](self.cfg, o)
+    local view = { inst = inst, obj = o, key = key }
+    self.views[o.id] = view
+    if o.kind ~= "coin" and o.kind ~= "power" then
+        self:placeObstacle(view)
+    end
+    inst.Parent = self.folder
+end
+
+function World:placeObstacle(view)
+    local o = view.obj
+    view.inst:PivotTo(CFrame.new(o.lane * self.cfg.LANE_WIDTH, 0, self:toWorld(self.sim:nearOf(o))))
+end
+
+function World:remove(o)
+    local view = self.views[o.id]
+    if view then
+        self.views[o.id] = nil
+        view.inst.Parent = nil
+        self.pools[view.key] = self.pools[view.key] or {}
+        table.insert(self.pools[view.key], view.inst)
+    end
+end
+
+function World:toWorld(z)
+    return self.origin - z
+end
+
+-- Nouvelle course
+function World:reset(sim)
+    for _, view in table.clone(self.views) do
+        self:remove(view.obj)
+    end
+    self.sim = sim
+    self.origin = 0
+    self.guardNear = 0
+    for _, chunk in self.chunks do
+        chunk.index = nil
+    end
+end
+
+function World:update(dt)
+    local sim = self.sim
+    local rebased = false
+    if sim.z - self.origin > REBASE then
+        self.origin += REBASE
+        rebased = true
+    end
+
+    -- le decor tourne en boucle
+    local first = math.floor(sim.z / CHUNK) - 1
+    for i = first, first + CHUNKS - 1 do
+        local chunk = self.chunks[i % CHUNKS + 1]
+        if chunk.index ~= i or rebased then
+            chunk.index = i
+            chunk.model:PivotTo(CFrame.new(0, 0, self:toWorld(i * CHUNK)))
+        end
+    end
+
+    local lw = self.cfg.LANE_WIDTH
+    local now = os.clock()
+    local player = Vector3.new(sim.x, sim.y + 2.5, self:toWorld(sim.z))
+    local coins, frames = {}, {}
+    for _, view in self.views do
+        local o = view.obj
+        if o.kind == "coin" or o.kind == "power" then
+            local pos = Vector3.new(o.lane * lw, o.y, self:toWorld(o.z))
+            if o.pull > 0 then
+                pos = pos:Lerp(player, math.min(1, o.pull))
+            end
+            local cf = CFrame.new(pos) * CFrame.Angles(0, now * 3 - o.z * 0.05, 0)
+            if o.kind == "coin" then
+                table.insert(coins, view.inst)
+                table.insert(frames, cf * CFrame.Angles(0, 0, 0.35))
+            else
+                view.inst:PivotTo(cf + Vector3.new(0, math.sin(now * 4) * 0.4, 0))
+            end
+        elseif o.moving or rebased then
+            self:placeObstacle(view)
+        end
+    end
+    workspace:BulkMoveTo(coins, frames, Enum.BulkMoveMode.FireCFrameChanged)
+    self:updateGuard(dt)
+end
+
+function World:updateGuard(dt)
+    local sim = self.sim
+    local wanted = (sim.stumble > 0 or sim.dead or (sim.started and sim.time < 2.5)) and sim.powers.jet <= 0
+    self.guardNear = math.clamp(self.guardNear + (if wanted then dt * 2.5 else -dt), 0, 1)
+    if self.guardNear <= 0 then
+        self.guard.Parent = nil
+        return
+    end
+    self.guard.Parent = self.folder
+    -- il court a cote du joueur pour ne pas le cacher
+    local side = if sim.x > 2 then -1 else 1
+    local back = 24 - self.guardNear * 20
+    local cf = CFrame.new(sim.x + side * 4.5, 0, self:toWorld(sim.z - back)) * CFrame.Angles(0, if sim.dead then side * 0.9 else 0, 0)
+    self.guard:PivotTo(cf)
+    local swing = if sim.dead then 0 else math.sin(os.clock() * 14) * 0.9
+    for _, limb in self.guardLimbs do
+        limb.part.CFrame = cf * CFrame.new(limb.x, limb.y, 0) * CFrame.Angles(swing * limb.sign, 0, 0) * CFrame.new(0, -limb.part.Size.Y / 2, 0)
+    end
+end
+
+return World
+]]></string>
+          </Properties>
+        </Item>
+      </Item>
+    </Item>
+  </Item>
+  <Item class="Workspace" referent="12">
+    <Properties>
+      <string name="Name">Workspace</string>
+      <bool name="NeedsPivotMigration">false</bool>
+      <bool name="StreamingEnabled">false</bool>
+    </Properties>
+  </Item>
+</roblox>
