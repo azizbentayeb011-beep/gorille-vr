@@ -65,7 +65,6 @@ local function playSound(name, pitch)
 end
 
 -- ===== Deroulement =====
-local shake = 0
 
 local function setState(data)
     if data then
@@ -90,7 +89,7 @@ end
 local function finish()
     mode = "over"
     hud:showOver(sim)
-    local data, isRecord = remotes.EndRun:InvokeServer(math.floor(sim.time * 100))
+    local data, isRecord = remotes.EndRun:InvokeServer(math.floor(sim.clean * 100))
     setState(data)
     if data then
         hud:setRecord(isRecord, data.BestTime)
@@ -268,6 +267,8 @@ local function handle(event)
     elseif kind == "coin" then
         playSound("coin", 0.6)
         runner:effect("coin")
+    elseif kind == "timerStop" then
+        hud:say("Pièce touchée ! Minuteur arrêté", 2)
     elseif kind == "land" then
         runner:effect("land")
     elseif kind == "power" then
@@ -280,16 +281,13 @@ local function handle(event)
         hud:say("🛹 Skate !")
     elseif kind == "boardBreak" then
         playSound("hit", 1.2)
-        shake = 1
         hud:say("Sauvé par le skate !")
     elseif kind == "stumble" then
         playSound("hit", 1.5)
-        shake = 0.7
         hud:say("Attention, il arrive !")
     elseif kind == "crash" then
         playSound("hit", 0.8)
-        shake = 1.5
-        hud:say(if sim.deathReason == "coin" then "Pièce touchée !" else "Aïe !")
+        hud:say("Aïe !")
         local crashed = sim
         task.delay(1.1, function()
             if sim == crashed and mode == "run" then
@@ -300,14 +298,14 @@ local function handle(event)
 end
 
 -- ===== Camera et boucle principale =====
-local camHeight, camX, camRoll = 0, 0, 0
+local camHeight, camX = 0, 0
 
 local function updateCamera(dt)
     local camera = workspace.CurrentCamera
     if not camera then
         return
     end
-    local z = world:toWorld(sim.z)
+    local z = world:toWorld(sim.viewZ)
     local portrait = camera.ViewportSize.Y > camera.ViewportSize.X
     camera.CameraType = Enum.CameraType.Scriptable
     if mode == "menu" then
@@ -318,15 +316,11 @@ local function updateCamera(dt)
         camera.CFrame = CFrame.lookAt(eye, Vector3.new(0, 2, z))
         return
     end
-    camHeight += (sim.y - camHeight) * math.min(1, dt * 7)
-    camX += (sim.x * 0.75 - camX) * math.min(1, dt * 14)
-    shake = math.max(0, shake - dt * 3)
-    local jitter = Vector3.new(math.random() - 0.5, math.random() - 0.5, 0) * shake
-    camera.FieldOfView = (if portrait then 86 else 64) + 8 * (sim.speed - Config.START_SPEED) / (Config.MAX_SPEED - Config.START_SPEED)
-    local eye = Vector3.new(camX, camHeight + 9.2, z + 13.5) + jitter
-    -- la camera penche dans les virages
-    camRoll += ((sim.lane * Config.LANE_WIDTH - sim.x) * -0.009 - camRoll) * math.min(1, dt * 8)
-    camera.CFrame = CFrame.lookAt(eye, Vector3.new(camX, camHeight + 3, z - 22)) * CFrame.Angles(0, 0, camRoll)
+    -- stable : elle glisse doucement, sans se pencher ni trembler
+    camHeight += (sim.viewY - camHeight) * (1 - math.exp(-dt * 6))
+    camX += (sim.viewX * 0.55 - camX) * (1 - math.exp(-dt * 8))
+    camera.FieldOfView = (if portrait then 86 else 64) + 8 * (sim.cruise - Config.START_SPEED) / (Config.MAX_SPEED - Config.START_SPEED)
+    camera.CFrame = CFrame.lookAt(Vector3.new(camX, camHeight + 9.2, z + 13.5), Vector3.new(camX, camHeight + 3, z - 22))
 end
 
 RunService:BindToRenderStep("CoinRunner", Enum.RenderPriority.Camera.Value + 1, function(dt)
@@ -337,7 +331,7 @@ RunService:BindToRenderStep("CoinRunner", Enum.RenderPriority.Camera.Value + 1, 
         handle(event)
     end
     world:update(dt, mode == "pause")
-    runner:update(dt, sim, world:toWorld(sim.z), mode)
+    runner:update(dt, sim, world:toWorld(sim.viewZ), mode)
     updateCamera(dt)
     hud:updateRun(if mode == "run" then dt else 0, sim)
 end)

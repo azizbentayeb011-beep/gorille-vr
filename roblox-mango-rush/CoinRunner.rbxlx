@@ -54,7 +54,8 @@ Config.CAR_LENGTH = 40
 Config.RAMP_LENGTH = 16
 Config.LOW_TOP = 3.5
 Config.HIGH_BOTTOM = 3.2
-Config.HIGH_TOP = 9
+Config.HIGH_TOP = 6 -- assez bas pour sauter par-dessus
+Config.BARRIER_LENGTH = 5 -- assez epais pour courir dessus
 
 -- Skate (bouclier)
 Config.BOARD_TIME = 30
@@ -114,7 +115,7 @@ local LOW_COIN, HIGH_COIN = 1.6, 4.7 -- hauteur des pieces a sauter / sous lesqu
 local STUMBLE_TIME = 6
 local TRAIN_APPROACH = 0.5 -- un train mobile avance de 0.5 stud par stud couru
 local TRAIN_WAKE = 200 -- il demarre quand le joueur est a cette distance
-local HALF_WIDTH = { train = 4, ramp = 4, low = 3.5, high = 3.5 }
+local HALF_WIDTH = { train = 4, ramp = 4, low = 4, high = 4 }
 
 -- opts : rng() -> [0,1[ ; durations = {repel=..}; boards = nombre de skates
 function Sim.new(config, opts)
@@ -126,6 +127,9 @@ function Sim.new(config, opts)
 
     -- time est le minuteur : il s'arrete des que dead est vrai
     self.time, self.z = 0, 0
+    self.lastX, self.lastY, self.lastZ = 0, 0, 0
+    self.viewX, self.viewY, self.viewZ = 0, 0, 0
+    self.clean, self.stopped = 0, false -- minuteur : temps sans toucher une piece
     self.cruise, self.speed = config.START_SPEED, config.START_SPEED -- vitesse normale, vitesse reelle
     self.lane, self.x, self.y, self.vy = 0, 0, 0, 0
     self.grounded, self.sinceGround, self.jumpBuffer = true, 0, 0
@@ -180,9 +184,9 @@ end
 function Sim:addBarrier(lane, z)
     local c = self.cfg
     if self.rng() < 0.55 then
-        return self:addObstacle("low", lane, z, 1.5, 0, c.LOW_TOP)
+        return self:addObstacle("low", lane, z, c.BARRIER_LENGTH, 0, c.LOW_TOP)
     end
-    return self:addObstacle("high", lane, z, 1.5, c.HIGH_BOTTOM, c.HIGH_TOP)
+    return self:addObstacle("high", lane, z, c.BARRIER_LENGTH, c.HIGH_BOTTOM, c.HIGH_TOP)
 end
 
 -- Pieces en travers du chemin : il faut sauter ou glisser, comme une barriere
@@ -471,10 +475,13 @@ function Sim:touchCoin(p)
         return
     end
     self:emit("coin", p)
-    if self.board > 0 then
+    if self.stopped then
+        return -- le minuteur est deja arrete : plus rien a perdre
+    elseif self.board > 0 then
         self:breakBoard()
     else
-        self:die("coin")
+        self.stopped = true -- le minuteur s'arrete, la course continue
+        self:emit("timerStop")
     end
 end
 
@@ -518,6 +525,9 @@ end
 function Sim:tick(dt)
     local c = self.cfg
     self.time += dt
+    if not self.stopped then
+        self.clean += dt
+    end
     self.cruise = math.min(c.MAX_SPEED, c.START_SPEED + self.time * c.ACCEL)
     self.speed = self.cruise * (if self.powers.slow > 0 then c.SLOW_FACTOR else 1)
     local prevZ = self.z
@@ -582,8 +592,14 @@ function Sim:step(dt)
     self.accumulator += math.min(dt, 0.25)
     while self.accumulator >= STEP and not self.dead do
         self.accumulator -= STEP
+        self.lastX, self.lastY, self.lastZ = self.x, self.y, self.z
         self:tick(STEP)
     end
+    -- position affichee : entre les deux derniers pas, pour que rien ne tremble
+    local a = if self.dead then 1 else self.accumulator / STEP
+    self.viewX = self.lastX + (self.x - self.lastX) * a
+    self.viewY = self.lastY + (self.y - self.lastY) * a
+    self.viewZ = self.lastZ + (self.z - self.lastZ) * a
     for i = #self.obstacles, 1, -1 do
         local o = self.obstacles[i]
         if self:nearOf(o) + o.len < self.z - 40 then
@@ -991,7 +1007,6 @@ local function playSound(name, pitch)
 end
 
 -- ===== Deroulement =====
-local shake = 0
 
 local function setState(data)
     if data then
@@ -1016,7 +1031,7 @@ end
 local function finish()
     mode = "over"
     hud:showOver(sim)
-    local data, isRecord = remotes.EndRun:InvokeServer(math.floor(sim.time * 100))
+    local data, isRecord = remotes.EndRun:InvokeServer(math.floor(sim.clean * 100))
     setState(data)
     if data then
         hud:setRecord(isRecord, data.BestTime)
@@ -1194,6 +1209,8 @@ local function handle(event)
     elseif kind == "coin" then
         playSound("coin", 0.6)
         runner:effect("coin")
+    elseif kind == "timerStop" then
+        hud:say("Pièce touchée ! Minuteur arrêté", 2)
     elseif kind == "land" then
         runner:effect("land")
     elseif kind == "power" then
@@ -1206,16 +1223,13 @@ local function handle(event)
         hud:say("🛹 Skate !")
     elseif kind == "boardBreak" then
         playSound("hit", 1.2)
-        shake = 1
         hud:say("Sauvé par le skate !")
     elseif kind == "stumble" then
         playSound("hit", 1.5)
-        shake = 0.7
         hud:say("Attention, il arrive !")
     elseif kind == "crash" then
         playSound("hit", 0.8)
-        shake = 1.5
-        hud:say(if sim.deathReason == "coin" then "Pièce touchée !" else "Aïe !")
+        hud:say("Aïe !")
         local crashed = sim
         task.delay(1.1, function()
             if sim == crashed and mode == "run" then
@@ -1226,14 +1240,14 @@ local function handle(event)
 end
 
 -- ===== Camera et boucle principale =====
-local camHeight, camX, camRoll = 0, 0, 0
+local camHeight, camX = 0, 0
 
 local function updateCamera(dt)
     local camera = workspace.CurrentCamera
     if not camera then
         return
     end
-    local z = world:toWorld(sim.z)
+    local z = world:toWorld(sim.viewZ)
     local portrait = camera.ViewportSize.Y > camera.ViewportSize.X
     camera.CameraType = Enum.CameraType.Scriptable
     if mode == "menu" then
@@ -1244,15 +1258,11 @@ local function updateCamera(dt)
         camera.CFrame = CFrame.lookAt(eye, Vector3.new(0, 2, z))
         return
     end
-    camHeight += (sim.y - camHeight) * math.min(1, dt * 7)
-    camX += (sim.x * 0.75 - camX) * math.min(1, dt * 14)
-    shake = math.max(0, shake - dt * 3)
-    local jitter = Vector3.new(math.random() - 0.5, math.random() - 0.5, 0) * shake
-    camera.FieldOfView = (if portrait then 86 else 64) + 8 * (sim.speed - Config.START_SPEED) / (Config.MAX_SPEED - Config.START_SPEED)
-    local eye = Vector3.new(camX, camHeight + 9.2, z + 13.5) + jitter
-    -- la camera penche dans les virages
-    camRoll += ((sim.lane * Config.LANE_WIDTH - sim.x) * -0.009 - camRoll) * math.min(1, dt * 8)
-    camera.CFrame = CFrame.lookAt(eye, Vector3.new(camX, camHeight + 3, z - 22)) * CFrame.Angles(0, 0, camRoll)
+    -- stable : elle glisse doucement, sans se pencher ni trembler
+    camHeight += (sim.viewY - camHeight) * (1 - math.exp(-dt * 6))
+    camX += (sim.viewX * 0.55 - camX) * (1 - math.exp(-dt * 8))
+    camera.FieldOfView = (if portrait then 86 else 64) + 8 * (sim.cruise - Config.START_SPEED) / (Config.MAX_SPEED - Config.START_SPEED)
+    camera.CFrame = CFrame.lookAt(Vector3.new(camX, camHeight + 9.2, z + 13.5), Vector3.new(camX, camHeight + 3, z - 22))
 end
 
 RunService:BindToRenderStep("CoinRunner", Enum.RenderPriority.Camera.Value + 1, function(dt)
@@ -1263,7 +1273,7 @@ RunService:BindToRenderStep("CoinRunner", Enum.RenderPriority.Camera.Value + 1, 
         handle(event)
     end
     world:update(dt, mode == "pause")
-    runner:update(dt, sim, world:toWorld(sim.z), mode)
+    runner:update(dt, sim, world:toWorld(sim.viewZ), mode)
     updateCamera(dt)
     hud:updateRun(if mode == "run" then dt else 0, sim)
 end)
@@ -2170,14 +2180,15 @@ end
 
 function Hud:updateRun(dt, sim)
     self:animate(dt)
-    local hundredths = math.floor(sim.time * 100)
+    local hundredths = math.floor(sim.clean * 100)
     self.timer.Text = self.cfg.formatTime(hundredths)
-    -- rouge et fige quand c'est perdu, jaune quand le record est battu
-    if sim.dead and not self.stopped then
+    local stopped = sim.stopped or sim.dead
+    -- rouge et fige apres une piece, jaune quand le record est battu
+    if stopped and not self.stopped then
         bounce(self.timerPop, 1.25)
     end
-    self.stopped = sim.dead
-    self.timerBox.BackgroundColor3 = if sim.dead then RED else PANEL
+    self.stopped = stopped
+    self.timerBox.BackgroundColor3 = if stopped then RED else PANEL
     self.timer.TextColor3 = if self.bestTime > 0 and hundredths > self.bestTime then YELLOW else WHITE
     self.boardText.setText("🛹 " .. sim.boards)
     self.boardButton.Visible = sim.boards > 0 and sim.board <= 0
@@ -2306,8 +2317,8 @@ function Hud:show(name)
 end
 
 function Hud:showOver(sim)
-    local hundredths = math.floor(sim.time * 100)
-    self.overTitle.Text = if sim.deathReason == "coin" then "Pièce touchée !" elseif sim.deathReason == "caught" then "Attrapé !" else "Aïe !"
+    local hundredths = math.floor(sim.clean * 100)
+    self.overTitle.Text = if sim.deathReason == "caught" then "Attrapé !" else "Aïe !"
     self.overScore.Text = self.cfg.formatTime(hundredths)
     self.overInfo.Text = "+" .. Hud.format(hundredths * self.cfg.COINS_PER_SECOND // 100)
     self.overRecord.Text = ""
@@ -2608,7 +2619,7 @@ return Human
             <string name="Source"><![CDATA[--[[
     COIN RUNNER - style des mouvements
     Choisit la pose selon la course et ajoute ce qui rend le perso leger :
-    figures en l'air, bond de cote, amorti a l'atterrissage, inclinaison en ressort.
+    figures en l'air, bond de cote, amorti a l'atterrissage, inclinaison douce.
     Meme logique que la classe Moves de web/humain.js.
 ]]
 local Human = require(script.Parent:WaitForChild("Human"))
@@ -2635,15 +2646,15 @@ function Moves:update(human, dt, sim, mode, gravity)
     local menu = mode == "menu"
     local flying = sim.powers.jet > 0
     local boarding = sim.board > 0 and not flying
-    local gap = if menu or sim.dead then 0 else sim.lane * 9 - sim.x
+    local gap = if menu or sim.dead then 0 else sim.lane * 9 - sim.viewX
 
-    -- inclinaison : un ressort, qui depasse un peu avant de revenir
+    -- inclinaison : douce, sans rebond
     local steps = math.max(1, math.ceil(dt * 120))
     for _ = 1, steps do
-        self.leanSpeed += ((gap * 0.055 - self.lean) * 260 - self.leanSpeed * 21) * dt / steps
+        self.leanSpeed += ((gap * 0.035 - self.lean) * 200 - self.leanSpeed * 29) * dt / steps
         self.lean += self.leanSpeed * dt / steps
     end
-    self.dash = math.clamp(gap / 9, -1, 1)
+    self.dash += (math.clamp(gap / 9, -1, 1) - self.dash) * (1 - math.exp(-dt * 12))
 
     -- figures
     local airborne = not (menu or sim.dead or flying or sim.grounded)
@@ -2705,7 +2716,7 @@ function Moves:update(human, dt, sim, mode, gravity)
     if state == "run" or state == "skate" then
         local d, a = self.dash, math.abs(self.dash)
         -- bond de cote
-        add.up = (if state == "run" then 1.8 else 0.5) * a * (1 - a)
+        add.up = (if state == "run" then 0.6 else 0.15) * a
         add.outL, add.outR = 0.5 * a, 0.5 * a
         add.bend, add.look = -0.14 * d, -0.25 * d
         -- amorti
@@ -2908,8 +2919,8 @@ function Runner:update(dt, sim, worldZ, mode)
     end
 
     local lift = if boarding then 0.62 * K else 0
-    self.fx.CFrame = CFrame.new(sim.x, sim.y + (if sim.grounded then 0.8 else 2), worldZ)
-    local base = CFrame.new(sim.x, sim.y + lift, worldZ) * CFrame.Angles(0, -moves.lean, -moves.lean * 0.6)
+    self.fx.CFrame = CFrame.new(sim.viewX, sim.viewY + (if sim.grounded then 0.8 else 2), worldZ)
+    local base = CFrame.new(sim.viewX, sim.viewY + lift, worldZ) * CFrame.Angles(0, -moves.lean, -moves.lean * 0.6)
     if mode == "menu" then
         base *= CFrame.Angles(0, math.pi, 0)
     end
@@ -2939,7 +2950,7 @@ function Runner:update(dt, sim, worldZ, mode)
             end
         end
     end
-    show(self.skate, boarding, CFrame.new(sim.x, sim.y + 0.54 * K, worldZ) * CFrame.Angles(0, -moves.lean * 1.6, -moves.lean * 1.2) * moves:spinBoard())
+    show(self.skate, boarding, CFrame.new(sim.viewX, sim.viewY + 0.54 * K, worldZ) * CFrame.Angles(0, -moves.lean * 1.6, -moves.lean * 1.2) * moves:spinBoard())
     show(self.jet, flying, human.bones.spine and human.bones.spine * CFrame.new(0, 0.65 * K, -0.2 * K))
 end
 
@@ -3606,32 +3617,43 @@ local BUILDERS = {
             end
         end)
     end,
+    -- barrieres larges : on peut sauter par-dessus ou courir sur le plateau
     low = function(cfg)
         return model(function(m)
-            local h = cfg.LOW_TOP
-            stripes(m, 7.2, 1.1, h - 0.6, -0.55)
-            stripes(m, 7.2, 0.7, h - 2, -0.55)
+            local h, len = cfg.LOW_TOP, cfg.BARRIER_LENGTH
+            part(m, Vector3.new(8.6, 0.35, len), at(0, h - 0.175, -len / 2), C(150, 112, 72), M.WoodPlanks)
+            for _, z in { -0.2, 0.2 - len } do
+                stripes(m, 8.6, 1.1, h - 0.95, z)
+                stripes(m, 8.6, 0.7, h - 2.3, z)
+            end
             for side = -1, 1, 2 do
-                for lean = -1, 1, 2 do
-                    part(m, Vector3.new(0.35, h, 0.35), at(side * 2.8, h / 2, -0.8 - lean * 0.45) * CFrame.Angles(lean * 0.25, 0, 0), C(120, 122, 126), M.Metal)
+                for _, z in { -0.55, 0.55 - len } do
+                    part(m, Vector3.new(0.4, h - 0.35, 0.4), at(side * 3.9, (h - 0.35) / 2, z), C(120, 122, 126), M.Metal)
                 end
-                part(m, Vector3.new(1.1, 0.5, 1.9), at(side * 2.8, 0.25, -0.8), C(96, 82, 58), M.Fabric) -- sac de sable
-                cylinder(m, 0.7, 0.5, at(side * 2.8, h + 0.1, -0.7) * CFrame.Angles(math.pi / 2, 0, 0), C(255, 160, 30), M.Neon)
+                part(m, Vector3.new(0.9, 0.5, len - 0.6), at(side * 3.7, 0.25, -len / 2), C(96, 82, 58), M.Fabric) -- sac de sable
+                cylinder(m, 0.3, 0.6, at(side * 3.9, h - 0.95, 0.15) * CFrame.Angles(0, math.pi / 2, 0), C(255, 160, 30), M.Neon)
             end
         end)
     end,
     high = function(cfg)
         return model(function(m)
-            local b, t = cfg.HIGH_BOTTOM, cfg.HIGH_TOP
-            part(m, Vector3.new(7.2, t - b - 1.3, 0.4), at(0, (b + 1.3 + t) / 2, -0.75), C(28, 66, 118), M.Metal)
-            detail(m, Vector3.new(7.4, 0.25, 0.6), at(0, t, -0.75), STEEL, M.Metal)
-            stripes(m, 7.2, 1.2, b + 0.6, -0.65)
-            -- fleche vers le bas : il faut glisser
-            detail(m, Vector3.new(0.5, 2.2, 0.1), at(0, 7.1, -0.5), C(226, 226, 220), M.SmoothPlastic)
+            local b, t, len = cfg.HIGH_BOTTOM, cfg.HIGH_TOP, cfg.BARRIER_LENGTH
+            part(m, Vector3.new(8.6, 0.35, len), at(0, t - 0.175, -len / 2), STEEL, M.DiamondPlate)
+            for _, z in { -0.2, 0.2 - len } do
+                part(m, Vector3.new(8.6, t - b - 1.15, 0.4), at(0, (b + 0.8 + t - 0.35) / 2, z), C(28, 66, 118), M.Metal)
+                stripes(m, 8.6, 0.8, b + 0.4, z)
+            end
+            -- fleches : on passe dessus ou dessous
             for side = -1, 1, 2 do
-                detail(m, Vector3.new(0.5, 1.7, 0.1), at(side * 0.55, 6.4, -0.48) * CFrame.Angles(0, 0, -side * 0.75), C(226, 226, 220), M.SmoothPlastic)
-                part(m, Vector3.new(0.5, t, 0.5), at(side * 3.8, t / 2, -0.75), C(108, 112, 116), M.Metal)
-                part(m, Vector3.new(1.3, 0.5, 1.5), at(side * 3.8, 0.25, -0.75), C(140, 136, 128), M.Concrete)
+                local x, y = side * 1.6, (b + 0.8 + t - 0.35) / 2
+                detail(m, Vector3.new(0.3, 1.3, 0.1), at(x, y, 0.05), C(226, 226, 220), M.SmoothPlastic)
+                for tip = -1, 1, 2 do
+                    detail(m, Vector3.new(0.3, 0.85, 0.1), at(x + tip * 0.27, y + side * 0.38, 0.07) * CFrame.Angles(0, 0, side * tip * 0.75), C(226, 226, 220), M.SmoothPlastic)
+                end
+                for _, z in { -0.5, 0.5 - len } do
+                    part(m, Vector3.new(0.45, t - 0.35, 0.45), at(side * 4.05, (t - 0.35) / 2, z), C(108, 112, 116), M.Metal)
+                end
+                part(m, Vector3.new(0.8, 0.5, len), at(side * 4.05, 0.25, -len / 2), C(140, 136, 128), M.Concrete)
             end
         end)
     end,
@@ -3706,7 +3728,7 @@ end
 
 function World:placeObstacle(view)
     local o = view.obj
-    view.inst:PivotTo(CFrame.new(o.lane * self.cfg.LANE_WIDTH, 0, self:toWorld(self.sim:nearOf(o))))
+    view.inst:PivotTo(CFrame.new(o.lane * self.cfg.LANE_WIDTH, 0, self:toWorld(self.sim:nearOf(o, self.sim.viewZ))))
 end
 
 function World:remove(o)
@@ -3739,13 +3761,13 @@ end
 function World:update(dt, paused)
     local sim = self.sim
     local rebased = false
-    if sim.z - self.origin > REBASE then
+    if sim.viewZ - self.origin > REBASE then
         self.origin += REBASE
         rebased = true
     end
 
     -- le decor tourne en boucle
-    local first = math.floor(sim.z / CHUNK) - 1
+    local first = math.floor(sim.viewZ / CHUNK) - 1
     for i = first, first + CHUNKS - 1 do
         local chunk = self.chunks[i % CHUNKS + 1]
         if chunk.index ~= i or rebased then
@@ -3762,7 +3784,7 @@ function World:update(dt, paused)
         if o.kind == "coin" or o.kind == "power" then
             local pos = Vector3.new(o.lane * lw, o.y, self:toWorld(o.z))
             if o.push > 0 then -- repoussee : elle part en l'air, loin du joueur
-                pos += Vector3.new((if pos.X < sim.x then -1 else 1) * o.push * 10, o.push * 16, -o.push * 14)
+                pos += Vector3.new((if pos.X < sim.viewX then -1 else 1) * o.push * 10, o.push * 16, -o.push * 14)
             end
             local cf = CFrame.new(pos) * CFrame.Angles(0, now * 3 - o.z * 0.05, 0)
             if o.kind == "coin" then
@@ -3792,9 +3814,10 @@ function World:updateGuard(dt)
         return
     end
     -- il court a cote du joueur pour ne pas le cacher
-    local side = if sim.x > 2 then -1 else 1
+    local side = if sim.viewX > 2 then -1 else 1
+    self.guardSide = (self.guardSide or 1) + (side - (self.guardSide or 1)) * (1 - math.exp(-dt * 6)) -- passe de l'autre cote en douceur
     local back = 24 - self.guardNear * 20
-    local base = CFrame.new(sim.x + side * 3.6, 0, self:toWorld(sim.z - back)) * CFrame.Angles(0, if sim.dead then side * 0.8 else 0, 0)
+    local base = CFrame.new(sim.viewX + self.guardSide * 3.6, 0, self:toWorld(sim.viewZ - back)) * CFrame.Angles(0, if sim.dead then side * 0.8 else 0, 0)
     self.guardPhase += dt * 13
     self.guard:blend(if sim.dead then Human.POSES.idle(self.guardPhase * 0.1) else Human.POSES.run(self.guardPhase, 0.5), dt, if sim.dead then 8 else 40)
     self.guard:place(base)

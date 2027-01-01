@@ -33,24 +33,24 @@ local function test(name, fn)
 end
 
 test("la barriere basse tue, sauf si on saute", function()
-    local s = empty(newSim(1)); s:addObstacle("low", 0, 45, 1.5, 0, Config.LOW_TOP)
+    local s = empty(newSim(1)); s:addObstacle("low", 0, 45, Config.BARRIER_LENGTH, 0, Config.LOW_TOP)
     run(s, 2); assert(s.dead)
-    s = empty(newSim(1)); s:addObstacle("low", 0, 45, 1.5, 0, Config.LOW_TOP)
+    s = empty(newSim(1)); s:addObstacle("low", 0, 45, Config.BARRIER_LENGTH, 0, Config.LOW_TOP)
     run(s, 0.75); s:jump(); run(s, 1); assert(not s.dead)
 end)
 
-test("la barriere haute tue, sauf si on glisse", function()
+test("la barriere haute tue, sauf si on glisse ou si on saute", function()
     for _, mode in { "rien", "saut", "glisse" } do
-        local s = empty(newSim(1)); s:addObstacle("high", 0, 45, 1.5, Config.HIGH_BOTTOM, Config.HIGH_TOP)
+        local s = empty(newSim(1)); s:addObstacle("high", 0, 45, Config.BARRIER_LENGTH, Config.HIGH_BOTTOM, Config.HIGH_TOP)
         run(s, 0.75)
         if mode == "saut" then s:jump() elseif mode == "glisse" then s:slide() end
-        run(s, 1); assert(s.dead == (mode ~= "glisse"), mode)
+        run(s, 1); assert(s.dead == (mode == "rien"), mode)
     end
 end)
 
 test("on se pose sur une barriere, et on peut en resauter sur un train", function()
     local function pose(kind, bottom, top, sneakers)
-        local s = empty(newSim(1)); s:addObstacle(kind, 0, 60, 1.5, bottom, top)
+        local s = empty(newSim(1)); s:addObstacle(kind, 0, 60, Config.BARRIER_LENGTH, bottom, top)
         if sneakers then s.powers.sneakers = 8 end
         -- retombe pile sur la barriere
         s.z, s.y, s.vy, s.grounded = 57, top + 1.5, -25, false
@@ -67,6 +67,19 @@ test("on se pose sur une barriere, et on peut en resauter sur un train", functio
     s = pose("high", Config.HIGH_BOTTOM, Config.HIGH_TOP)
     assert(not s.dead and s.y == Config.HIGH_TOP, s.y)
     run(s, 1); assert(not s.dead and s.y == 0)
+end)
+
+test("toutes les barrieres se sautent, a toutes les vitesses", function()
+    for _, kind in { "low", "high" } do
+        for _, age in { 0, 60, 200 } do
+            local top = if kind == "low" then Config.LOW_TOP else Config.HIGH_TOP
+            local s = empty(newSim(1)); s.time = age
+            run(s, 0.1)
+            s:addObstacle(kind, 0, s.z + s.speed * 0.3, Config.BARRIER_LENGTH, if kind == "low" then 0 else Config.HIGH_BOTTOM, top)
+            s:jump(); run(s, 1.2)
+            assert(not s.dead and s.y == 0, kind .. " " .. age)
+        end
+    end
 end)
 
 test("la rampe mene sur le toit, puis on retombe", function()
@@ -102,15 +115,19 @@ test("un train mobile rencontre le joueur a z et s'avance", function()
     assert(s.dead and math.abs(s.z - 100) < 1, s.z)
 end)
 
-test("toucher une piece arrete le minuteur et finit la course", function()
-    local s = empty(newSim(1)); s:addPickup("coin", 0, 45, 2.5); run(s, 3)
-    assert(s.dead and s.deathReason == "coin" and s.time > 0.8 and s.time < 1.1, s.time)
-    local t = s.time; run(s, 2); assert(s.time == t)
+test("toucher une piece arrete le minuteur mais la course continue", function()
+    local s = empty(newSim(1, 1)); s:addPickup("coin", 0, 45, 2.5); run(s, 3)
+    assert(not s.dead and s.stopped and s.clean > 0.8 and s.clean < 1.1, s.clean)
+    local t, z = s.clean, s.z
+    s:useBoard(); s:addPickup("coin", 0, s.z + 30, 2.5); run(s, 2)
+    assert(s.clean == t and s.z > z and not s.dead and s.board > 0, "le skate ne casse plus")
+    s:addObstacle("train", 0, s.z + 20, 40, 0, 11); s.board = 0; run(s, 2)
+    assert(s.dead and s.clean == t)
 end)
 
 test("une piece dans un autre couloir ne touche pas", function()
     local s = empty(newSim(1)); s:addPickup("coin", 1, 45, 2.5); s:addPickup("coin", -1, 45, 2.5)
-    run(s, 2); assert(not s.dead)
+    run(s, 2); assert(not s.stopped)
 end)
 
 test("piece basse : sauter ; pieces hautes : glisser", function()
@@ -121,15 +138,15 @@ test("piece basse : sauter ; pieces hautes : glisser", function()
             assert(s:addCoinHurdle(0, 45) == case[1])
             run(s, 0.75)
             if mode == "saut" then s:jump() elseif mode == "glisse" then s:slide() end
-            run(s, 1); assert(s.dead == (mode ~= case[2]), case[1] .. " " .. mode)
+            run(s, 1); assert(s.stopped == (mode ~= case[2]), case[1] .. " " .. mode)
         end
     end
 end)
 
 test("anti-aimant, skate et jetpack protegent des pieces", function()
-    local s = empty(newSim(1)); s.powers.repel = 8; s:addPickup("coin", 0, 60, 2.5); run(s, 2); assert(not s.dead)
-    s = empty(newSim(1, 1)); s:useBoard(); s:addPickup("coin", 0, 45, 2.5); run(s, 2); assert(not s.dead and s.board == 0)
-    s = empty(newSim(1)); s.powers.jet = 6; s:addPickup("coin", 0, 90, 2.5); run(s, 3); assert(not s.dead)
+    local s = empty(newSim(1)); s.powers.repel = 8; s:addPickup("coin", 0, 60, 2.5); run(s, 2); assert(not s.stopped)
+    s = empty(newSim(1, 1)); s:useBoard(); s:addPickup("coin", 0, 45, 2.5); run(s, 2); assert(not s.stopped and s.board == 0)
+    s = empty(newSim(1)); s.powers.jet = 6; s:addPickup("coin", 0, 90, 2.5); run(s, 3); assert(not s.stopped)
 end)
 
 test("ralenti : moins vite, mais le minuteur reste normal", function()
@@ -141,7 +158,7 @@ end)
 local function playBot(seed, seconds, delay)
     local s = newSim(seed)
     local handled, current, passed
-    while s.time < seconds and not s.dead do
+    while s.time < seconds and not s.dead and not s.stopped do
         local row
         for _, r in s.pathLog do
             if r.z + 2 > s.z then row = r; break end
@@ -169,9 +186,9 @@ for _, delay in { 0, 0.3 } do
         local died = 0
         for seed = 1, 100 do
             local s = playBot(seed, 300, delay)
-            if s.dead then
+            if s.dead or s.stopped then
                 died += 1
-                print(("  graine %d : mort a z=%.0f t=%.0f couloir=%d y=%.1f (%s)"):format(seed, s.z, s.time, s.lane, s.y, s.deathReason))
+                print(("  graine %d : mort a z=%.0f t=%.0f couloir=%d y=%.1f (%s)"):format(seed, s.z, s.time, s.lane, s.y, s.deathReason or "piece"))
             end
         end
         assert(died == 0, died .. " morts")

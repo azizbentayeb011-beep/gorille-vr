@@ -2,7 +2,7 @@
 
 Une course sans fin dans le style de Subway Surfers, mais a l'envers : il faut
 **esquiver les pieces** le plus longtemps possible. Un minuteur tourne en haut a gauche ;
-toucher une piece l'arrete et la partie est finie. Tu joues un
+toucher une piece l'arrete, mais la course continue jusqu'au prochain choc. Tu joues un
 personnage humain anime.
 
 ## Lancer le jeu
@@ -31,9 +31,9 @@ Pour tester la sauvegarde et le classement dans Studio, publie le jeu, puis acti
 ## Regles
 
 - Le minuteur part au debut de la partie. Ton record, c'est ton meilleur temps.
-- Toucher une piece : perdu. Saute les pieces basses, glisse sous les hautes, change de
+- Toucher une piece : le minuteur s'arrete, mais tu continues a courir. Saute les pieces basses, glisse sous les hautes, change de
   voie devant les murs de pieces. Il y a toujours un passage.
-- Chaque seconde tenue rapporte 5 pieces a depenser dans la boutique.
+- Chaque seconde au minuteur rapporte 5 pieces a depenser dans la boutique.
 - Percuter un obstacle de face : perdu. Cogner un cote : tu trebuches, et si tu
   recommences dans les 6 secondes, le gardien t'attrape.
 - Les rampes jaunes menent sur le toit des trains.

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Coin Runner</title>
-<meta name="claude:search" content="Coin Runner, un jeu de course sans fin en 3D dans le style de Subway Surfers, mais à l'envers : il faut esquiver les pièces. On change de voie, on saute et on glisse entre les trains pendant qu'un minuteur tourne. Toucher une pièce l'arrête. Interface cartoon, clavier ou doigt.">
+<meta name="claude:search" content="Coin Runner, un jeu de course sans fin en 3D dans le style de Subway Surfers, mais à l'envers : il faut esquiver les pièces. On change de voie, on saute et on glisse entre les trains pendant qu'un minuteur tourne. Toucher une pièce arrête le minuteur, mais la course continue. Interface cartoon, clavier ou doigt.">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
 <style>
 @font-face{font-family:Titre;src:url(titre.woff2)}
@@ -109,7 +109,7 @@ ol li:nth-child(1) b{background:#ffd02c}ol li:nth-child(2) b{background:#d6deec}
 <section class="ecran t" id="pausee" hidden><div class="pan"><h2 class="bleu">Pause</h2>
   <div class="duo"><button class="vert" id="continuer">Continuer</button><button class="rouge" id="abandon">Abandonner</button></div></div></section>
 
-<section class="ecran t" id="fin" hidden><div class="pan"><h2 class="rouge" id="raison">Pièce touchée !</h2>
+<section class="ecran t" id="fin" hidden><div class="pan"><h2 class="rouge" id="raison">Aïe !</h2>
   <div id="temps">0:00.00</div><div class="pilule"><span class="piece"></span><b id="gain">+0</b></div><div id="detail"></div>
   <div class="duo"><button class="vert" id="rejouer">Rejouer</button><button class="bleu" data-va="menu">Menu</button></div></div></section>
 

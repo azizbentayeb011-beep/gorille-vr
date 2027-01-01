@@ -89,6 +89,7 @@ async function start() {
   scene.background = cube.texture;
 
   const sunDir = new T.Vector3(.8, .5, -.35).normalize();
+  const sunRight = new T.Vector3(0, 1, 0).cross(sunDir).normalize(), sunUp = sunDir.clone().cross(sunRight);
   const sun = new T.DirectionalLight('#ffb070', 3.4);
   sun.castShadow = true;
   Object.assign(sun.shadow.camera, { left: -95, right: 95, top: 95, bottom: -95, far: 420 });
@@ -145,7 +146,7 @@ async function start() {
       d.visible = true;
       d.size = size;
       d.material.color.set(color);
-      d.position.set(sim.x, sim.y + (size > 2 ? .3 : 2.5), worldZ(sim.z));
+      d.position.set(sim.viewX, sim.viewY + (size > 2 ? .3 : 2.5), worldZ(sim.viewZ));
       d.v.set(Math.random() - .5, Math.random() * .8, Math.random() - .5).multiplyScalar(speed);
       d.v.z -= sim.dead ? 0 : sim.speed * .9;
     }
@@ -153,8 +154,8 @@ async function start() {
 
   // ===== Etat =====
   let mode = 'menu', sim, origin = 0, views = new Map(), pool = {}, baked = {};
-  let guardNear = 0, guardPhase = 0, fallen = 0, shake = 0, overIn = 0;
-  let camH = 0, camX = 0, camRoll = 0, wordLeft = 0;
+  let guardNear = 0, guardSide = 1, guardPhase = 0, fallen = 0, overIn = 0;
+  let camH = 0, camX = 0, wordLeft = 0;
   const worldZ = z => origin - z;
 
   function newSim() {
@@ -253,9 +254,9 @@ async function start() {
   }
   let shownTime = '';
   function updateHud(dt) {
-    const h = Math.floor(sim.time * 100), text = clock(h);
+    const h = Math.floor(sim.clean * 100), text = clock(h);
     if (text !== shownTime) $('chrono').lastElementChild.textContent = shownTime = text;
-    $('chrono').classList.toggle('stop', sim.dead);
+    $('chrono').classList.toggle('stop', sim.stopped || sim.dead);
     $('chrono').style.color = save.times[0] && h > save.times[0] ? '#ffd02c' : '#fff';
     $('skate').hidden = !(sim.boards > 0 && sim.board <= 0);
     if ($('skate').textContent !== `🛹 ${sim.boards}`) $('skate').textContent = `🛹 ${sim.boards}`;
@@ -283,13 +284,13 @@ async function start() {
   }
   function finish() {
     mode = 'over';
-    const h = Math.floor(sim.time * 100), won = Math.floor(h * Config.COINS_PER_SECOND / 100);
+    const h = Math.floor(sim.clean * 100), won = Math.floor(h * Config.COINS_PER_SECOND / 100);
     const best = save.times[0] ?? 0;
     save.coins += won;
     save.times = [...save.times, h].sort((a, b) => b - a).slice(0, 8);
     store();
     sendBest();
-    $('raison').textContent = { coin: 'Pièce touchée !', caught: 'Attrapé !' }[sim.deathReason] ?? (sim.dead ? 'Aïe !' : 'Terminé');
+    $('raison').textContent = sim.deathReason === 'caught' ? 'Attrapé !' : sim.dead ? 'Aïe !' : 'Terminé';
     $('temps').textContent = clock(h);
     $('gain').textContent = '+' + number(won);
     $('detail').textContent = h > best ? 'Nouveau record !' : 'Record : ' + clock(best);
@@ -346,14 +347,15 @@ async function start() {
     spawn: o => spawn(o),
     remove: o => { const v = views.get(o.id); if (v) { release(v); views.delete(o.id); } },
     coin: () => { sound(900, 160, .5, 'triangle', .25); burst(30, '#ffcd50', 14, 1.4); },
+    timerStop: () => { say('Pièce touchée ! Minuteur arrêté', 2); },
     land: () => burst(6, '#b8a898', 5, 2.2),
     power: o => { const p = Config.POWERS.find(p => p.id === o.power); sound(400, 1100, .3); say(`${p.icon} ${p.name} !`); },
     jump: () => sound(260, 520, .15, 'sine', .15),
     roll: () => sound(420, 140, .2, 'sine', .15),
     board: () => { sound(500, 900, .2); say('🛹 Skate !'); },
-    boardBreak: () => { sound(180, 50, .35, 'sawtooth', .2); shake = 1; say('Sauvé par le skate !'); },
-    stumble: () => { sound(160, 70, .25, 'sawtooth', .18); shake = .7; say('Attention, il arrive !'); },
-    crash: () => { sound(140, 40, .5, 'sawtooth', .22); shake = 1.5; overIn = 1.1; say(sim.deathReason === 'coin' ? 'Pièce touchée !' : 'Aïe !'); },
+    boardBreak: () => { sound(180, 50, .35, 'sawtooth', .2); say('Sauvé par le skate !'); },
+    stumble: () => { sound(160, 70, .25, 'sawtooth', .18); say('Attention, il arrive !'); },
+    crash: () => { sound(140, 40, .5, 'sawtooth', .22); overIn = 1.1; say('Aïe !'); },
   };
 
   // ===== Image par image =====
@@ -361,20 +363,20 @@ async function start() {
   const at = (x, y, z, ry = 0, rz = 0) => base.compose(P.set(x, y, z), Qn.setFromEuler(E.set(0, ry, rz)), ONE);
 
   function updateWorld(dt) {
-    if (sim.z - origin > 3600) origin += 3600;
-    const first = Math.floor(sim.z / CHUNK) - 1;
+    if (sim.viewZ - origin > 3600) origin += 3600;
+    const first = Math.floor(sim.viewZ / CHUNK) - 1;
     for (let i = first; i < first + CHUNKS; i++) chunks[((i % CHUNKS) + CHUNKS) % CHUNKS].position.z = worldZ(i * CHUNK);
     let n = 0;
     const now = performance.now() / 1000;
     for (const { o, inst } of views.values()) {
       if (o.kind === 'coin') {
         let x = o.lane * LW, y = o.y, z = worldZ(o.z);
-        if (o.push > 0) { x += (x < sim.x ? -1 : 1) * o.push * 10; y += o.push * 16; z -= o.push * 14; }
+        if (o.push > 0) { x += (x < sim.viewX ? -1 : 1) * o.push * 10; y += o.push * 16; z -= o.push * 14; }
         if (n < 400) { I.copy(at(x, y, z, now * 3 - o.z * .05)); for (const m of coinGroup) m.setMatrixAt(n, I); n++; }
       } else if (o.kind === 'power') {
         inst.position.set(o.lane * LW, o.y + Math.sin(now * 4) * .4, worldZ(o.z));
         inst.rotation.y = now * 3;
-      } else inst.position.set(o.lane * LW, 0, worldZ(sim.nearOf(o)));
+      } else inst.position.set(o.lane * LW, 0, worldZ(sim.nearOf(o, sim.viewZ)));
     }
     for (const m of coinGroup) { m.count = n; m.instanceMatrix.needsUpdate = true; }
 
@@ -383,25 +385,26 @@ async function start() {
     guardNear = Math.max(0, Math.min(1, guardNear + (wanted ? dt * 2.5 : -dt)));
     guard.group.visible = guardNear > 0;
     if (guardNear > 0) {
-      const side = sim.x > 2 ? -1 : 1;
+      const side = sim.viewX > 2 ? -1 : 1;
+      guardSide += (side - guardSide) * (1 - Math.exp(-dt * 6)); // passe de l'autre cote en douceur
       guardPhase += dt * 13;
       guard.blend(sim.dead ? POSES.idle(guardPhase * .1) : POSES.run(guardPhase, .5), dt, sim.dead ? 8 : 40);
-      guard.place(at(sim.x + side * 3.6, 0, worldZ(sim.z - 24 + guardNear * 20), sim.dead ? side * .8 : 0));
+      guard.place(at(sim.viewX + guardSide * 3.6, 0, worldZ(sim.viewZ - 24 + guardNear * 20), sim.dead ? side * .8 : 0));
     }
   }
 
   function updateRunner(dt) {
-    const flying = sim.powers.jet > 0, boarding = sim.board > 0 && !flying, z = worldZ(sim.z), menu = mode === 'menu';
+    const flying = sim.powers.jet > 0, boarding = sim.board > 0 && !flying, z = worldZ(sim.viewZ), menu = mode === 'menu';
     if (dt) moves.update(runner, dt, sim, menu, Config.GRAVITY);
     let fixed = null;
     if (flying) fixed = 2.6;
     else if (sim.dead && !menu) { fixed = Math.max(.42, 2.7 - fallen * 7); fallen += dt; }
     else if (sim.roll > 0 && sim.grounded && !boarding) fixed = .58;
     const { lean } = moves;
-    runner.place(at(sim.x, sim.y + (boarding ? .62 * K : 0), z, menu ? Math.PI : -lean, -lean * .6).multiply(moves.spinBody(runner.scale)), fixed, moves.float);
+    runner.place(at(sim.viewX, sim.viewY + (boarding ? .62 * K : 0), z, menu ? Math.PI : -lean, -lean * .6).multiply(moves.spinBody(runner.scale)), fixed, moves.float);
     runner.group.visible = !(sim.invuln > 0 && !sim.dead && Math.floor(performance.now() / 83) % 3 === 0);
     skate.visible = boarding;
-    skate.matrix.copy(at(sim.x, sim.y + .54 * K, z, -lean * 1.6, -lean * 1.2)).multiply(moves.spinBoard());
+    skate.matrix.copy(at(sim.viewX, sim.viewY + .54 * K, z, -lean * 1.6, -lean * 1.2)).multiply(moves.spinBoard());
     jet.visible = flying;
     if (flying) {
       jet.matrix.copy(runner.bones.spine).multiply(new T.Matrix4().makeTranslation(0, .65 * K, -.2 * K));
@@ -419,7 +422,7 @@ async function start() {
   }
 
   function updateCamera(dt) {
-    const z = worldZ(sim.z), portrait = innerHeight > innerWidth;
+    const z = worldZ(sim.viewZ), portrait = innerHeight > innerWidth;
     if (mode === 'menu') {
       const a = Math.sin(performance.now() / 2500) * .35;
       camera.fov = portrait ? 70 : 50;
@@ -427,18 +430,18 @@ async function start() {
       camera.position.set(Math.sin(a) * 14, 4.2, z + Math.cos(a) * 14);
       camera.lookAt(0, 2, z);
     } else {
-      camH += (sim.y - camH) * Math.min(1, dt * 7);
-      camX += (sim.x * .75 - camX) * Math.min(1, dt * 14);
-      shake = Math.max(0, shake - dt * 3);
-      camera.fov = (portrait ? 86 : 64) + 8 * (sim.speed - 45) / 65;
-      camera.position.set(camX + (Math.random() - .5) * shake, camH + 9.2 + (Math.random() - .5) * shake, z + 13.5);
+      // stable : elle glisse doucement, sans se pencher ni trembler
+      camH += (sim.viewY - camH) * (1 - Math.exp(-dt * 6));
+      camX += (sim.viewX * .55 - camX) * (1 - Math.exp(-dt * 8));
+      camera.fov = (portrait ? 86 : 64) + 8 * (sim.cruise - 45) / 65;
+      camera.position.set(camX, camH + 9.2, z + 13.5);
       camera.lookAt(camX, camH + 3, z - 22);
-      camRoll += ((sim.lane * LW - sim.x) * -.009 - camRoll) * Math.min(1, dt * 8);
-      camera.rotateZ(camRoll);
     }
     camera.updateProjectionMatrix();
-    // l'ombre suit par grands pas pour ne pas trembler
-    sun.target.position.set(0, 0, Math.round((z - 62) / 4) * 4);
+    // l'ombre avance pile d'un pixel d'ombre a la fois, sinon ses bords scintillent
+    const texel = 190 / sun.shadow.mapSize.x, c = P.set(0, 0, z - 62);
+    const u = Math.round(c.dot(sunRight) / texel) * texel - c.dot(sunRight), v = Math.round(c.dot(sunUp) / texel) * texel - c.dot(sunUp);
+    sun.target.position.copy(c).addScaledVector(sunRight, u).addScaledVector(sunUp, v);
     sun.position.copy(sun.target.position).addScaledVector(sunDir, 200);
   }
 

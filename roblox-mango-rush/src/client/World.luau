@@ -556,32 +556,43 @@ local BUILDERS = {
             end
         end)
     end,
+    -- barrieres larges : on peut sauter par-dessus ou courir sur le plateau
     low = function(cfg)
         return model(function(m)
-            local h = cfg.LOW_TOP
-            stripes(m, 7.2, 1.1, h - 0.6, -0.55)
-            stripes(m, 7.2, 0.7, h - 2, -0.55)
+            local h, len = cfg.LOW_TOP, cfg.BARRIER_LENGTH
+            part(m, Vector3.new(8.6, 0.35, len), at(0, h - 0.175, -len / 2), C(150, 112, 72), M.WoodPlanks)
+            for _, z in { -0.2, 0.2 - len } do
+                stripes(m, 8.6, 1.1, h - 0.95, z)
+                stripes(m, 8.6, 0.7, h - 2.3, z)
+            end
             for side = -1, 1, 2 do
-                for lean = -1, 1, 2 do
-                    part(m, Vector3.new(0.35, h, 0.35), at(side * 2.8, h / 2, -0.8 - lean * 0.45) * CFrame.Angles(lean * 0.25, 0, 0), C(120, 122, 126), M.Metal)
+                for _, z in { -0.55, 0.55 - len } do
+                    part(m, Vector3.new(0.4, h - 0.35, 0.4), at(side * 3.9, (h - 0.35) / 2, z), C(120, 122, 126), M.Metal)
                 end
-                part(m, Vector3.new(1.1, 0.5, 1.9), at(side * 2.8, 0.25, -0.8), C(96, 82, 58), M.Fabric) -- sac de sable
-                cylinder(m, 0.7, 0.5, at(side * 2.8, h + 0.1, -0.7) * CFrame.Angles(math.pi / 2, 0, 0), C(255, 160, 30), M.Neon)
+                part(m, Vector3.new(0.9, 0.5, len - 0.6), at(side * 3.7, 0.25, -len / 2), C(96, 82, 58), M.Fabric) -- sac de sable
+                cylinder(m, 0.3, 0.6, at(side * 3.9, h - 0.95, 0.15) * CFrame.Angles(0, math.pi / 2, 0), C(255, 160, 30), M.Neon)
             end
         end)
     end,
     high = function(cfg)
         return model(function(m)
-            local b, t = cfg.HIGH_BOTTOM, cfg.HIGH_TOP
-            part(m, Vector3.new(7.2, t - b - 1.3, 0.4), at(0, (b + 1.3 + t) / 2, -0.75), C(28, 66, 118), M.Metal)
-            detail(m, Vector3.new(7.4, 0.25, 0.6), at(0, t, -0.75), STEEL, M.Metal)
-            stripes(m, 7.2, 1.2, b + 0.6, -0.65)
-            -- fleche vers le bas : il faut glisser
-            detail(m, Vector3.new(0.5, 2.2, 0.1), at(0, 7.1, -0.5), C(226, 226, 220), M.SmoothPlastic)
+            local b, t, len = cfg.HIGH_BOTTOM, cfg.HIGH_TOP, cfg.BARRIER_LENGTH
+            part(m, Vector3.new(8.6, 0.35, len), at(0, t - 0.175, -len / 2), STEEL, M.DiamondPlate)
+            for _, z in { -0.2, 0.2 - len } do
+                part(m, Vector3.new(8.6, t - b - 1.15, 0.4), at(0, (b + 0.8 + t - 0.35) / 2, z), C(28, 66, 118), M.Metal)
+                stripes(m, 8.6, 0.8, b + 0.4, z)
+            end
+            -- fleches : on passe dessus ou dessous
             for side = -1, 1, 2 do
-                detail(m, Vector3.new(0.5, 1.7, 0.1), at(side * 0.55, 6.4, -0.48) * CFrame.Angles(0, 0, -side * 0.75), C(226, 226, 220), M.SmoothPlastic)
-                part(m, Vector3.new(0.5, t, 0.5), at(side * 3.8, t / 2, -0.75), C(108, 112, 116), M.Metal)
-                part(m, Vector3.new(1.3, 0.5, 1.5), at(side * 3.8, 0.25, -0.75), C(140, 136, 128), M.Concrete)
+                local x, y = side * 1.6, (b + 0.8 + t - 0.35) / 2
+                detail(m, Vector3.new(0.3, 1.3, 0.1), at(x, y, 0.05), C(226, 226, 220), M.SmoothPlastic)
+                for tip = -1, 1, 2 do
+                    detail(m, Vector3.new(0.3, 0.85, 0.1), at(x + tip * 0.27, y + side * 0.38, 0.07) * CFrame.Angles(0, 0, side * tip * 0.75), C(226, 226, 220), M.SmoothPlastic)
+                end
+                for _, z in { -0.5, 0.5 - len } do
+                    part(m, Vector3.new(0.45, t - 0.35, 0.45), at(side * 4.05, (t - 0.35) / 2, z), C(108, 112, 116), M.Metal)
+                end
+                part(m, Vector3.new(0.8, 0.5, len), at(side * 4.05, 0.25, -len / 2), C(140, 136, 128), M.Concrete)
             end
         end)
     end,
@@ -656,7 +667,7 @@ end
 
 function World:placeObstacle(view)
     local o = view.obj
-    view.inst:PivotTo(CFrame.new(o.lane * self.cfg.LANE_WIDTH, 0, self:toWorld(self.sim:nearOf(o))))
+    view.inst:PivotTo(CFrame.new(o.lane * self.cfg.LANE_WIDTH, 0, self:toWorld(self.sim:nearOf(o, self.sim.viewZ))))
 end
 
 function World:remove(o)
@@ -689,13 +700,13 @@ end
 function World:update(dt, paused)
     local sim = self.sim
     local rebased = false
-    if sim.z - self.origin > REBASE then
+    if sim.viewZ - self.origin > REBASE then
         self.origin += REBASE
         rebased = true
     end
 
     -- le decor tourne en boucle
-    local first = math.floor(sim.z / CHUNK) - 1
+    local first = math.floor(sim.viewZ / CHUNK) - 1
     for i = first, first + CHUNKS - 1 do
         local chunk = self.chunks[i % CHUNKS + 1]
         if chunk.index ~= i or rebased then
@@ -712,7 +723,7 @@ function World:update(dt, paused)
         if o.kind == "coin" or o.kind == "power" then
             local pos = Vector3.new(o.lane * lw, o.y, self:toWorld(o.z))
             if o.push > 0 then -- repoussee : elle part en l'air, loin du joueur
-                pos += Vector3.new((if pos.X < sim.x then -1 else 1) * o.push * 10, o.push * 16, -o.push * 14)
+                pos += Vector3.new((if pos.X < sim.viewX then -1 else 1) * o.push * 10, o.push * 16, -o.push * 14)
             end
             local cf = CFrame.new(pos) * CFrame.Angles(0, now * 3 - o.z * 0.05, 0)
             if o.kind == "coin" then
@@ -742,9 +753,10 @@ function World:updateGuard(dt)
         return
     end
     -- il court a cote du joueur pour ne pas le cacher
-    local side = if sim.x > 2 then -1 else 1
+    local side = if sim.viewX > 2 then -1 else 1
+    self.guardSide = (self.guardSide or 1) + (side - (self.guardSide or 1)) * (1 - math.exp(-dt * 6)) -- passe de l'autre cote en douceur
     local back = 24 - self.guardNear * 20
-    local base = CFrame.new(sim.x + side * 3.6, 0, self:toWorld(sim.z - back)) * CFrame.Angles(0, if sim.dead then side * 0.8 else 0, 0)
+    local base = CFrame.new(sim.viewX + self.guardSide * 3.6, 0, self:toWorld(sim.viewZ - back)) * CFrame.Angles(0, if sim.dead then side * 0.8 else 0, 0)
     self.guardPhase += dt * 13
     self.guard:blend(if sim.dead then Human.POSES.idle(self.guardPhase * 0.1) else Human.POSES.run(self.guardPhase, 0.5), dt, if sim.dead then 8 else 40)
     self.guard:place(base)

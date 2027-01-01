@@ -4,7 +4,7 @@ const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 export const Config = {
   LANE_WIDTH: 9, VIEW: 450, START_SPEED: 45, MAX_SPEED: 110, ACCEL: 0.4,
   LANE_CHANGE_SPEED: 64, GRAVITY: 122, JUMP: 43, SUPER_JUMP: 59, ROLL_TIME: 0.6, JET_HEIGHT: 28,
-  TRAIN_HEIGHT: 11, CAR_LENGTH: 40, RAMP_LENGTH: 16, LOW_TOP: 3.5, HIGH_BOTTOM: 3.2, HIGH_TOP: 9,
+  TRAIN_HEIGHT: 11, CAR_LENGTH: 40, RAMP_LENGTH: 16, LOW_TOP: 3.5, HIGH_BOTTOM: 3.2, HIGH_TOP: 6, BARRIER_LENGTH: 5,
   BOARD_TIME: 30, BOARD_PRICE: 300, START_BOARDS: 3, MAX_LEVEL: 5, SLOW_FACTOR: 0.65, COINS_PER_SECOND: 5,
   POWERS: [
     { id: 'repel', name: 'Anti-aimant', icon: '🧲', desc: 'Repousse les pièces', base: 8, perLevel: 2, price: 250 },
@@ -17,7 +17,7 @@ export const Config = {
 const STEP = 1 / 120, STEP_UP = 2, PLAYER_HALF = 1.05, STAND_HEIGHT = 4.2, ROLL_HEIGHT = 2;
 const COIN_RADIUS = 1.15, LOW_COIN = 1.6, HIGH_COIN = 4.7, STUMBLE_TIME = 6;
 const TRAIN_APPROACH = 0.5, TRAIN_WAKE = 200;
-const HALF_WIDTH = { train: 4, ramp: 4, low: 3.5, high: 3.5 };
+const HALF_WIDTH = { train: 4, ramp: 4, low: 4, high: 4 };
 
 function surfaceOf(o, near, z) {
   return o.kind === 'ramp' ? o.top * clamp((z - near) / o.len, 0, 1) : o.top;
@@ -30,7 +30,8 @@ export class Sim {
   constructor(config, { rng, durations, boards = 0 }) {
     Object.assign(this, {
       cfg: config, rng, durations, boards,
-      time: 0, z: 0, cruise: config.START_SPEED, speed: config.START_SPEED,
+      lastX: 0, lastY: 0, lastZ: 0, viewX: 0, viewY: 0, viewZ: 0,
+      time: 0, clean: 0, stopped: false, z: 0, cruise: config.START_SPEED, speed: config.START_SPEED,
       lane: 0, x: 0, y: 0, vy: 0, grounded: true, sinceGround: 0, jumpBuffer: 0,
       roll: 0, invuln: 0, stumble: 0, board: 0,
       powers: { repel: 0, sneakers: 0, slow: 0, jet: 0 },
@@ -56,8 +57,8 @@ export class Sim {
   }
   addBarrier(lane, z) {
     const c = this.cfg;
-    if (this.rng() < 0.55) return this.addObstacle('low', lane, z, 1.5, 0, c.LOW_TOP);
-    return this.addObstacle('high', lane, z, 1.5, c.HIGH_BOTTOM, c.HIGH_TOP);
+    if (this.rng() < 0.55) return this.addObstacle('low', lane, z, c.BARRIER_LENGTH, 0, c.LOW_TOP);
+    return this.addObstacle('high', lane, z, c.BARRIER_LENGTH, c.HIGH_BOTTOM, c.HIGH_TOP);
   }
   addCoinHurdle(lane, z) {
     if (this.rng() < 0.5) {
@@ -231,13 +232,15 @@ export class Sim {
     }
     if (touched && this.invuln <= 0) {
       this.emit('coin', touched);
+      if (this.stopped) return; // le minuteur est deja arrete : plus rien a perdre
       if (this.board > 0) this.breakBoard();
-      else this.die('coin'); // le minuteur s'arrete ici
+      else { this.stopped = true; this.emit('timerStop'); } // la course continue
     }
   }
   tick(dt) {
     const c = this.cfg, P = this.powers;
     this.time += dt;
+    if (!this.stopped) this.clean += dt; // minuteur : temps sans toucher une piece
     this.cruise = Math.min(c.MAX_SPEED, c.START_SPEED + this.time * c.ACCEL);
     this.speed = this.cruise * (P.slow > 0 ? c.SLOW_FACTOR : 1);
     const prevZ = this.z;
@@ -275,7 +278,16 @@ export class Sim {
   }
   step(dt) {
     this.accumulator += Math.min(dt, 0.25);
-    while (this.accumulator >= STEP && !this.dead) { this.accumulator -= STEP; this.tick(STEP); }
+    while (this.accumulator >= STEP && !this.dead) {
+      this.accumulator -= STEP;
+      this.lastX = this.x; this.lastY = this.y; this.lastZ = this.z;
+      this.tick(STEP);
+    }
+    // position affichee : entre les deux derniers pas, pour que rien ne tremble
+    const a = this.dead ? 1 : this.accumulator / STEP;
+    this.viewX = this.lastX + (this.x - this.lastX) * a;
+    this.viewY = this.lastY + (this.y - this.lastY) * a;
+    this.viewZ = this.lastZ + (this.z - this.lastZ) * a;
     for (let i = this.obstacles.length - 1; i >= 0; i--) {
       const o = this.obstacles[i];
       if (this.nearOf(o) + o.len < this.z - 40) this.removeObstacle(i);

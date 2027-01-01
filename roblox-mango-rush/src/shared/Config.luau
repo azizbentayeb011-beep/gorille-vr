@@ -28,7 +28,8 @@ Config.CAR_LENGTH = 40
 Config.RAMP_LENGTH = 16
 Config.LOW_TOP = 3.5
 Config.HIGH_BOTTOM = 3.2
-Config.HIGH_TOP = 9
+Config.HIGH_TOP = 6 -- assez bas pour sauter par-dessus
+Config.BARRIER_LENGTH = 5 -- assez epais pour courir dessus
 
 -- Skate (bouclier)
 Config.BOARD_TIME = 30

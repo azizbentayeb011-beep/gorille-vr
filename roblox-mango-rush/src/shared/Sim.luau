@@ -17,7 +17,7 @@ local LOW_COIN, HIGH_COIN = 1.6, 4.7 -- hauteur des pieces a sauter / sous lesqu
 local STUMBLE_TIME = 6
 local TRAIN_APPROACH = 0.5 -- un train mobile avance de 0.5 stud par stud couru
 local TRAIN_WAKE = 200 -- il demarre quand le joueur est a cette distance
-local HALF_WIDTH = { train = 4, ramp = 4, low = 3.5, high = 3.5 }
+local HALF_WIDTH = { train = 4, ramp = 4, low = 4, high = 4 }
 
 -- opts : rng() -> [0,1[ ; durations = {repel=..}; boards = nombre de skates
 function Sim.new(config, opts)
@@ -29,6 +29,9 @@ function Sim.new(config, opts)
 
     -- time est le minuteur : il s'arrete des que dead est vrai
     self.time, self.z = 0, 0
+    self.lastX, self.lastY, self.lastZ = 0, 0, 0
+    self.viewX, self.viewY, self.viewZ = 0, 0, 0
+    self.clean, self.stopped = 0, false -- minuteur : temps sans toucher une piece
     self.cruise, self.speed = config.START_SPEED, config.START_SPEED -- vitesse normale, vitesse reelle
     self.lane, self.x, self.y, self.vy = 0, 0, 0, 0
     self.grounded, self.sinceGround, self.jumpBuffer = true, 0, 0
@@ -83,9 +86,9 @@ end
 function Sim:addBarrier(lane, z)
     local c = self.cfg
     if self.rng() < 0.55 then
-        return self:addObstacle("low", lane, z, 1.5, 0, c.LOW_TOP)
+        return self:addObstacle("low", lane, z, c.BARRIER_LENGTH, 0, c.LOW_TOP)
     end
-    return self:addObstacle("high", lane, z, 1.5, c.HIGH_BOTTOM, c.HIGH_TOP)
+    return self:addObstacle("high", lane, z, c.BARRIER_LENGTH, c.HIGH_BOTTOM, c.HIGH_TOP)
 end
 
 -- Pieces en travers du chemin : il faut sauter ou glisser, comme une barriere
@@ -374,10 +377,13 @@ function Sim:touchCoin(p)
         return
     end
     self:emit("coin", p)
-    if self.board > 0 then
+    if self.stopped then
+        return -- le minuteur est deja arrete : plus rien a perdre
+    elseif self.board > 0 then
         self:breakBoard()
     else
-        self:die("coin")
+        self.stopped = true -- le minuteur s'arrete, la course continue
+        self:emit("timerStop")
     end
 end
 
@@ -421,6 +427,9 @@ end
 function Sim:tick(dt)
     local c = self.cfg
     self.time += dt
+    if not self.stopped then
+        self.clean += dt
+    end
     self.cruise = math.min(c.MAX_SPEED, c.START_SPEED + self.time * c.ACCEL)
     self.speed = self.cruise * (if self.powers.slow > 0 then c.SLOW_FACTOR else 1)
     local prevZ = self.z
@@ -485,8 +494,14 @@ function Sim:step(dt)
     self.accumulator += math.min(dt, 0.25)
     while self.accumulator >= STEP and not self.dead do
         self.accumulator -= STEP
+        self.lastX, self.lastY, self.lastZ = self.x, self.y, self.z
         self:tick(STEP)
     end
+    -- position affichee : entre les deux derniers pas, pour que rien ne tremble
+    local a = if self.dead then 1 else self.accumulator / STEP
+    self.viewX = self.lastX + (self.x - self.lastX) * a
+    self.viewY = self.lastY + (self.y - self.lastY) * a
+    self.viewZ = self.lastZ + (self.z - self.lastZ) * a
     for i = #self.obstacles, 1, -1 do
         local o = self.obstacles[i]
         if self:nearOf(o) + o.len < self.z - 40 then

@@ -159,8 +159,8 @@ function Runner:update(dt, sim, worldZ, mode)
     end
 
     local lift = if boarding then 0.62 * K else 0
-    self.fx.CFrame = CFrame.new(sim.x, sim.y + (if sim.grounded then 0.8 else 2), worldZ)
-    local base = CFrame.new(sim.x, sim.y + lift, worldZ) * CFrame.Angles(0, -moves.lean, -moves.lean * 0.6)
+    self.fx.CFrame = CFrame.new(sim.viewX, sim.viewY + (if sim.grounded then 0.8 else 2), worldZ)
+    local base = CFrame.new(sim.viewX, sim.viewY + lift, worldZ) * CFrame.Angles(0, -moves.lean, -moves.lean * 0.6)
     if mode == "menu" then
         base *= CFrame.Angles(0, math.pi, 0)
     end
@@ -190,7 +190,7 @@ function Runner:update(dt, sim, worldZ, mode)
             end
         end
     end
-    show(self.skate, boarding, CFrame.new(sim.x, sim.y + 0.54 * K, worldZ) * CFrame.Angles(0, -moves.lean * 1.6, -moves.lean * 1.2) * moves:spinBoard())
+    show(self.skate, boarding, CFrame.new(sim.viewX, sim.viewY + 0.54 * K, worldZ) * CFrame.Angles(0, -moves.lean * 1.6, -moves.lean * 1.2) * moves:spinBoard())
     show(self.jet, flying, human.bones.spine and human.bones.spine * CFrame.new(0, 0.65 * K, -0.2 * K))
 end
 

@@ -1,7 +1,7 @@
 --[[
     COIN RUNNER - style des mouvements
     Choisit la pose selon la course et ajoute ce qui rend le perso leger :
-    figures en l'air, bond de cote, amorti a l'atterrissage, inclinaison en ressort.
+    figures en l'air, bond de cote, amorti a l'atterrissage, inclinaison douce.
     Meme logique que la classe Moves de web/humain.js.
 ]]
 local Human = require(script.Parent:WaitForChild("Human"))
@@ -28,15 +28,15 @@ function Moves:update(human, dt, sim, mode, gravity)
     local menu = mode == "menu"
     local flying = sim.powers.jet > 0
     local boarding = sim.board > 0 and not flying
-    local gap = if menu or sim.dead then 0 else sim.lane * 9 - sim.x
+    local gap = if menu or sim.dead then 0 else sim.lane * 9 - sim.viewX
 
-    -- inclinaison : un ressort, qui depasse un peu avant de revenir
+    -- inclinaison : douce, sans rebond
     local steps = math.max(1, math.ceil(dt * 120))
     for _ = 1, steps do
-        self.leanSpeed += ((gap * 0.055 - self.lean) * 260 - self.leanSpeed * 21) * dt / steps
+        self.leanSpeed += ((gap * 0.035 - self.lean) * 200 - self.leanSpeed * 29) * dt / steps
         self.lean += self.leanSpeed * dt / steps
     end
-    self.dash = math.clamp(gap / 9, -1, 1)
+    self.dash += (math.clamp(gap / 9, -1, 1) - self.dash) * (1 - math.exp(-dt * 12))
 
     -- figures
     local airborne = not (menu or sim.dead or flying or sim.grounded)
@@ -98,7 +98,7 @@ function Moves:update(human, dt, sim, mode, gravity)
     if state == "run" or state == "skate" then
         local d, a = self.dash, math.abs(self.dash)
         -- bond de cote
-        add.up = (if state == "run" then 1.8 else 0.5) * a * (1 - a)
+        add.up = (if state == "run" then 0.6 else 0.15) * a
         add.outL, add.outR = 0.5 * a, 0.5 * a
         add.bend, add.look = -0.14 * d, -0.25 * d
         -- amorti

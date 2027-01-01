@@ -124,14 +124,14 @@ export class Moves {
   update(human, dt, sim, menu, gravity) {
     this.time += dt;
     const flying = sim.powers.jet > 0, boarding = sim.board > 0 && !flying;
-    const gap = menu || sim.dead ? 0 : sim.lane * 9 - sim.x;
-    // inclinaison : un ressort, qui depasse un peu avant de revenir
+    const gap = menu || sim.dead ? 0 : sim.lane * 9 - sim.viewX;
+    // inclinaison : douce, sans rebond
     const steps = Math.max(1, Math.ceil(dt * 120));
     for (let i = 0; i < steps; i++) {
-      this.leanSpeed += ((gap * .055 - this.lean) * 260 - this.leanSpeed * 21) * dt / steps;
+      this.leanSpeed += ((gap * .035 - this.lean) * 200 - this.leanSpeed * 29) * dt / steps;
       this.lean += this.leanSpeed * dt / steps;
     }
-    this.dash = Math.max(-1, Math.min(1, gap / 9));
+    this.dash += (Math.max(-1, Math.min(1, gap / 9)) - this.dash) * (1 - Math.exp(-dt * 12));
 
     // figures
     const airborne = !(menu || sim.dead || flying || sim.grounded);
@@ -175,7 +175,7 @@ export class Moves {
     const add = {};
     if (state === 'run' || state === 'skate') {
       const d = this.dash, a = Math.abs(d), soft = this.land ** 2;
-      add.up = (state === 'run' ? 1.8 : .5) * a * (1 - a); // bond de cote
+      add.up = (state === 'run' ? .6 : .15) * a; // bond de cote
       add.outL = add.outR = .5 * a;
       add.bend = -.14 * d;
       add.look = -.25 * d;
