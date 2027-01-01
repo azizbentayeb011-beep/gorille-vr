@@ -40,6 +40,10 @@ Config.START_SPEED = 45
 Config.MAX_SPEED = 110
 Config.ACCEL = 0.4 -- vitesse gagnee chaque seconde
 
+-- Sons : les fichiers du dossier "sons" une fois envoyes sur ton compte Roblox.
+-- Mets leurs numeros ici (exemple : steps = { 123, 456 }). Vide = sons de base de Roblox.
+Config.SOUND_IDS = { steps = {}, roof = {}, jump = {}, land = {}, roll = {}, coin = {} }
+
 -- Mouvements
 Config.LANE_CHANGE_SPEED = 64
 Config.GRAVITY = 122
@@ -1013,6 +1017,31 @@ end
 
 sounds.steps.Looped = true -- bruits de pas, allumes seulement quand il court au sol
 
+-- Tes propres sons (Config.SOUND_IDS) remplacent ceux de Roblox
+local custom = {}
+for name, ids in Config.SOUND_IDS do
+    custom[name] = {}
+    for _, id in ids do
+        local sound = Instance.new("Sound")
+        sound.SoundId, sound.Volume = "rbxassetid://" .. id, if name == "steps" or name == "roof" then 0.6 else 0.9
+        sound.Parent = SoundService
+        table.insert(custom[name], sound)
+    end
+end
+
+local function playCustom(name, pitch)
+    local list = custom[name]
+    if not list or #list == 0 then
+        return false
+    end
+    -- jamais deux fois le meme de suite
+    local sound = table.remove(list, math.random(1, math.max(1, #list - 1)))
+    table.insert(list, sound)
+    sound.PlaybackSpeed = (pitch or 1) * (0.95 + math.random() * 0.1)
+    SoundService:PlayLocalSound(sound)
+    return true
+end
+
 local function playSound(name, pitch)
     sounds[name].PlaybackSpeed = pitch or 1
     SoundService:PlayLocalSound(sounds[name])
@@ -1046,7 +1075,23 @@ local function endIntro()
     end
 end
 
-local function play()
+-- Touche R : nouvelle partie tout de suite, le temps en cours est garde
+local play
+local function restart()
+    if mode == "intro" then
+        endIntro()
+    elseif mode == "run" or mode == "pause" then
+        local time = math.floor(sim.clean * 100)
+        task.spawn(function()
+            setState(remotes.EndRun:InvokeServer(time))
+        end)
+        begin()
+    else
+        play()
+    end
+end
+
+function play()
     if mode == "run" or mode == "pause" or mode == "intro" then
         return
     end
@@ -1174,6 +1219,10 @@ UserInputService.InputBegan:Connect(function(input, processed)
     if processed then
         return
     end
+    if input.KeyCode == K.R or input.KeyCode == K.ButtonY then
+        restart()
+        return
+    end
     if mode == "intro" then
         if input.KeyCode == K.Space or input.KeyCode == K.Return or input.KeyCode == K.ButtonA then
             endIntro()
@@ -1250,19 +1299,25 @@ local function handle(event)
     elseif kind == "remove" then
         world:remove(obj)
     elseif kind == "coin" then
-        playSound("coin", 1.5) -- tintement, puis choc
-        playSound("hit", 1.8)
+        if not playCustom("coin") then
+            playSound("coin", 1.5) -- tintement, puis choc
+            playSound("hit", 1.8)
+        end
         runner:effect("coin")
     elseif kind == "timerStop" then
         hud:say("Pièce touchée ! Minuteur arrêté", 2)
     elseif kind == "land" then
-        playSound("land")
+        if not playCustom("land") then
+            playSound("land", 0.95 + math.random() * 0.1)
+        end
         runner:effect("land")
     elseif kind == "power" then
         playSound("power", 0.7)
         hud:say(POWER_NAMES[obj.power])
     elseif kind == "jump" or kind == "roll" then
-        playSound(kind)
+        if not playCustom(kind) then
+            playSound(kind, 0.95 + math.random() * 0.1)
+        end
     elseif kind == "board" then
         playSound("power", 1.3)
         hud:say("🛹 Skate !")
@@ -1317,6 +1372,7 @@ local function updateCamera(dt)
     camera.CFrame = CFrame.lookAt(Vector3.new(camX, camHeight + 9.2, z + 13.5), Vector3.new(camX, camHeight + 3, z - 22))
 end
 
+local lastStride = 0
 local INTRO_SOUNDS = {
     ting = { "coin", 1.4 }, wave = { "roll", 0.4 }, start = { "roll", 1.2 }, title = { "hit", 0.7 },
 }
@@ -1342,7 +1398,15 @@ RunService:BindToRenderStep("CoinRunner", Enum.RenderPriority.Camera.Value + 1, 
     world:update(step, mode == "pause")
     runner:update(step, sim, world:toWorld(sim.viewZ), if intro and intro.still then "menu" else mode, intro and intro.yaw)
     local running = (mode == "run" or (intro and not intro.still)) and sim.grounded and not sim.dead and sim.roll <= 0 and sim.board <= 0
-    if sounds.steps.Playing ~= (running == true) then
+    if #custom.steps > 0 then -- un son par pas : le pied touche juste avant que les jambes se croisent
+        local stride = math.floor((runner.moves.phase + 0.5) / math.pi)
+        if running and stride ~= lastStride then
+            if not (sim.viewY > 1 and playCustom("roof")) then
+                playCustom("steps")
+            end
+        end
+        lastStride = stride
+    elseif sounds.steps.Playing ~= (running == true) then
         sounds.steps.Playing = running == true
     end
     sounds.steps.PlaybackSpeed = 1.5 + sim.speed / 110

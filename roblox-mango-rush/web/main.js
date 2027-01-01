@@ -37,32 +37,38 @@ function sound(from, to, time, type = 'square', volume = .08) {
   o.stop(t + time);
 }
 
-// Souffle filtre : pas, air, frottements
-let grain;
-function noise(from, to, time, volume, width = 1) {
-  if (!audio) return;
-  if (!grain) {
-    grain = audio.createBuffer(1, audio.sampleRate, audio.sampleRate);
-    const d = grain.getChannelData(0);
-    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+// Vrais enregistrements (voir sons/LICENCE.txt), prets avant la premiere course
+const SAMPLES = { pas: 6, bois: 4, saut: 2, chute: 2, glisse: 0, piece: 0 }, samples = {}, lastPick = {};
+const files = Object.entries(SAMPLES).flatMap(([name, n]) => (n ? Array.from({ length: n }, (_, i) => name + (i + 1)) : [name]))
+  .map(file => [file, fetch(`./sons/${file}.wav`).then(r => (r.ok ? r.arrayBuffer() : null)).catch(() => null)]);
+async function decodeSamples() {
+  for (const [file, loading] of files.splice(0)) {
+    const bytes = await loading;
+    if (bytes) samples[file] = await audio.decodeAudioData(bytes).catch(() => null);
   }
-  const n = audio.createBufferSource(), f = audio.createBiquadFilter(), g = audio.createGain(), t = audio.currentTime;
-  n.buffer = grain;
-  f.type = 'bandpass';
-  f.Q.value = width;
-  f.frequency.setValueAtTime(from, t);
-  f.frequency.exponentialRampToValueAtTime(to, t + time);
-  g.gain.setValueAtTime(volume, t);
-  g.gain.exponentialRampToValueAtTime(.001, t + time);
-  n.connect(f).connect(g).connect(audio.destination);
-  n.start(t, Math.random() * .6);
-  n.stop(t + time);
 }
-// Un pas dans le gravier : un choc sourd et un crissement, un peu different a chaque fois
-function footstep() {
-  const k = .9 + Math.random() * .25;
-  sound(150 * k, 55, .09, 'sine', .3);
-  noise(1500 * k, 700, .07, .3, .8);
+// Joue un enregistrement : jamais deux fois le meme de suite, hauteur et force un peu differentes
+function sample(name, volume = 1, rate = 1, side = 0) {
+  if (!audio) return;
+  let file = name;
+  if (SAMPLES[name]) {
+    let n = Math.floor(Math.random() * SAMPLES[name]);
+    if (n === lastPick[name]) n = (n + 1) % SAMPLES[name];
+    lastPick[name] = n;
+    file += n + 1;
+  }
+  if (!samples[file]) return;
+  const s = audio.createBufferSource(), g = audio.createGain();
+  s.buffer = samples[file];
+  s.playbackRate.value = rate * (.95 + Math.random() * .1);
+  g.gain.value = volume * (.85 + Math.random() * .15);
+  s.connect(g);
+  if (side && audio.createStereoPanner) {
+    const p = audio.createStereoPanner();
+    p.pan.value = side;
+    g.connect(p).connect(audio.destination);
+  } else g.connect(audio.destination);
+  s.start();
 }
 
 // ===== Chargement =====
@@ -183,7 +189,7 @@ async function start() {
 
   // ===== Etat =====
   let mode = 'menu', intro = null, sim, origin = 0, views = new Map(), pool = {}, baked = {};
-  let guardNear = 0, guardSide = 1, guardPhase = 0, fallen = 0, overIn = 0;
+  let landed = 0, groundY = 0, guardNear = 0, guardSide = 1, guardPhase = 0, fallen = 0, overIn = 0;
   let camH = 0, camX = 0, wordLeft = 0;
   const worldZ = z => origin - z;
 
@@ -304,7 +310,7 @@ async function start() {
     if (mode === 'run' || mode === 'pause' || mode === 'intro') return;
     try {
       if (navigator.audioSession) navigator.audioSession.type = 'playback'; // iPhone : du son meme en mode silencieux
-      audio ??= new AudioContext(); audio.resume();
+      audio ??= new AudioContext(); audio.resume(); decodeSamples();
     } catch { /* sans son */ }
     document.activeElement?.blur();
     if (save.intro) begin(); else startIntro();
@@ -334,16 +340,27 @@ async function start() {
     show('course');
     say('Évite les pièces !', 2.5);
     $('aide').hidden = save.times.length >= 3; // rappel des commandes aux premieres parties
-    $('aide').innerHTML = phone ? 'Glisse ton doigt : ← → voie · ↑ sauter · ↓ glisser<br>Touche 2 fois l\'écran : skate' : '← → changer de voie · ↑ sauter · ↓ glisser<br>E : skate · P : pause';
+    $('aide').innerHTML = phone ? 'Glisse ton doigt : ← → voie · ↑ sauter · ↓ glisser<br>Touche 2 fois l\'écran : skate' : '← → changer de voie · ↑ sauter · ↓ glisser<br>E : skate · P : pause · R : recommencer';
   }
-  function finish() {
-    mode = 'over';
+  // Enregistre le temps de la course
+  function record() {
     const h = Math.floor(sim.clean * 100), won = Math.floor(h * Config.COINS_PER_SECOND / 100);
     const best = save.times[0] ?? 0;
     save.coins += won;
     save.times = [...save.times, h].sort((a, b) => b - a).slice(0, 8);
     store();
     sendBest();
+    return { h, won, best };
+  }
+  // Touche R : nouvelle partie tout de suite, le temps en cours est garde
+  function restart() {
+    if (mode === 'intro') endIntro();
+    else if (mode === 'run' || mode === 'pause') { record(); begin(); }
+    else play();
+  }
+  function finish() {
+    mode = 'over';
+    const { h, won, best } = record();
     $('raison').textContent = sim.deathReason === 'caught' ? 'Attrapé !' : sim.dead ? 'Aïe !' : 'Terminé';
     $('temps').textContent = clock(h);
     $('gain').textContent = '+' + number(won);
@@ -369,6 +386,7 @@ async function start() {
   const KEYS = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'jump', KeyW: 'jump', Space: 'jump', ArrowDown: 'slide', KeyS: 'slide', KeyE: 'board' };
   addEventListener('keydown', e => {
     if (e.target.tagName === 'INPUT') { if (e.key === 'Enter') e.target.blur(); return; }
+    if (e.code === 'KeyR' && !e.ctrlKey && !e.metaKey && !e.altKey) { if (!e.repeat) restart(); return; }
     if (mode === 'intro') {
       if (!e.repeat && ['Space', 'Enter', 'Escape'].includes(e.code)) { e.preventDefault(); endIntro(); }
       return;
@@ -405,13 +423,12 @@ async function start() {
   const on = {
     spawn: o => spawn(o),
     remove: o => { const v = views.get(o.id); if (v) { release(v); views.delete(o.id); } },
-    coin: () => { // tintement de piece, puis buzzer
-      sound(1976, 1970, .12, 'square', .1); sound(2637, 2630, .5, 'triangle', .3); sound(3951, 3940, .35, 'sine', .15); sound(240, 90, .45, 'sawtooth', .14); burst(30, '#ffcd50', 14, 1.4); },
+    coin: () => { sample('piece', .9); burst(30, '#ffcd50', 14, 1.4); },
     timerStop: () => { say('Pièce touchée ! Minuteur arrêté', 2); },
-    land: () => { sound(130, 45, .16, 'sine', .4); noise(900, 300, .14, .35); burst(6, '#b8a898', 5, 2.2); },
+    land: () => { landed = performance.now(); if (sim.board > 0) sample('bois', .9, .85); else { sample('chute', .9); if (sim.y > 1) sample('bois', .6, .9); } burst(6, '#b8a898', 5, 2.2); },
     power: o => { const p = Config.POWERS.find(p => p.id === o.power); sound(400, 1100, .3); say(`${p.icon} ${p.name} !`); },
-    jump: () => { sound(280, 760, .2, 'triangle', .3); noise(500, 2600, .24, .3); },
-    roll: () => { noise(1800, 400, .4, .35); },
+    jump: () => { sample('saut', .9); if (sim.board > 0 || groundY > 1) sample('bois', .6, 1.1); },
+    roll: () => sample('glisse', .75),
     board: () => { sound(500, 900, .2); say('🛹 Skate !'); },
     boardBreak: () => { sound(180, 50, .35, 'sawtooth', .2); say('Sauvé par le skate !'); },
     stumble: () => { sound(160, 70, .25, 'sawtooth', .18); say('Attention, il arrive !'); },
@@ -419,7 +436,7 @@ async function start() {
   };
 
   const introSounds = {
-    ting: () => sound(1500, 1900, .35, 'triangle', .2),
+    ting: () => sample('piece', .6, 1.1),
     vague: () => { sound(60, 150, 1.7, 'sawtooth', .12); sound(90, 220, 1.7, 'triangle', .15); },
     depart: () => sound(200, 900, .35, 'sine', .2),
     titre: () => { sound(220, 55, .6, 'sawtooth', .25); sound(660, 990, .5, 'triangle', .15); },
@@ -470,10 +487,14 @@ async function start() {
 
   function updateRunner(dt) {
     const flying = sim.powers.jet > 0, boarding = sim.board > 0 && !flying, z = worldZ(sim.viewZ), menu = mode === 'menu' || !!intro?.still;
+    if (sim.grounded) groundY = sim.viewY;
     if (dt) {
-      const stride = Math.floor(moves.phase / Math.PI);
+      // le pied touche le sol juste avant que les jambes se croisent
+      const step = () => Math.floor((moves.phase + .5) / Math.PI), stride = step();
       moves.update(runner, dt, sim, menu, Config.GRAVITY);
-      if (moves.state === 'run' && Math.floor(moves.phase / Math.PI) !== stride) footstep();
+      if (moves.state === 'run' && step() !== stride && performance.now() - landed > 130) {
+        sample(sim.viewY > 1 ? 'bois' : 'pas', .6, 1, step() % 2 ? -.18 : .18); // gauche, droite
+      }
     }
     let fixed = null;
     if (flying) fixed = 2.6;

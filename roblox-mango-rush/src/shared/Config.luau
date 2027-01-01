@@ -14,6 +14,10 @@ Config.START_SPEED = 45
 Config.MAX_SPEED = 110
 Config.ACCEL = 0.4 -- vitesse gagnee chaque seconde
 
+-- Sons : les fichiers du dossier "sons" une fois envoyes sur ton compte Roblox.
+-- Mets leurs numeros ici (exemple : steps = { 123, 456 }). Vide = sons de base de Roblox.
+Config.SOUND_IDS = { steps = {}, roof = {}, jump = {}, land = {}, roll = {}, coin = {} }
+
 -- Mouvements
 Config.LANE_CHANGE_SPEED = 64
 Config.GRAVITY = 122

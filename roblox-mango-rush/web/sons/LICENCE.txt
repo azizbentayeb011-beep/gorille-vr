@@ -1,0 +1,5 @@
+Sons mixes pour Coin Runner a partir d'enregistrements CC0 1.0 (domaine public) :
+Kenney (Impact Sounds, RPG Audio) et OpenGameArt, via le paquet npm game-sound-effects 0.2.6.
+pas = course, bois = pas sur les barrieres et les toits, saut, chute = retombee, glisse, piece.
+Pour Roblox : envoie ces fichiers sur create.roblox.com, puis mets leurs numeros dans
+src/shared/Config.luau (Config.SOUND_IDS) : steps = pas, roof = bois, jump = saut, land = chute, roll = glisse, coin = piece.

@@ -27,6 +27,7 @@ Pour tester la sauvegarde et le classement dans Studio, publie le jeu, puis acti
 | Glisser | fleche bas ou S | glisser vers le bas | B |
 | Skate (bouclier) | E | double tape ou bouton | X |
 | Pause | P | bouton II | Start |
+| Recommencer | R | | Y |
 
 ## Regles
 
