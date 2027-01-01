@@ -37,12 +37,22 @@ Config.START_BOARDS = 3
 
 -- Bonus : duree = base + perLevel * niveau
 Config.POWERS = {
-    { Id = "magnet", Name = "Aimant", Icon = "🧲", Desc = "Attire les pièces", Base = 8, PerLevel = 2, Price = 250 },
+    { Id = "repel", Name = "Anti-aimant", Icon = "🧲", Desc = "Repousse les pièces", Base = 8, PerLevel = 2, Price = 250 },
     { Id = "sneakers", Name = "Super baskets", Icon = "👟", Desc = "Saute jusque sur les trains", Base = 8, PerLevel = 2, Price = 250 },
-    { Id = "double", Name = "Score x2", Icon = "x2", Desc = "Double le score", Base = 10, PerLevel = 2.5, Price = 250 },
+    { Id = "slow", Name = "Ralenti", Icon = "🐌", Desc = "La course ralentit", Base = 6, PerLevel = 1, Price = 250 },
     { Id = "jet", Name = "Jetpack", Icon = "🚀", Desc = "Vole au-dessus des trains", Base = 6, PerLevel = 1, Price = 400 },
 }
 Config.MAX_LEVEL = 5
+Config.SLOW_FACTOR = 0.65 -- vitesse pendant le bonus Ralenti
+
+-- Le but : esquiver les pieces. Le temps tenu rapporte de quoi acheter en boutique.
+Config.COINS_PER_SECOND = 5
+
+-- Temps en centiemes de seconde -> "1:05.32"
+function Config.formatTime(hundredths)
+    hundredths = math.floor(hundredths)
+    return string.format("%d:%02d.%02d", hundredths // 6000, hundredths // 100 % 60, hundredths % 100)
+end
 
 function Config.upgradePrice(power, level)
     return power.Price * 2 ^ level

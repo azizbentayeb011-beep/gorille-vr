@@ -63,12 +63,22 @@ Config.START_BOARDS = 3
 
 -- Bonus : duree = base + perLevel * niveau
 Config.POWERS = {
-    { Id = "magnet", Name = "Aimant", Icon = "🧲", Desc = "Attire les pièces", Base = 8, PerLevel = 2, Price = 250 },
+    { Id = "repel", Name = "Anti-aimant", Icon = "🧲", Desc = "Repousse les pièces", Base = 8, PerLevel = 2, Price = 250 },
     { Id = "sneakers", Name = "Super baskets", Icon = "👟", Desc = "Saute jusque sur les trains", Base = 8, PerLevel = 2, Price = 250 },
-    { Id = "double", Name = "Score x2", Icon = "x2", Desc = "Double le score", Base = 10, PerLevel = 2.5, Price = 250 },
+    { Id = "slow", Name = "Ralenti", Icon = "🐌", Desc = "La course ralentit", Base = 6, PerLevel = 1, Price = 250 },
     { Id = "jet", Name = "Jetpack", Icon = "🚀", Desc = "Vole au-dessus des trains", Base = 6, PerLevel = 1, Price = 400 },
 }
 Config.MAX_LEVEL = 5
+Config.SLOW_FACTOR = 0.65 -- vitesse pendant le bonus Ralenti
+
+-- Le but : esquiver les pieces. Le temps tenu rapporte de quoi acheter en boutique.
+Config.COINS_PER_SECOND = 5
+
+-- Temps en centiemes de seconde -> "1:05.32"
+function Config.formatTime(hundredths)
+    hundredths = math.floor(hundredths)
+    return string.format("%d:%02d.%02d", hundredths // 6000, hundredths // 100 % 60, hundredths % 100)
+end
 
 function Config.upgradePrice(power, level)
     return power.Price * 2 ^ level
@@ -99,12 +109,14 @@ local STEP_UP = 2 -- hauteur qu'on peut monter sans se cogner
 local PLAYER_HALF = 1.2
 local STAND_HEIGHT = 5
 local ROLL_HEIGHT = 2.2
+local COIN_RADIUS = 1.15
+local LOW_COIN, HIGH_COIN = 1.6, 4.7 -- hauteur des pieces a sauter / sous lesquelles glisser
 local STUMBLE_TIME = 6
 local TRAIN_APPROACH = 0.5 -- un train mobile avance de 0.5 stud par stud couru
 local TRAIN_WAKE = 200 -- il demarre quand le joueur est a cette distance
 local HALF_WIDTH = { train = 4, ramp = 4, low = 3.5, high = 3.5 }
 
--- opts : rng() -> [0,1[ ; durations = {magnet=..}; boards = nombre de skates
+-- opts : rng() -> [0,1[ ; durations = {repel=..}; boards = nombre de skates
 function Sim.new(config, opts)
     local self = setmetatable({}, Sim)
     self.cfg = config
@@ -112,12 +124,13 @@ function Sim.new(config, opts)
     self.durations = opts.durations
     self.boards = opts.boards or 0
 
-    self.time, self.z, self.speed = 0, 0, config.START_SPEED
+    -- time est le minuteur : il s'arrete des que dead est vrai
+    self.time, self.z = 0, 0
+    self.cruise, self.speed = config.START_SPEED, config.START_SPEED -- vitesse normale, vitesse reelle
     self.lane, self.x, self.y, self.vy = 0, 0, 0, 0
     self.grounded, self.sinceGround, self.jumpBuffer = true, 0, 0
     self.roll, self.invuln, self.stumble, self.board = 0, 0, 0, 0
-    self.powers = { magnet = 0, sneakers = 0, double = 0, jet = 0 }
-    self.score, self.coins = 0, 0
+    self.powers = { repel = 0, sneakers = 0, slow = 0, jet = 0 }
     self.dead = false
 
     self.obstacles, self.pickups, self.events = {}, {}, {}
@@ -128,7 +141,7 @@ function Sim.new(config, opts)
     self.path = 0
     self.pathLog = {} -- { z, lane, kind } (sert aux tests)
     self.busy = { [-1] = 0, [0] = 0, [1] = 0 }
-    self.rowZ, self.nextRow = 0, 110
+    self.rowZ, self.nextRow = 0, 150
     self.nextPower = 350
     self:generate()
     return self
@@ -159,7 +172,7 @@ end
 
 function Sim:addPickup(kind, lane, z, y, power)
     self.nextId += 1
-    local p = { id = self.nextId, kind = kind, lane = lane, z = z, y = y, power = power, pull = 0 }
+    local p = { id = self.nextId, kind = kind, lane = lane, z = z, y = y, power = power, push = 0 }
     table.insert(self.pickups, p)
     self:emit("spawn", p)
 end
@@ -172,6 +185,17 @@ function Sim:addBarrier(lane, z)
     return self:addObstacle("high", lane, z, 1.5, c.HIGH_BOTTOM, c.HIGH_TOP)
 end
 
+-- Pieces en travers du chemin : il faut sauter ou glisser, comme une barriere
+function Sim:addCoinHurdle(lane, z)
+    if self.rng() < 0.5 then
+        self:addPickup("coin", lane, z, LOW_COIN)
+        return "low"
+    end
+    self:addPickup("coin", lane, z, HIGH_COIN)
+    self:addPickup("coin", lane, z, HIGH_COIN + 2.6)
+    return "high"
+end
+
 function Sim:addTrain(lane, z, onlyRamp)
     local c = self.cfg
     local cars = 1 + math.floor(self.rng() * 3)
@@ -182,8 +206,8 @@ function Sim:addTrain(lane, z, onlyRamp)
         self:addObstacle("ramp", lane, z, c.RAMP_LENGTH, 0, c.TRAIN_HEIGHT)
         z += c.RAMP_LENGTH
         self:addObstacle("train", lane, z, len, 0, c.TRAIN_HEIGHT, { cars = cars, color = color })
-        for d = 6, len - 6, 6 do
-            self:addPickup("coin", lane, z + d, c.TRAIN_HEIGHT + 2.5)
+        if cars > 1 then -- une piece a sauter sur le toit
+            self:addPickup("coin", lane, z + len / 2, c.TRAIN_HEIGHT + LOW_COIN)
         end
         self.busy[lane] = z + len
     elseif r < 0.65 and z > 700 then
@@ -214,47 +238,55 @@ function Sim:generateRow()
     local path = self.path
 
     local kind = "none"
-    if rng() < 0.6 then
+    local choice = rng()
+    if choice < 0.4 then
         kind = self:addBarrier(path, z).kind
+    elseif choice < 0.8 then
+        kind = self:addCoinHurdle(path, z)
     end
     table.insert(self.pathLog, { z = z, lane = path, kind = kind })
+
+    local busy = table.clone(self.busy) -- avant les trains de cette rangee
 
     -- 2. Les autres couloirs (le milieu d'abord)
     for _, lane in { 0, -1, 1 } do
         -- il faut le temps de retomber d'un toit avant l'obstacle suivant
-        if lane ~= path and self.busy[lane] + self.speed * 0.55 <= z then
+        if lane ~= path and self.busy[lane] + self.cruise * 0.55 <= z then
             local r = rng()
             -- pas de cul-de-sac derriere un train au milieu
             local trapped = lane ~= 0 and path == -lane and self.busy[0] > z
-            if r < 0.6 then
+            if r < 0.5 then
                 self:addTrain(lane, z, trapped)
-            elseif r < 0.85 then
+            elseif r < 0.7 then
                 self:addBarrier(lane, z)
+            else
+                self:addCoinHurdle(lane, z)
             end
         end
     end
 
-    -- 3. Pieces et bonus sur le couloir sur
-    local from = if path == oldPath then prev + 14 else (prev + z) / 2
+    -- 3. Murs de pieces : ils poussent le joueur vers le couloir sur.
+    -- Il garde le debut du troncon pour changer de couloir.
+    local wall = math.min(0.9, 0.45 + z / 12000)
+    local start = prev + math.max(33, self.cruise * 0.6)
+    for lane = -1, 1 do
+        if lane ~= path and rng() < wall then
+            -- apres un train, il faut le temps de retomber du toit
+            local d = math.max(start, busy[lane] + self.cruise * 0.55)
+            while d <= z - 9 do
+                self:addPickup("coin", lane, d, 2.5)
+                d += 6
+            end
+        end
+    end
     if z >= self.nextPower then
         local powers = self.cfg.POWERS
         self:addPickup("power", path, (prev + z) / 2, 3, powers[1 + math.floor(rng() * #powers)].Id)
         self.nextPower = z + 500 + rng() * 400
-    elseif rng() < 0.65 then
-        local d = from
-        while d <= z - 16 do
-            self:addPickup("coin", path, d, 2.5)
-            d += 6
-        end
-    end
-    if kind == "low" and rng() < 0.7 then
-        for i = -2, 2 do
-            self:addPickup("coin", path, z + i * 6, 8.5 - i * i * 1.3)
-        end
     end
 
     self.rowZ = z
-    self.nextRow = z + math.max(55, self.speed * 1.05)
+    self.nextRow = z + math.max(55, self.cruise * 1.05)
 end
 
 function Sim:generate()
@@ -298,6 +330,11 @@ function Sim:useBoard()
 end
 
 -- ===== Physique =====
+
+function Sim:removePickup(index)
+    local p = table.remove(self.pickups, index)
+    self:emit("remove", p)
+end
 
 -- Avant d'un obstacle, pour une position donnee du joueur
 function Sim:nearOf(o, playerZ)
@@ -347,6 +384,12 @@ function Sim:clearAhead(distance)
             self:removeObstacle(i)
         end
     end
+    for i = #self.pickups, 1, -1 do
+        local p = self.pickups[i]
+        if p.kind == "coin" and p.z < self.z + distance then
+            self:removePickup(i)
+        end
+    end
 end
 
 function Sim:die(reason)
@@ -355,7 +398,14 @@ function Sim:die(reason)
     self:emit("crash")
 end
 
--- Renvoie true si la course continue
+-- Le skate encaisse le choc a la place du joueur
+function Sim:breakBoard()
+    self.board = 0
+    self.invuln = 2
+    self:clearAhead(120)
+    self:emit("boardBreak")
+end
+
 function Sim:hit(o, lateral)
     if lateral then
         -- cogne sur le cote : renvoye dans le couloir d'ou il vient
@@ -379,10 +429,7 @@ function Sim:hit(o, lateral)
     if self.invuln > 0 then
         self:clearAhead(20)
     elseif self.board > 0 then
-        self.board = 0
-        self.invuln = 2
-        self:clearAhead(120)
-        self:emit("boardBreak")
+        self:breakBoard()
     else
         self:die("crash")
     end
@@ -407,71 +454,71 @@ function Sim:checkObstacles(prevZ)
     end
 end
 
-function Sim:collect(p)
-    if p.kind == "coin" then
-        self.coins += 1
-        self:emit("coin", p)
-        return
-    end
+function Sim:takePower(p)
     self.powers[p.power] = self.durations[p.power]
     self:emit("power", p)
     if p.power == "jet" then
         self.roll, self.grounded = 0, false
-        -- une trainee de pieces dans le ciel
-        local lane, z = self.lane, self.z + 50
-        local finish = self.z + self.speed * self.durations.jet
-        while z < finish do
-            for _ = 1, 8 do
-                self:addPickup("coin", lane, z, self.cfg.JET_HEIGHT + 2.5)
-                z += 7
-            end
-            z += 12
-            lane = math.clamp(lane + (if self.rng() < 0.5 then -1 else 1), -1, 1)
-        end
+    end
+end
+
+-- Toucher une piece arrete le minuteur et finit la course
+function Sim:touchCoin(p)
+    if self.invuln > 0 then
+        return
+    end
+    self:emit("coin", p)
+    if self.board > 0 then
+        self:breakBoard()
+    else
+        self:die("coin")
     end
 end
 
 function Sim:checkPickups(prevZ, dt)
-    local center = self.y + 2.5
-    local taken = {}
+    local height = if self.roll > 0 then ROLL_HEIGHT else STAND_HEIGHT
+    local touched
     for i = #self.pickups, 1, -1 do
         local p = self.pickups[i]
-        local near = p.z >= prevZ - 2.5 and p.z <= self.z + 2.5
-        if p.pull > 0 then
-            p.pull += dt * 5
+        local side = math.abs(p.lane * self.cfg.LANE_WIDTH - self.x)
+        if p.push > 0 then
+            -- repoussee par l'anti-aimant : elle s'envole, sans danger
+            p.push += dt * 4
+            if p.push >= 1 then
+                self:removePickup(i)
+            end
+        elseif p.z < self.z - 15 then
+            self:removePickup(i)
+        elseif p.kind == "power" then
+            if p.z >= prevZ - 2.5 and p.z <= self.z + 2.5 and side < 3.2 and math.abs(p.y - self.y - 2.5) < 3.8 then
+                self:removePickup(i)
+                self:takePower(p)
+            end
+        elseif self.powers.repel > 0 and p.z < self.z + 45 and p.z > self.z then
+            p.push = dt
         elseif
-            self.powers.magnet > 0
-            and p.kind == "coin"
-            and p.z < self.z + 35
-            and p.z > self.z - 3
-            and math.abs(p.y - center) < 14
+            p.z >= prevZ - COIN_RADIUS
+            and p.z <= self.z + COIN_RADIUS
+            and side < PLAYER_HALF + COIN_RADIUS
+            and self.y < p.y + COIN_RADIUS
+            and self.y + height > p.y - COIN_RADIUS
         then
-            p.pull = dt
-        end
-        if
-            p.pull >= 1
-            or (near and math.abs(p.lane * self.cfg.LANE_WIDTH - self.x) < 3.2 and math.abs(p.y - center) < 3.8)
-        then
-            table.remove(self.pickups, i)
-            self:emit("remove", p)
-            table.insert(taken, p)
-        elseif p.pull <= 0 and p.z < self.z - 15 then
-            table.remove(self.pickups, i)
-            self:emit("remove", p)
+            self:removePickup(i)
+            touched = p
         end
     end
-    for _, p in taken do
-        self:collect(p)
+    if touched then
+        self:touchCoin(touched) -- apres la boucle : la liste peut changer
     end
 end
 
 function Sim:tick(dt)
     local c = self.cfg
     self.time += dt
-    self.speed = math.min(c.MAX_SPEED, c.START_SPEED + self.time * c.ACCEL)
+    self.cruise = math.min(c.MAX_SPEED, c.START_SPEED + self.time * c.ACCEL)
+    self.speed = self.cruise * (if self.powers.slow > 0 then c.SLOW_FACTOR else 1)
     local prevZ = self.z
     self.z += self.speed * dt
-    self.score += self.speed * dt * (if self.powers.double > 0 then 2 else 1)
 
     local target = self.lane * c.LANE_WIDTH
     local maxMove = c.LANE_CHANGE_SPEED * (0.7 + 0.5 * self.speed / c.MAX_SPEED) * dt
@@ -523,7 +570,9 @@ function Sim:tick(dt)
         self:checkObstacles(prevZ)
     end
 
-    self:checkPickups(prevZ, dt)
+    if not self.dead then
+        self:checkPickups(prevZ, dt)
+    end
 end
 
 function Sim:step(dt)
@@ -561,7 +610,7 @@ return Sim
         <string name="Source"><![CDATA[--[[
     MANGO RUSH - serveur
     La course se joue sur l'appareil du joueur ; le serveur garde les pieces,
-    la boutique, les records et la sauvegarde, et refuse les scores impossibles.
+    la boutique, les records et la sauvegarde, et refuse les temps impossibles.
 ]]
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -571,7 +620,7 @@ local Config = require(ReplicatedStorage:WaitForChild("MangoRush"):WaitForChild(
 
 -- Dans Studio, les DataStores peuvent etre desactives : le jeu marche sans sauvegarde.
 local okStore, store, board = pcall(function()
-    return DataStoreService:GetDataStore("MangoRushSave_v1"), DataStoreService:GetOrderedDataStore("MangoRushBest_v1")
+    return DataStoreService:GetDataStore("MangoRushSave_v1"), DataStoreService:GetOrderedDataStore("MangoRushTime_v1")
 end)
 if not okStore then
     warn("[MangoRush] Sauvegarde indisponible (jeu non publie ?)")
@@ -603,17 +652,21 @@ local function newData()
     for _, power in Config.POWERS do
         levels[power.Id] = 0
     end
-    return { Coins = 0, Best = 0, Boards = Config.START_BOARDS, Levels = levels }
+    return { Coins = 0, BestTime = 0, Boards = Config.START_BOARDS, Levels = levels }
 end
+
+-- anciens noms des bonus dans les sauvegardes
+local OLD_IDS = { repel = "magnet", slow = "double", sneakers = "sneakers", jet = "jet" }
 
 local function readSave(saved)
     local data = newData()
     if type(saved) == "table" then
         data.Coins = tonumber(saved.Coins) or data.Coins
-        data.Best = tonumber(saved.Best) or data.Best
+        data.BestTime = tonumber(saved.BestTime) or data.BestTime
         data.Boards = tonumber(saved.Boards) or data.Boards
         for id in data.Levels do
-            data.Levels[id] = math.clamp(tonumber((saved.Levels or {})[id]) or 0, 0, Config.MAX_LEVEL)
+            local levels = saved.Levels or {}
+            data.Levels[id] = math.clamp(tonumber(levels[id] or levels[OLD_IDS[id]]) or 0, 0, Config.MAX_LEVEL)
         end
     end
     return data
@@ -629,8 +682,8 @@ local function save(player, profile)
     saving += 1
     local ok, err = pcall(function()
         store:SetAsync("p_" .. player.UserId, profile.data)
-        if profile.data.Best > 0 then
-            board:SetAsync(tostring(player.UserId), profile.data.Best)
+        if profile.data.BestTime > 0 then
+            board:SetAsync(tostring(player.UserId), profile.data.BestTime)
         end
     end)
     saving -= 1
@@ -643,7 +696,7 @@ end
 local function refreshStats(player, profile)
     local stats = player:FindFirstChild("leaderstats")
     if stats then
-        stats.Record.Value = profile.data.Best
+        stats.Record.Value = Config.formatTime(profile.data.BestTime)
         stats["Pièces"].Value = profile.data.Coins
     end
 end
@@ -687,8 +740,8 @@ local function onPlayer(player)
 
     local stats = Instance.new("Folder")
     stats.Name = "leaderstats"
-    for _, name in { "Record", "Pièces" } do
-        local value = Instance.new("IntValue")
+    for name, class in { Record = "StringValue", ["Pièces"] = "IntValue" } do
+        local value = Instance.new(class)
         value.Name = name
         value.Parent = stats
     end
@@ -773,21 +826,21 @@ local function cleanNumber(value, max)
     return math.floor(math.clamp(value, 0, max))
 end
 
-endRun.OnServerInvoke = function(player, score, coins)
+endRun.OnServerInvoke = function(player, time)
     local profile = profiles[player]
     if not profile then
         return nil
     end
     local record = false
     if profile.runStart then
-        -- plafonds : ce qu'on peut gagner au maximum dans ce temps
+        -- time en centiemes ; on ne peut pas tenir plus longtemps que le temps ecoule
         local elapsed = os.clock() - profile.runStart + 2
         profile.runStart = nil
         local data = profile.data
-        data.Coins += cleanNumber(coins, elapsed * Config.MAX_SPEED / 6)
-        local final = cleanNumber(score, elapsed * Config.MAX_SPEED * 2)
-        if final > data.Best then
-            data.Best = final
+        local final = cleanNumber(time, elapsed * 100)
+        data.Coins += final * Config.COINS_PER_SECOND // 100
+        if final > data.BestTime then
+            data.BestTime = final
             record = true
         end
         profile.dirty = true
@@ -892,7 +945,7 @@ local player = Players.LocalPlayer
 local remotes = ReplicatedStorage:WaitForChild("MangoRemotes")
 
 local mode = "menu" -- "menu", "run", "pause", "over"
-local state = { Coins = 0, Best = 0, Boards = 0, Levels = { magnet = 0, sneakers = 0, double = 0, jet = 0 } }
+local state = { Coins = 0, BestTime = 0, Boards = 0, Levels = { repel = 0, sneakers = 0, slow = 0, jet = 0 } }
 local hud
 
 local function newSim()
@@ -928,7 +981,6 @@ for name, info in {
     sound.Parent = SoundService
     sounds[name] = sound
 end
-local coinStreak, lastCoin = 0, 0
 
 local function playSound(name, pitch)
     sounds[name].PlaybackSpeed = pitch or 1
@@ -954,17 +1006,17 @@ local function play()
     world:reset(sim)
     mode = "run"
     hud:show("run")
-    hud:say("C'est parti !")
+    hud:say("Évite les pièces !", 2.5)
     remotes.StartRun:FireServer()
 end
 
 local function finish()
     mode = "over"
     hud:showOver(sim)
-    local data, isRecord = remotes.EndRun:InvokeServer(math.floor(sim.score), sim.coins)
+    local data, isRecord = remotes.EndRun:InvokeServer(math.floor(sim.time * 100))
     setState(data)
     if data then
-        hud:setRecord(isRecord, data.Best)
+        hud:setRecord(isRecord, data.BestTime)
     end
 end
 
@@ -1137,10 +1189,7 @@ local function handle(event)
     elseif kind == "remove" then
         world:remove(obj)
     elseif kind == "coin" then
-        local now = os.clock()
-        coinStreak = if now - lastCoin < 0.5 then math.min(coinStreak + 1, 12) else 0
-        lastCoin = now
-        playSound("coin", 1 + coinStreak * 0.05)
+        playSound("coin", 0.6)
         runner:effect("coin")
     elseif kind == "land" then
         runner:effect("land")
@@ -1163,6 +1212,7 @@ local function handle(event)
     elseif kind == "crash" then
         playSound("hit", 0.8)
         shake = 1.5
+        hud:say(if sim.deathReason == "coin" then "Pièce touchée !" else "Aïe !")
         local crashed = sim
         task.delay(1.1, function()
             if sim == crashed and mode == "run" then
@@ -1845,7 +1895,7 @@ return Body
           <Properties>
             <string name="Name">Hud</string>
             <string name="Source"><![CDATA[--[[
-    MANGO RUSH - interface : menu, boutique, classement, score, fin de course
+    MANGO RUSH - interface : menu, boutique, classement, minuteur, fin de course
 ]]
 local Hud = {}
 Hud.__index = Hud
@@ -1997,6 +2047,7 @@ function Hud.new(playerGui, config, actions)
     self.scales = {}
     self.screens, self.popups = {}, {}
     self.base, self.clock = 1, 0
+    self.bestTime = 0
     self:buildRun()
     self:buildMenu()
     self:buildShop()
@@ -2052,10 +2103,10 @@ function Hud:panel(name, title, height, color)
     banner.Rotation = -2
     gradient(banner, WHITE, C(222, 214, 232))
     gloss(banner, 12)
-    label(banner, title, 36, UDim2.fromScale(1, 1), UDim2.new())
+    local heading = label(banner, title, 36, UDim2.fromScale(1, 1), UDim2.new())
     self.screens[name] = f
     self.popups[name] = item
-    return f
+    return f, heading
 end
 
 -- ===== Pendant la course =====
@@ -2063,18 +2114,20 @@ function Hud:buildRun()
     local root = frame(self.gui, UDim2.fromScale(1, 1), UDim2.new())
     self.screens.run = root
 
-    local top = self:scaled(frame(root, UDim2.fromOffset(230, 120), UDim2.new(1, -18, 0, 18), Vector2.new(1, 0)))
-    local box = card(top, UDim2.fromOffset(230, 62), UDim2.new(), nil, PANEL, 20, 5)
-    gradient(box, WHITE, C(206, 196, 236))
-    gloss(box, 12)
-    self.score = label(box, "0", 44, UDim2.fromScale(1, 1), UDim2.fromOffset(0, 5)) -- cette police est dessinee un peu haut
-    self.score.Font = BIG
-    self.coins = counter(top, UDim2.fromOffset(160, 44), UDim2.fromOffset(70, 74))
-    self.coinPop = make("UIScale", {}, self.coins)
-    self.coinCount = 0
+    -- minuteur, tout en haut a gauche
+    local top, timerPop = self:scaled(frame(root, UDim2.fromOffset(270, 134), UDim2.fromOffset(18, 18)))
+    self.timerPop = timerPop
+    self.timerBox = card(top, UDim2.fromOffset(270, 76), UDim2.new(), nil, PANEL, 22, 5)
+    gradient(self.timerBox, WHITE, C(206, 196, 236))
+    gloss(self.timerBox, 14)
+    label(self.timerBox, "⏱️", 38, UDim2.fromOffset(60, 76), UDim2.fromOffset(4, 0))
+    -- aligne a gauche : les chiffres ne tremblent pas
+    self.timer = label(self.timerBox, "0:00.00", 48, UDim2.new(1, -74, 1, 0), UDim2.fromOffset(68, 5), WHITE, Enum.TextXAlignment.Left)
+    self.timer.Font = BIG
+    self.target = counter(top, UDim2.fromOffset(180, 44), UDim2.fromOffset(0, 88), nil, "🏆")
 
-    local left = self:scaled(frame(root, UDim2.fromOffset(72, 76), UDim2.fromOffset(18, 18)))
-    local stop = button(left, "", 30, UDim2.fromScale(1, 1), UDim2.new(), BLUE, self.actions.pause)
+    local right = self:scaled(frame(root, UDim2.fromOffset(72, 76), UDim2.new(1, -18, 0, 18), Vector2.new(1, 0)))
+    local stop = button(right, "", 30, UDim2.fromScale(1, 1), UDim2.new(), BLUE, self.actions.pause)
     for side = -1, 1, 2 do
         card(stop.face, UDim2.fromOffset(11, 32), UDim2.new(0.5, side * 11, 0.5, 0), Vector2.new(0.5, 0.5), WHITE, 4, 3)
     end
@@ -2114,15 +2167,15 @@ end
 
 function Hud:updateRun(dt, sim)
     self:animate(dt)
-    -- le compteur grossit un peu a chaque piece
-    if sim.coins > self.coinCount then
-        self.coinPop.Scale = 1.25
+    local hundredths = math.floor(sim.time * 100)
+    self.timer.Text = self.cfg.formatTime(hundredths)
+    -- rouge et fige quand c'est perdu, jaune quand le record est battu
+    if sim.dead and not self.stopped then
+        bounce(self.timerPop, 1.25)
     end
-    self.coinCount = sim.coins
-    self.coinPop.Scale += (1 - self.coinPop.Scale) * math.min(1, dt * 10)
-    self.score.Text = Hud.format(sim.score)
-    self.score.TextColor3 = if sim.powers.double > 0 then C(120, 230, 255) else WHITE
-    self.coins.Text = Hud.format(sim.coins)
+    self.stopped = sim.dead
+    self.timerBox.BackgroundColor3 = if sim.dead then RED else PANEL
+    self.timer.TextColor3 = if self.bestTime > 0 and hundredths > self.bestTime then YELLOW else WHITE
     self.boardText.setText("🛹 " .. sim.boards)
     self.boardButton.Visible = sim.boards > 0 and sim.board <= 0
     for id, bar in self.bars do
@@ -2188,7 +2241,7 @@ function Hud:buildShop()
     for i, power in self.cfg.POWERS do
         row(i, power.Id, power.Icon, power.Name, power.Desc)
     end
-    row(#self.cfg.POWERS + 1, "board", "🛹", "Skate", "Te sauve d'un choc")
+    row(#self.cfg.POWERS + 1, "board", "🛹", "Skate", "Te protège une fois")
     button(f, "Retour", 27, UDim2.fromOffset(240, 58), UDim2.fromOffset(130, 468), RED, function()
         self:show("menu")
     end)
@@ -2218,13 +2271,14 @@ function Hud:loadBoard()
     local list = self.actions.leaderboard()
     for i, line in self.boardLines do
         local entry = list[i]
-        line.name.Text = if entry then entry.Name elseif i == 1 then "Pas encore de score" else ""
-        line.score.Text = if entry then Hud.format(entry.Score) else ""
+        line.name.Text = if entry then entry.Name elseif i == 1 then "Pas encore de record" else ""
+        line.score.Text = if entry then self.cfg.formatTime(entry.Score) else ""
     end
 end
 
 function Hud:buildOver()
-    local f = self:panel("over", "Attrapé !", 350, RED)
+    local f, heading = self:panel("over", "Attrapé !", 350, RED)
+    self.overTitle = heading
     self.overScore = label(f, "", 74, UDim2.new(1, 0, 0, 76), UDim2.fromOffset(0, 57), YELLOW)
     self.overScore.Font = BIG
     self.overInfo = counter(f, UDim2.fromOffset(190, 44), UDim2.new(0.5, 0, 0, 138), Vector2.new(0.5, 0))
@@ -2249,19 +2303,23 @@ function Hud:show(name)
 end
 
 function Hud:showOver(sim)
-    self.overScore.Text = Hud.format(sim.score)
-    self.overInfo.Text = "+" .. Hud.format(sim.coins)
+    local hundredths = math.floor(sim.time * 100)
+    self.overTitle.Text = if sim.deathReason == "coin" then "Pièce touchée !" elseif sim.deathReason == "caught" then "Attrapé !" else "Aïe !"
+    self.overScore.Text = self.cfg.formatTime(hundredths)
+    self.overInfo.Text = "+" .. Hud.format(hundredths * self.cfg.COINS_PER_SECOND // 100)
     self.overRecord.Text = ""
     self:show("over")
 end
 
 function Hud:setRecord(isRecord, best)
-    self.overRecord.Text = if isRecord then "Nouveau record !" else "Record : " .. Hud.format(best)
+    self.overRecord.Text = if isRecord then "Nouveau record !" else "Record : " .. self.cfg.formatTime(best)
 end
 
 function Hud:setState(data)
     self.wallet.Text = Hud.format(data.Coins)
-    self.best.Text = Hud.format(data.Best)
+    self.bestTime = data.BestTime
+    self.best.Text = if data.BestTime > 0 then self.cfg.formatTime(data.BestTime) else "-"
+    self.target.Text = self.best.Text
     self.shopCoins.Text = Hud.format(data.Coins)
     local function setRow(id, price, info)
         local row = self.shopRows[id]
@@ -2276,7 +2334,7 @@ function Hud:setState(data)
         local price = if level < self.cfg.MAX_LEVEL then self.cfg.upgradePrice(power, level) else nil
         setRow(power.Id, price, `{power.Desc} · niv. {level}/{self.cfg.MAX_LEVEL}`)
     end
-    setRow("board", self.cfg.BOARD_PRICE, `Te sauve d'un choc · tu en as {data.Boards}`)
+    setRow("board", self.cfg.BOARD_PRICE, `Te protège une fois · tu en as {data.Boards}`)
 end
 
 return Hud
@@ -2656,7 +2714,7 @@ end
 
 function Runner:effect(kind)
     if kind == "coin" then
-        self.sparks:Emit(6)
+        self.sparks:Emit(30)
     elseif kind == "land" then
         self.dust:Emit(8)
     end
@@ -2851,7 +2909,7 @@ local C = Color3.fromRGB
 local M = Enum.Material
 local GOLD = C(248, 178, 36)
 local TRAIN_COLORS = { C(150, 34, 32), C(26, 68, 124), C(30, 96, 66), C(206, 120, 24) }
-local POWER_COLORS = { magnet = C(200, 40, 40), sneakers = C(40, 160, 80), double = C(50, 105, 220), jet = C(150, 70, 210) }
+local POWER_COLORS = { repel = C(200, 40, 40), sneakers = C(40, 160, 80), slow = C(50, 105, 220), jet = C(150, 70, 210) }
 -- facades : couleur + matiere
 local FACADES = {
     { C(134, 74, 58), M.Brick },
@@ -3425,7 +3483,7 @@ local BUILDERS = {
             ball.Transparency = 0.35
             ball.CastShadow = false
             local white = C(255, 255, 255)
-            if o.power == "magnet" then
+            if o.power == "repel" then
                 part(m, Vector3.new(2.6, 0.8, 0.8), at(0, 0.9, 0), color)
                 for side = -1, 1, 2 do
                     part(m, Vector3.new(0.8, 1.6, 0.8), at(side * 0.9, 0, 0), color)
@@ -3435,10 +3493,11 @@ local BUILDERS = {
                 part(m, Vector3.new(1.2, 0.5, 2.8), at(0, -0.7, 0), white)
                 part(m, Vector3.new(1.1, 0.8, 2.6), at(0, -0.1, 0), color)
                 part(m, Vector3.new(1.1, 1, 1.2), at(0, 0.7, 0.7), color)
-            elseif o.power == "double" then
-                for side = -1, 1, 2 do
-                    part(m, Vector3.new(0.7, 3, 0.7), CFrame.Angles(0, 0, side * math.pi / 4), white)
-                end
+            elseif o.power == "slow" then
+                -- une horloge
+                part(m, Vector3.new(0.5, 3, 3), CFrame.Angles(0, math.pi / 2, 0), white, nil, Enum.PartType.Cylinder)
+                part(m, Vector3.new(0.3, 1.2, 0.7), at(0, 0.5, 0), color)
+                part(m, Vector3.new(1, 0.3, 0.7), at(0.4, 0, 0), color)
             else
                 for side = -1, 1, 2 do
                     part(m, Vector3.new(1, 2, 1), at(side * 0.65, 0.2, 0), white)
@@ -3538,14 +3597,13 @@ function World:update(dt, paused)
 
     local lw = self.cfg.LANE_WIDTH
     local now = os.clock()
-    local player = Vector3.new(sim.x, sim.y + 2.5, self:toWorld(sim.z))
     local coins, frames = {}, {}
     for _, view in self.views do
         local o = view.obj
         if o.kind == "coin" or o.kind == "power" then
             local pos = Vector3.new(o.lane * lw, o.y, self:toWorld(o.z))
-            if o.pull > 0 then
-                pos = pos:Lerp(player, math.min(1, o.pull))
+            if o.push > 0 then -- repoussee : elle part en l'air, loin du joueur
+                pos += Vector3.new((if pos.X < sim.x then -1 else 1) * o.push * 10, o.push * 16, -o.push * 14)
             end
             local cf = CFrame.new(pos) * CFrame.Angles(0, now * 3 - o.z * 0.05, 0)
             if o.kind == "coin" then

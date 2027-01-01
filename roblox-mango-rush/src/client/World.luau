@@ -17,7 +17,7 @@ local C = Color3.fromRGB
 local M = Enum.Material
 local GOLD = C(248, 178, 36)
 local TRAIN_COLORS = { C(150, 34, 32), C(26, 68, 124), C(30, 96, 66), C(206, 120, 24) }
-local POWER_COLORS = { magnet = C(200, 40, 40), sneakers = C(40, 160, 80), double = C(50, 105, 220), jet = C(150, 70, 210) }
+local POWER_COLORS = { repel = C(200, 40, 40), sneakers = C(40, 160, 80), slow = C(50, 105, 220), jet = C(150, 70, 210) }
 -- facades : couleur + matiere
 local FACADES = {
     { C(134, 74, 58), M.Brick },
@@ -591,7 +591,7 @@ local BUILDERS = {
             ball.Transparency = 0.35
             ball.CastShadow = false
             local white = C(255, 255, 255)
-            if o.power == "magnet" then
+            if o.power == "repel" then
                 part(m, Vector3.new(2.6, 0.8, 0.8), at(0, 0.9, 0), color)
                 for side = -1, 1, 2 do
                     part(m, Vector3.new(0.8, 1.6, 0.8), at(side * 0.9, 0, 0), color)
@@ -601,10 +601,11 @@ local BUILDERS = {
                 part(m, Vector3.new(1.2, 0.5, 2.8), at(0, -0.7, 0), white)
                 part(m, Vector3.new(1.1, 0.8, 2.6), at(0, -0.1, 0), color)
                 part(m, Vector3.new(1.1, 1, 1.2), at(0, 0.7, 0.7), color)
-            elseif o.power == "double" then
-                for side = -1, 1, 2 do
-                    part(m, Vector3.new(0.7, 3, 0.7), CFrame.Angles(0, 0, side * math.pi / 4), white)
-                end
+            elseif o.power == "slow" then
+                -- une horloge
+                part(m, Vector3.new(0.5, 3, 3), CFrame.Angles(0, math.pi / 2, 0), white, nil, Enum.PartType.Cylinder)
+                part(m, Vector3.new(0.3, 1.2, 0.7), at(0, 0.5, 0), color)
+                part(m, Vector3.new(1, 0.3, 0.7), at(0.4, 0, 0), color)
             else
                 for side = -1, 1, 2 do
                     part(m, Vector3.new(1, 2, 1), at(side * 0.65, 0.2, 0), white)
@@ -704,14 +705,13 @@ function World:update(dt, paused)
 
     local lw = self.cfg.LANE_WIDTH
     local now = os.clock()
-    local player = Vector3.new(sim.x, sim.y + 2.5, self:toWorld(sim.z))
     local coins, frames = {}, {}
     for _, view in self.views do
         local o = view.obj
         if o.kind == "coin" or o.kind == "power" then
             local pos = Vector3.new(o.lane * lw, o.y, self:toWorld(o.z))
-            if o.pull > 0 then
-                pos = pos:Lerp(player, math.min(1, o.pull))
+            if o.push > 0 then -- repoussee : elle part en l'air, loin du joueur
+                pos += Vector3.new((if pos.X < sim.x then -1 else 1) * o.push * 10, o.push * 16, -o.push * 14)
             end
             local cf = CFrame.new(pos) * CFrame.Angles(0, now * 3 - o.z * 0.05, 0)
             if o.kind == "coin" then

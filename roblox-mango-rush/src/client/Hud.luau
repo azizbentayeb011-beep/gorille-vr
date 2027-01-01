@@ -1,5 +1,5 @@
 --[[
-    MANGO RUSH - interface : menu, boutique, classement, score, fin de course
+    MANGO RUSH - interface : menu, boutique, classement, minuteur, fin de course
 ]]
 local Hud = {}
 Hud.__index = Hud
@@ -151,6 +151,7 @@ function Hud.new(playerGui, config, actions)
     self.scales = {}
     self.screens, self.popups = {}, {}
     self.base, self.clock = 1, 0
+    self.bestTime = 0
     self:buildRun()
     self:buildMenu()
     self:buildShop()
@@ -206,10 +207,10 @@ function Hud:panel(name, title, height, color)
     banner.Rotation = -2
     gradient(banner, WHITE, C(222, 214, 232))
     gloss(banner, 12)
-    label(banner, title, 36, UDim2.fromScale(1, 1), UDim2.new())
+    local heading = label(banner, title, 36, UDim2.fromScale(1, 1), UDim2.new())
     self.screens[name] = f
     self.popups[name] = item
-    return f
+    return f, heading
 end
 
 -- ===== Pendant la course =====
@@ -217,18 +218,20 @@ function Hud:buildRun()
     local root = frame(self.gui, UDim2.fromScale(1, 1), UDim2.new())
     self.screens.run = root
 
-    local top = self:scaled(frame(root, UDim2.fromOffset(230, 120), UDim2.new(1, -18, 0, 18), Vector2.new(1, 0)))
-    local box = card(top, UDim2.fromOffset(230, 62), UDim2.new(), nil, PANEL, 20, 5)
-    gradient(box, WHITE, C(206, 196, 236))
-    gloss(box, 12)
-    self.score = label(box, "0", 44, UDim2.fromScale(1, 1), UDim2.fromOffset(0, 5)) -- cette police est dessinee un peu haut
-    self.score.Font = BIG
-    self.coins = counter(top, UDim2.fromOffset(160, 44), UDim2.fromOffset(70, 74))
-    self.coinPop = make("UIScale", {}, self.coins)
-    self.coinCount = 0
+    -- minuteur, tout en haut a gauche
+    local top, timerPop = self:scaled(frame(root, UDim2.fromOffset(270, 134), UDim2.fromOffset(18, 18)))
+    self.timerPop = timerPop
+    self.timerBox = card(top, UDim2.fromOffset(270, 76), UDim2.new(), nil, PANEL, 22, 5)
+    gradient(self.timerBox, WHITE, C(206, 196, 236))
+    gloss(self.timerBox, 14)
+    label(self.timerBox, "⏱️", 38, UDim2.fromOffset(60, 76), UDim2.fromOffset(4, 0))
+    -- aligne a gauche : les chiffres ne tremblent pas
+    self.timer = label(self.timerBox, "0:00.00", 48, UDim2.new(1, -74, 1, 0), UDim2.fromOffset(68, 5), WHITE, Enum.TextXAlignment.Left)
+    self.timer.Font = BIG
+    self.target = counter(top, UDim2.fromOffset(180, 44), UDim2.fromOffset(0, 88), nil, "🏆")
 
-    local left = self:scaled(frame(root, UDim2.fromOffset(72, 76), UDim2.fromOffset(18, 18)))
-    local stop = button(left, "", 30, UDim2.fromScale(1, 1), UDim2.new(), BLUE, self.actions.pause)
+    local right = self:scaled(frame(root, UDim2.fromOffset(72, 76), UDim2.new(1, -18, 0, 18), Vector2.new(1, 0)))
+    local stop = button(right, "", 30, UDim2.fromScale(1, 1), UDim2.new(), BLUE, self.actions.pause)
     for side = -1, 1, 2 do
         card(stop.face, UDim2.fromOffset(11, 32), UDim2.new(0.5, side * 11, 0.5, 0), Vector2.new(0.5, 0.5), WHITE, 4, 3)
     end
@@ -268,15 +271,15 @@ end
 
 function Hud:updateRun(dt, sim)
     self:animate(dt)
-    -- le compteur grossit un peu a chaque piece
-    if sim.coins > self.coinCount then
-        self.coinPop.Scale = 1.25
+    local hundredths = math.floor(sim.time * 100)
+    self.timer.Text = self.cfg.formatTime(hundredths)
+    -- rouge et fige quand c'est perdu, jaune quand le record est battu
+    if sim.dead and not self.stopped then
+        bounce(self.timerPop, 1.25)
     end
-    self.coinCount = sim.coins
-    self.coinPop.Scale += (1 - self.coinPop.Scale) * math.min(1, dt * 10)
-    self.score.Text = Hud.format(sim.score)
-    self.score.TextColor3 = if sim.powers.double > 0 then C(120, 230, 255) else WHITE
-    self.coins.Text = Hud.format(sim.coins)
+    self.stopped = sim.dead
+    self.timerBox.BackgroundColor3 = if sim.dead then RED else PANEL
+    self.timer.TextColor3 = if self.bestTime > 0 and hundredths > self.bestTime then YELLOW else WHITE
     self.boardText.setText("🛹 " .. sim.boards)
     self.boardButton.Visible = sim.boards > 0 and sim.board <= 0
     for id, bar in self.bars do
@@ -342,7 +345,7 @@ function Hud:buildShop()
     for i, power in self.cfg.POWERS do
         row(i, power.Id, power.Icon, power.Name, power.Desc)
     end
-    row(#self.cfg.POWERS + 1, "board", "🛹", "Skate", "Te sauve d'un choc")
+    row(#self.cfg.POWERS + 1, "board", "🛹", "Skate", "Te protège une fois")
     button(f, "Retour", 27, UDim2.fromOffset(240, 58), UDim2.fromOffset(130, 468), RED, function()
         self:show("menu")
     end)
@@ -372,13 +375,14 @@ function Hud:loadBoard()
     local list = self.actions.leaderboard()
     for i, line in self.boardLines do
         local entry = list[i]
-        line.name.Text = if entry then entry.Name elseif i == 1 then "Pas encore de score" else ""
-        line.score.Text = if entry then Hud.format(entry.Score) else ""
+        line.name.Text = if entry then entry.Name elseif i == 1 then "Pas encore de record" else ""
+        line.score.Text = if entry then self.cfg.formatTime(entry.Score) else ""
     end
 end
 
 function Hud:buildOver()
-    local f = self:panel("over", "Attrapé !", 350, RED)
+    local f, heading = self:panel("over", "Attrapé !", 350, RED)
+    self.overTitle = heading
     self.overScore = label(f, "", 74, UDim2.new(1, 0, 0, 76), UDim2.fromOffset(0, 57), YELLOW)
     self.overScore.Font = BIG
     self.overInfo = counter(f, UDim2.fromOffset(190, 44), UDim2.new(0.5, 0, 0, 138), Vector2.new(0.5, 0))
@@ -403,19 +407,23 @@ function Hud:show(name)
 end
 
 function Hud:showOver(sim)
-    self.overScore.Text = Hud.format(sim.score)
-    self.overInfo.Text = "+" .. Hud.format(sim.coins)
+    local hundredths = math.floor(sim.time * 100)
+    self.overTitle.Text = if sim.deathReason == "coin" then "Pièce touchée !" elseif sim.deathReason == "caught" then "Attrapé !" else "Aïe !"
+    self.overScore.Text = self.cfg.formatTime(hundredths)
+    self.overInfo.Text = "+" .. Hud.format(hundredths * self.cfg.COINS_PER_SECOND // 100)
     self.overRecord.Text = ""
     self:show("over")
 end
 
 function Hud:setRecord(isRecord, best)
-    self.overRecord.Text = if isRecord then "Nouveau record !" else "Record : " .. Hud.format(best)
+    self.overRecord.Text = if isRecord then "Nouveau record !" else "Record : " .. self.cfg.formatTime(best)
 end
 
 function Hud:setState(data)
     self.wallet.Text = Hud.format(data.Coins)
-    self.best.Text = Hud.format(data.Best)
+    self.bestTime = data.BestTime
+    self.best.Text = if data.BestTime > 0 then self.cfg.formatTime(data.BestTime) else "-"
+    self.target.Text = self.best.Text
     self.shopCoins.Text = Hud.format(data.Coins)
     local function setRow(id, price, info)
         local row = self.shopRows[id]
@@ -430,7 +438,7 @@ function Hud:setState(data)
         local price = if level < self.cfg.MAX_LEVEL then self.cfg.upgradePrice(power, level) else nil
         setRow(power.Id, price, `{power.Desc} · niv. {level}/{self.cfg.MAX_LEVEL}`)
     end
-    setRow("board", self.cfg.BOARD_PRICE, `Te sauve d'un choc · tu en as {data.Boards}`)
+    setRow("board", self.cfg.BOARD_PRICE, `Te protège une fois · tu en as {data.Boards}`)
 end
 
 return Hud

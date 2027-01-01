@@ -136,7 +136,7 @@ end
 
 function Runner:effect(kind)
     if kind == "coin" then
-        self.sparks:Emit(6)
+        self.sparks:Emit(30)
     elseif kind == "land" then
         self.dust:Emit(8)
     end

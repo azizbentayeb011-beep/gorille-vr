@@ -7,7 +7,7 @@ local function newSim(seed, boards)
     return Sim.new(Config, {
         rng = math.random,
         boards = boards or 0,
-        durations = { magnet = 8, sneakers = 8, double = 10, jet = 6 },
+        durations = { repel = 8, sneakers = 8, slow = 6, jet = 6 },
     })
 end
 
@@ -81,28 +81,56 @@ test("un train mobile rencontre le joueur a z et s'avance", function()
     assert(s.dead and math.abs(s.z - 100) < 1, s.z)
 end)
 
-test("aimant : ramasse les pieces des autres couloirs", function()
-    local s = empty(newSim(1)); s:addPickup("coin", 1, 40, 2.5); s:addPickup("coin", -1, 42, 2.5)
-    run(s, 2); assert(s.coins == 0)
-    s:addPickup("coin", 1, s.z + 40, 2.5); s.powers.magnet = 8; run(s, 2); assert(s.coins == 1)
+test("toucher une piece arrete le minuteur et finit la course", function()
+    local s = empty(newSim(1)); s:addPickup("coin", 0, 45, 2.5); run(s, 3)
+    assert(s.dead and s.deathReason == "coin" and s.time > 0.8 and s.time < 1.1, s.time)
+    local t = s.time; run(s, 2); assert(s.time == t)
 end)
 
-test("score x2", function()
-    local a, b = empty(newSim(1)), empty(newSim(1)); b.powers.double = 10
-    run(a, 2); run(b, 2); assert(math.abs(b.score - 2 * a.score) < 0.01)
+test("une piece dans un autre couloir ne touche pas", function()
+    local s = empty(newSim(1)); s:addPickup("coin", 1, 45, 2.5); s:addPickup("coin", -1, 45, 2.5)
+    run(s, 2); assert(not s.dead)
+end)
+
+test("piece basse : sauter ; pieces hautes : glisser", function()
+    for _, case in { { "low", "saut" }, { "high", "glisse" } } do
+        for _, mode in { "rien", "saut", "glisse" } do
+            local s = empty(newSim(1))
+            s.rng = function() return if case[1] == "low" then 0 else 0.9 end
+            assert(s:addCoinHurdle(0, 45) == case[1])
+            run(s, 0.75)
+            if mode == "saut" then s:jump() elseif mode == "glisse" then s:slide() end
+            run(s, 1); assert(s.dead == (mode ~= case[2]), case[1] .. " " .. mode)
+        end
+    end
+end)
+
+test("anti-aimant, skate et jetpack protegent des pieces", function()
+    local s = empty(newSim(1)); s.powers.repel = 8; s:addPickup("coin", 0, 60, 2.5); run(s, 2); assert(not s.dead)
+    s = empty(newSim(1, 1)); s:useBoard(); s:addPickup("coin", 0, 45, 2.5); run(s, 2); assert(not s.dead and s.board == 0)
+    s = empty(newSim(1)); s.powers.jet = 6; s:addPickup("coin", 0, 90, 2.5); run(s, 3); assert(not s.dead)
+end)
+
+test("ralenti : moins vite, mais le minuteur reste normal", function()
+    local a, b = empty(newSim(1)), empty(newSim(1)); b.powers.slow = 10
+    run(a, 2); run(b, 2); assert(a.time == b.time and math.abs(b.z / a.z - Config.SLOW_FACTOR) < 0.001)
 end)
 
 -- Un robot suit le couloir sur : il doit toujours pouvoir survivre.
-local function playBot(seed, seconds)
+local function playBot(seed, seconds, delay)
     local s = newSim(seed)
-    local handled
+    local handled, current, passed
     while s.time < seconds and not s.dead do
         local row
         for _, r in s.pathLog do
             if r.z + 2 > s.z then row = r; break end
         end
-        if s.lane ~= row.lane and s.powers.jet <= 0 then
+        -- delay : temps de reaction avant de changer de couloir
+        if s.lane ~= row.lane and s.powers.jet <= 0 and s.z > (passed or 0) + s.speed * (delay or 0) then
             s:move(math.sign(row.lane - s.lane))
+        end
+        if row ~= current then
+            current, passed = row, s.z
         end
         if row ~= handled and row.z - s.z < s.speed * 0.18 and s.powers.jet <= 0 then
             handled = row
@@ -115,19 +143,29 @@ local function playBot(seed, seconds)
     return s
 end
 
-test("100 pistes de 5 minutes sont toutes franchissables", function()
-    local died, coins, worst = 0, 0, 0
-    for seed = 1, 100 do
-        local s = playBot(seed, 300)
-        if s.dead then
-            died += 1
-            print(("  graine %d : mort a z=%.0f t=%.0f couloir=%d y=%.1f (%s)"):format(seed, s.z, s.time, s.lane, s.y, s.deathReason))
+for _, delay in { 0, 0.3 } do
+    test(`100 pistes de 5 minutes sans toucher une piece (reaction {delay} s)`, function()
+        local died = 0
+        for seed = 1, 100 do
+            local s = playBot(seed, 300, delay)
+            if s.dead then
+                died += 1
+                print(("  graine %d : mort a z=%.0f t=%.0f couloir=%d y=%.1f (%s)"):format(seed, s.z, s.time, s.lane, s.y, s.deathReason))
+            end
         end
-        coins += s.coins
-        worst = math.max(worst, s.coins / s.time)
+        assert(died == 0, died .. " morts")
+    end)
+end
+
+test("sans bouger, on perd vite", function()
+    local total = 0
+    for seed = 1, 100 do
+        local s = newSim(seed)
+        while not s.dead and s.time < 60 do s:step(1 / 60); s:drainEvents() end
+        total += s.time
     end
-    print(("  pieces/partie %.0f, max %.1f par seconde"):format(coins / 100, worst))
-    assert(died == 0, died .. " morts")
+    print(("  temps moyen sans rien faire : %.1f s"):format(total / 100))
+    assert(total / 100 < 15)
 end)
 
 test("les objets ne se chevauchent pas dans un couloir", function()

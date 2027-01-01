@@ -22,7 +22,7 @@ local player = Players.LocalPlayer
 local remotes = ReplicatedStorage:WaitForChild("MangoRemotes")
 
 local mode = "menu" -- "menu", "run", "pause", "over"
-local state = { Coins = 0, Best = 0, Boards = 0, Levels = { magnet = 0, sneakers = 0, double = 0, jet = 0 } }
+local state = { Coins = 0, BestTime = 0, Boards = 0, Levels = { repel = 0, sneakers = 0, slow = 0, jet = 0 } }
 local hud
 
 local function newSim()
@@ -58,7 +58,6 @@ for name, info in {
     sound.Parent = SoundService
     sounds[name] = sound
 end
-local coinStreak, lastCoin = 0, 0
 
 local function playSound(name, pitch)
     sounds[name].PlaybackSpeed = pitch or 1
@@ -84,17 +83,17 @@ local function play()
     world:reset(sim)
     mode = "run"
     hud:show("run")
-    hud:say("C'est parti !")
+    hud:say("Évite les pièces !", 2.5)
     remotes.StartRun:FireServer()
 end
 
 local function finish()
     mode = "over"
     hud:showOver(sim)
-    local data, isRecord = remotes.EndRun:InvokeServer(math.floor(sim.score), sim.coins)
+    local data, isRecord = remotes.EndRun:InvokeServer(math.floor(sim.time * 100))
     setState(data)
     if data then
-        hud:setRecord(isRecord, data.Best)
+        hud:setRecord(isRecord, data.BestTime)
     end
 end
 
@@ -267,10 +266,7 @@ local function handle(event)
     elseif kind == "remove" then
         world:remove(obj)
     elseif kind == "coin" then
-        local now = os.clock()
-        coinStreak = if now - lastCoin < 0.5 then math.min(coinStreak + 1, 12) else 0
-        lastCoin = now
-        playSound("coin", 1 + coinStreak * 0.05)
+        playSound("coin", 0.6)
         runner:effect("coin")
     elseif kind == "land" then
         runner:effect("land")
@@ -293,6 +289,7 @@ local function handle(event)
     elseif kind == "crash" then
         playSound("hit", 0.8)
         shake = 1.5
+        hud:say(if sim.deathReason == "coin" then "Pièce touchée !" else "Aïe !")
         local crashed = sim
         task.delay(1.1, function()
             if sim == crashed and mode == "run" then

@@ -1,7 +1,7 @@
 --[[
     MANGO RUSH - serveur
     La course se joue sur l'appareil du joueur ; le serveur garde les pieces,
-    la boutique, les records et la sauvegarde, et refuse les scores impossibles.
+    la boutique, les records et la sauvegarde, et refuse les temps impossibles.
 ]]
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -11,7 +11,7 @@ local Config = require(ReplicatedStorage:WaitForChild("MangoRush"):WaitForChild(
 
 -- Dans Studio, les DataStores peuvent etre desactives : le jeu marche sans sauvegarde.
 local okStore, store, board = pcall(function()
-    return DataStoreService:GetDataStore("MangoRushSave_v1"), DataStoreService:GetOrderedDataStore("MangoRushBest_v1")
+    return DataStoreService:GetDataStore("MangoRushSave_v1"), DataStoreService:GetOrderedDataStore("MangoRushTime_v1")
 end)
 if not okStore then
     warn("[MangoRush] Sauvegarde indisponible (jeu non publie ?)")
@@ -43,17 +43,21 @@ local function newData()
     for _, power in Config.POWERS do
         levels[power.Id] = 0
     end
-    return { Coins = 0, Best = 0, Boards = Config.START_BOARDS, Levels = levels }
+    return { Coins = 0, BestTime = 0, Boards = Config.START_BOARDS, Levels = levels }
 end
+
+-- anciens noms des bonus dans les sauvegardes
+local OLD_IDS = { repel = "magnet", slow = "double", sneakers = "sneakers", jet = "jet" }
 
 local function readSave(saved)
     local data = newData()
     if type(saved) == "table" then
         data.Coins = tonumber(saved.Coins) or data.Coins
-        data.Best = tonumber(saved.Best) or data.Best
+        data.BestTime = tonumber(saved.BestTime) or data.BestTime
         data.Boards = tonumber(saved.Boards) or data.Boards
         for id in data.Levels do
-            data.Levels[id] = math.clamp(tonumber((saved.Levels or {})[id]) or 0, 0, Config.MAX_LEVEL)
+            local levels = saved.Levels or {}
+            data.Levels[id] = math.clamp(tonumber(levels[id] or levels[OLD_IDS[id]]) or 0, 0, Config.MAX_LEVEL)
         end
     end
     return data
@@ -69,8 +73,8 @@ local function save(player, profile)
     saving += 1
     local ok, err = pcall(function()
         store:SetAsync("p_" .. player.UserId, profile.data)
-        if profile.data.Best > 0 then
-            board:SetAsync(tostring(player.UserId), profile.data.Best)
+        if profile.data.BestTime > 0 then
+            board:SetAsync(tostring(player.UserId), profile.data.BestTime)
         end
     end)
     saving -= 1
@@ -83,7 +87,7 @@ end
 local function refreshStats(player, profile)
     local stats = player:FindFirstChild("leaderstats")
     if stats then
-        stats.Record.Value = profile.data.Best
+        stats.Record.Value = Config.formatTime(profile.data.BestTime)
         stats["Pièces"].Value = profile.data.Coins
     end
 end
@@ -127,8 +131,8 @@ local function onPlayer(player)
 
     local stats = Instance.new("Folder")
     stats.Name = "leaderstats"
-    for _, name in { "Record", "Pièces" } do
-        local value = Instance.new("IntValue")
+    for name, class in { Record = "StringValue", ["Pièces"] = "IntValue" } do
+        local value = Instance.new(class)
         value.Name = name
         value.Parent = stats
     end
@@ -213,21 +217,21 @@ local function cleanNumber(value, max)
     return math.floor(math.clamp(value, 0, max))
 end
 
-endRun.OnServerInvoke = function(player, score, coins)
+endRun.OnServerInvoke = function(player, time)
     local profile = profiles[player]
     if not profile then
         return nil
     end
     local record = false
     if profile.runStart then
-        -- plafonds : ce qu'on peut gagner au maximum dans ce temps
+        -- time en centiemes ; on ne peut pas tenir plus longtemps que le temps ecoule
         local elapsed = os.clock() - profile.runStart + 2
         profile.runStart = nil
         local data = profile.data
-        data.Coins += cleanNumber(coins, elapsed * Config.MAX_SPEED / 6)
-        local final = cleanNumber(score, elapsed * Config.MAX_SPEED * 2)
-        if final > data.Best then
-            data.Best = final
+        local final = cleanNumber(time, elapsed * 100)
+        data.Coins += final * Config.COINS_PER_SECOND // 100
+        if final > data.BestTime then
+            data.BestTime = final
             record = true
         end
         profile.dirty = true

@@ -12,12 +12,14 @@ local STEP_UP = 2 -- hauteur qu'on peut monter sans se cogner
 local PLAYER_HALF = 1.2
 local STAND_HEIGHT = 5
 local ROLL_HEIGHT = 2.2
+local COIN_RADIUS = 1.15
+local LOW_COIN, HIGH_COIN = 1.6, 4.7 -- hauteur des pieces a sauter / sous lesquelles glisser
 local STUMBLE_TIME = 6
 local TRAIN_APPROACH = 0.5 -- un train mobile avance de 0.5 stud par stud couru
 local TRAIN_WAKE = 200 -- il demarre quand le joueur est a cette distance
 local HALF_WIDTH = { train = 4, ramp = 4, low = 3.5, high = 3.5 }
 
--- opts : rng() -> [0,1[ ; durations = {magnet=..}; boards = nombre de skates
+-- opts : rng() -> [0,1[ ; durations = {repel=..}; boards = nombre de skates
 function Sim.new(config, opts)
     local self = setmetatable({}, Sim)
     self.cfg = config
@@ -25,12 +27,13 @@ function Sim.new(config, opts)
     self.durations = opts.durations
     self.boards = opts.boards or 0
 
-    self.time, self.z, self.speed = 0, 0, config.START_SPEED
+    -- time est le minuteur : il s'arrete des que dead est vrai
+    self.time, self.z = 0, 0
+    self.cruise, self.speed = config.START_SPEED, config.START_SPEED -- vitesse normale, vitesse reelle
     self.lane, self.x, self.y, self.vy = 0, 0, 0, 0
     self.grounded, self.sinceGround, self.jumpBuffer = true, 0, 0
     self.roll, self.invuln, self.stumble, self.board = 0, 0, 0, 0
-    self.powers = { magnet = 0, sneakers = 0, double = 0, jet = 0 }
-    self.score, self.coins = 0, 0
+    self.powers = { repel = 0, sneakers = 0, slow = 0, jet = 0 }
     self.dead = false
 
     self.obstacles, self.pickups, self.events = {}, {}, {}
@@ -41,7 +44,7 @@ function Sim.new(config, opts)
     self.path = 0
     self.pathLog = {} -- { z, lane, kind } (sert aux tests)
     self.busy = { [-1] = 0, [0] = 0, [1] = 0 }
-    self.rowZ, self.nextRow = 0, 110
+    self.rowZ, self.nextRow = 0, 150
     self.nextPower = 350
     self:generate()
     return self
@@ -72,7 +75,7 @@ end
 
 function Sim:addPickup(kind, lane, z, y, power)
     self.nextId += 1
-    local p = { id = self.nextId, kind = kind, lane = lane, z = z, y = y, power = power, pull = 0 }
+    local p = { id = self.nextId, kind = kind, lane = lane, z = z, y = y, power = power, push = 0 }
     table.insert(self.pickups, p)
     self:emit("spawn", p)
 end
@@ -85,6 +88,17 @@ function Sim:addBarrier(lane, z)
     return self:addObstacle("high", lane, z, 1.5, c.HIGH_BOTTOM, c.HIGH_TOP)
 end
 
+-- Pieces en travers du chemin : il faut sauter ou glisser, comme une barriere
+function Sim:addCoinHurdle(lane, z)
+    if self.rng() < 0.5 then
+        self:addPickup("coin", lane, z, LOW_COIN)
+        return "low"
+    end
+    self:addPickup("coin", lane, z, HIGH_COIN)
+    self:addPickup("coin", lane, z, HIGH_COIN + 2.6)
+    return "high"
+end
+
 function Sim:addTrain(lane, z, onlyRamp)
     local c = self.cfg
     local cars = 1 + math.floor(self.rng() * 3)
@@ -95,8 +109,8 @@ function Sim:addTrain(lane, z, onlyRamp)
         self:addObstacle("ramp", lane, z, c.RAMP_LENGTH, 0, c.TRAIN_HEIGHT)
         z += c.RAMP_LENGTH
         self:addObstacle("train", lane, z, len, 0, c.TRAIN_HEIGHT, { cars = cars, color = color })
-        for d = 6, len - 6, 6 do
-            self:addPickup("coin", lane, z + d, c.TRAIN_HEIGHT + 2.5)
+        if cars > 1 then -- une piece a sauter sur le toit
+            self:addPickup("coin", lane, z + len / 2, c.TRAIN_HEIGHT + LOW_COIN)
         end
         self.busy[lane] = z + len
     elseif r < 0.65 and z > 700 then
@@ -127,47 +141,55 @@ function Sim:generateRow()
     local path = self.path
 
     local kind = "none"
-    if rng() < 0.6 then
+    local choice = rng()
+    if choice < 0.4 then
         kind = self:addBarrier(path, z).kind
+    elseif choice < 0.8 then
+        kind = self:addCoinHurdle(path, z)
     end
     table.insert(self.pathLog, { z = z, lane = path, kind = kind })
+
+    local busy = table.clone(self.busy) -- avant les trains de cette rangee
 
     -- 2. Les autres couloirs (le milieu d'abord)
     for _, lane in { 0, -1, 1 } do
         -- il faut le temps de retomber d'un toit avant l'obstacle suivant
-        if lane ~= path and self.busy[lane] + self.speed * 0.55 <= z then
+        if lane ~= path and self.busy[lane] + self.cruise * 0.55 <= z then
             local r = rng()
             -- pas de cul-de-sac derriere un train au milieu
             local trapped = lane ~= 0 and path == -lane and self.busy[0] > z
-            if r < 0.6 then
+            if r < 0.5 then
                 self:addTrain(lane, z, trapped)
-            elseif r < 0.85 then
+            elseif r < 0.7 then
                 self:addBarrier(lane, z)
+            else
+                self:addCoinHurdle(lane, z)
             end
         end
     end
 
-    -- 3. Pieces et bonus sur le couloir sur
-    local from = if path == oldPath then prev + 14 else (prev + z) / 2
+    -- 3. Murs de pieces : ils poussent le joueur vers le couloir sur.
+    -- Il garde le debut du troncon pour changer de couloir.
+    local wall = math.min(0.9, 0.45 + z / 12000)
+    local start = prev + math.max(33, self.cruise * 0.6)
+    for lane = -1, 1 do
+        if lane ~= path and rng() < wall then
+            -- apres un train, il faut le temps de retomber du toit
+            local d = math.max(start, busy[lane] + self.cruise * 0.55)
+            while d <= z - 9 do
+                self:addPickup("coin", lane, d, 2.5)
+                d += 6
+            end
+        end
+    end
     if z >= self.nextPower then
         local powers = self.cfg.POWERS
         self:addPickup("power", path, (prev + z) / 2, 3, powers[1 + math.floor(rng() * #powers)].Id)
         self.nextPower = z + 500 + rng() * 400
-    elseif rng() < 0.65 then
-        local d = from
-        while d <= z - 16 do
-            self:addPickup("coin", path, d, 2.5)
-            d += 6
-        end
-    end
-    if kind == "low" and rng() < 0.7 then
-        for i = -2, 2 do
-            self:addPickup("coin", path, z + i * 6, 8.5 - i * i * 1.3)
-        end
     end
 
     self.rowZ = z
-    self.nextRow = z + math.max(55, self.speed * 1.05)
+    self.nextRow = z + math.max(55, self.cruise * 1.05)
 end
 
 function Sim:generate()
@@ -211,6 +233,11 @@ function Sim:useBoard()
 end
 
 -- ===== Physique =====
+
+function Sim:removePickup(index)
+    local p = table.remove(self.pickups, index)
+    self:emit("remove", p)
+end
 
 -- Avant d'un obstacle, pour une position donnee du joueur
 function Sim:nearOf(o, playerZ)
@@ -260,6 +287,12 @@ function Sim:clearAhead(distance)
             self:removeObstacle(i)
         end
     end
+    for i = #self.pickups, 1, -1 do
+        local p = self.pickups[i]
+        if p.kind == "coin" and p.z < self.z + distance then
+            self:removePickup(i)
+        end
+    end
 end
 
 function Sim:die(reason)
@@ -268,7 +301,14 @@ function Sim:die(reason)
     self:emit("crash")
 end
 
--- Renvoie true si la course continue
+-- Le skate encaisse le choc a la place du joueur
+function Sim:breakBoard()
+    self.board = 0
+    self.invuln = 2
+    self:clearAhead(120)
+    self:emit("boardBreak")
+end
+
 function Sim:hit(o, lateral)
     if lateral then
         -- cogne sur le cote : renvoye dans le couloir d'ou il vient
@@ -292,10 +332,7 @@ function Sim:hit(o, lateral)
     if self.invuln > 0 then
         self:clearAhead(20)
     elseif self.board > 0 then
-        self.board = 0
-        self.invuln = 2
-        self:clearAhead(120)
-        self:emit("boardBreak")
+        self:breakBoard()
     else
         self:die("crash")
     end
@@ -320,71 +357,71 @@ function Sim:checkObstacles(prevZ)
     end
 end
 
-function Sim:collect(p)
-    if p.kind == "coin" then
-        self.coins += 1
-        self:emit("coin", p)
-        return
-    end
+function Sim:takePower(p)
     self.powers[p.power] = self.durations[p.power]
     self:emit("power", p)
     if p.power == "jet" then
         self.roll, self.grounded = 0, false
-        -- une trainee de pieces dans le ciel
-        local lane, z = self.lane, self.z + 50
-        local finish = self.z + self.speed * self.durations.jet
-        while z < finish do
-            for _ = 1, 8 do
-                self:addPickup("coin", lane, z, self.cfg.JET_HEIGHT + 2.5)
-                z += 7
-            end
-            z += 12
-            lane = math.clamp(lane + (if self.rng() < 0.5 then -1 else 1), -1, 1)
-        end
+    end
+end
+
+-- Toucher une piece arrete le minuteur et finit la course
+function Sim:touchCoin(p)
+    if self.invuln > 0 then
+        return
+    end
+    self:emit("coin", p)
+    if self.board > 0 then
+        self:breakBoard()
+    else
+        self:die("coin")
     end
 end
 
 function Sim:checkPickups(prevZ, dt)
-    local center = self.y + 2.5
-    local taken = {}
+    local height = if self.roll > 0 then ROLL_HEIGHT else STAND_HEIGHT
+    local touched
     for i = #self.pickups, 1, -1 do
         local p = self.pickups[i]
-        local near = p.z >= prevZ - 2.5 and p.z <= self.z + 2.5
-        if p.pull > 0 then
-            p.pull += dt * 5
+        local side = math.abs(p.lane * self.cfg.LANE_WIDTH - self.x)
+        if p.push > 0 then
+            -- repoussee par l'anti-aimant : elle s'envole, sans danger
+            p.push += dt * 4
+            if p.push >= 1 then
+                self:removePickup(i)
+            end
+        elseif p.z < self.z - 15 then
+            self:removePickup(i)
+        elseif p.kind == "power" then
+            if p.z >= prevZ - 2.5 and p.z <= self.z + 2.5 and side < 3.2 and math.abs(p.y - self.y - 2.5) < 3.8 then
+                self:removePickup(i)
+                self:takePower(p)
+            end
+        elseif self.powers.repel > 0 and p.z < self.z + 45 and p.z > self.z then
+            p.push = dt
         elseif
-            self.powers.magnet > 0
-            and p.kind == "coin"
-            and p.z < self.z + 35
-            and p.z > self.z - 3
-            and math.abs(p.y - center) < 14
+            p.z >= prevZ - COIN_RADIUS
+            and p.z <= self.z + COIN_RADIUS
+            and side < PLAYER_HALF + COIN_RADIUS
+            and self.y < p.y + COIN_RADIUS
+            and self.y + height > p.y - COIN_RADIUS
         then
-            p.pull = dt
-        end
-        if
-            p.pull >= 1
-            or (near and math.abs(p.lane * self.cfg.LANE_WIDTH - self.x) < 3.2 and math.abs(p.y - center) < 3.8)
-        then
-            table.remove(self.pickups, i)
-            self:emit("remove", p)
-            table.insert(taken, p)
-        elseif p.pull <= 0 and p.z < self.z - 15 then
-            table.remove(self.pickups, i)
-            self:emit("remove", p)
+            self:removePickup(i)
+            touched = p
         end
     end
-    for _, p in taken do
-        self:collect(p)
+    if touched then
+        self:touchCoin(touched) -- apres la boucle : la liste peut changer
     end
 end
 
 function Sim:tick(dt)
     local c = self.cfg
     self.time += dt
-    self.speed = math.min(c.MAX_SPEED, c.START_SPEED + self.time * c.ACCEL)
+    self.cruise = math.min(c.MAX_SPEED, c.START_SPEED + self.time * c.ACCEL)
+    self.speed = self.cruise * (if self.powers.slow > 0 then c.SLOW_FACTOR else 1)
     local prevZ = self.z
     self.z += self.speed * dt
-    self.score += self.speed * dt * (if self.powers.double > 0 then 2 else 1)
 
     local target = self.lane * c.LANE_WIDTH
     local maxMove = c.LANE_CHANGE_SPEED * (0.7 + 0.5 * self.speed / c.MAX_SPEED) * dt
@@ -436,7 +473,9 @@ function Sim:tick(dt)
         self:checkObstacles(prevZ)
     end
 
-    self:checkPickups(prevZ, dt)
+    if not self.dead then
+        self:checkPickups(prevZ, dt)
+    end
 end
 
 function Sim:step(dt)
