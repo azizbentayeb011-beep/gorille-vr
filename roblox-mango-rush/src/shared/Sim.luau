@@ -9,9 +9,9 @@ Sim.__index = Sim
 
 local STEP = 1 / 120
 local STEP_UP = 2 -- hauteur qu'on peut monter sans se cogner
-local PLAYER_HALF = 1.2
-local STAND_HEIGHT = 5
-local ROLL_HEIGHT = 2.2
+local PLAYER_HALF = 1.05
+local STAND_HEIGHT = 4.2
+local ROLL_HEIGHT = 2
 local COIN_RADIUS = 1.15
 local LOW_COIN, HIGH_COIN = 1.6, 4.7 -- hauteur des pieces a sauter / sous lesquelles glisser
 local STUMBLE_TIME = 6
@@ -254,6 +254,11 @@ local function surfaceOf(o, near, z)
     return o.top
 end
 
+-- On se pose aussi sur les barrieres, mais il faut arriver presque au-dessus
+local function stepOf(o)
+    return if o.kind == "train" or o.kind == "ramp" then STEP_UP else 1
+end
+
 function Sim:touches(o, near)
     return self.z >= near
         and self.z <= near + o.len
@@ -263,13 +268,11 @@ end
 function Sim:floor()
     local best = 0
     for _, o in self.obstacles do
-        if o.kind == "train" or o.kind == "ramp" then
-            local near = self:nearOf(o)
-            if self:touches(o, near) then
-                local top = surfaceOf(o, near, self.z)
-                if self.y >= top - STEP_UP then
-                    best = math.max(best, top)
-                end
+        local near = self:nearOf(o)
+        if self:touches(o, near) then
+            local top = surfaceOf(o, near, self.z)
+            if self.y >= top - stepOf(o) then
+                best = math.max(best, top)
             end
         end
     end
@@ -347,7 +350,7 @@ function Sim:checkObstacles(prevZ)
             if o.kind == "train" or o.kind == "ramp" then
                 blocked = self.y < surfaceOf(o, near, self.z) - STEP_UP
             else
-                blocked = self.y < o.top and self.y + height > o.bottom
+                blocked = self.y < o.top - stepOf(o) and self.y + height > o.bottom
             end
             if blocked then
                 self:hit(o, prevZ >= self:nearOf(o, prevZ))

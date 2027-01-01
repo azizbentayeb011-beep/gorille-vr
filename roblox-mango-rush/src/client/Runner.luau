@@ -4,6 +4,8 @@
 ]]
 local Human = require(script.Parent:WaitForChild("Human"))
 local Body = require(script.Parent:WaitForChild("Body"))
+local Moves = require(script.Parent:WaitForChild("Moves"))
+local Config = require(game:GetService("ReplicatedStorage"):WaitForChild("CoinRunner"):WaitForChild("Config"))
 
 local Runner = {}
 Runner.__index = Runner
@@ -13,13 +15,17 @@ local C = Color3.fromRGB
 local ORANGE, VIOLET = C(255, 106, 32), C(150, 60, 255)
 local LOOK = {
     -- un adolescent streetwear : sweat oversize, cargo, grosses baskets, casque
-    scale = 0.88, girth = 1.06, shoulders = 1.04, headSize = 1.12, young = true, hood = true, cargo = true,
+    scale = 0.72, girth = 1.06, shoulders = 1.04, headSize = 1.12, young = true, hood = true, cargo = true,
     topWide = 1.1, pantsWide = 1.1, shoeSize = 1.28,
     skin = C(208, 156, 124), hair = C(40, 28, 22), eyes = C(84, 58, 38),
-    top = C(236, 232, 224), topDark = C(34, 35, 41), yoke = C(34, 35, 41), accent = ORANGE,
-    pants = C(52, 56, 66), pantsWorn = C(78, 84, 98),
-    shoe = C(236, 234, 228), sole = C(250, 248, 242),
+    -- tenue full noir : seuls de petits ecarts de noir dessinent les details
+    top = C(24, 24, 28), topDark = C(13, 13, 16), yoke = C(15, 15, 18), accent = C(58, 59, 67),
+    metal = C(62, 64, 72), cord = C(50, 51, 58),
+    pants = C(20, 20, 24), pantsWorn = C(34, 35, 40),
+    shoe = C(22, 22, 25), sole = C(40, 41, 47),
 }
+
+local K = LOOK.scale / 0.88 -- le skate et le jetpack suivent la taille du perso
 
 local function gadget(size, color, material)
     local p = Instance.new("Part")
@@ -32,14 +38,15 @@ end
 function Runner.new(parent)
     local self = setmetatable({}, Runner)
     self.parent = parent
-    self.lean, self.phase, self.time = 0, 0, 0
+    self.moves = Moves.new()
     self.human = Human.new(LOOK, parent)
 
     -- skate : planche, grip, bouts releves, roues
     local wood, grip, steel = Color3.fromRGB(150, 104, 62), Color3.fromRGB(30, 30, 32), Color3.fromRGB(150, 154, 160)
     self.skate, self.jet = {}, {}
     local function add(list, p, x, y, z, angles)
-        table.insert(list, { part = p, offset = CFrame.new(x, y, z) * (angles or CFrame.new()) })
+        p.Size *= K
+        table.insert(list, { part = p, offset = CFrame.new(x * K, y * K, z * K) * (angles or CFrame.new()) })
         return p
     end
     local flat = CFrame.Angles(0, 0, math.pi / 2)
@@ -52,7 +59,7 @@ function Runner.new(parent)
         table.insert(simple, add(self.skate, gadget(Vector3.new(1.1, 0.12, 0.75), ORANGE), 0, 0.13, side * 1.72, CFrame.Angles(-side * 0.4, 0, 0)))
     end
     task.spawn(function()
-        local deck, offset = Human.meshPart(Body.buildDeck(ORANGE, VIOLET), 1)
+        local deck, offset = Human.meshPart(Body.buildDeck(ORANGE, VIOLET), K)
         if deck then
             deck.Anchored = true
             deck.CanCollide, deck.CanTouch, deck.CanQuery = false, false, false
@@ -144,36 +151,16 @@ end
 
 -- mode : "menu", "run", "pause", "over"
 function Runner:update(dt, sim, worldZ, mode)
-    local human, POSES = self.human, Human.POSES
+    local human, moves = self.human, self.moves
     local flying = sim.powers.jet > 0
     local boarding = sim.board > 0 and not flying
     if mode ~= "pause" then
-        self.time += dt
-        self.lean += ((sim.lane * 9 - sim.x) * 0.05 - self.lean) * math.min(1, dt * 14)
-
-        local target, rate = nil, 16
-        if mode == "menu" then
-            target = POSES.idle(self.time)
-        elseif sim.dead then
-            target, rate = POSES.down, 9
-        elseif flying then
-            target, rate = POSES.fly, 8
-        elseif sim.roll > 0 then
-            target, rate = if boarding then POSES.crouch else POSES.slide, 22
-        elseif boarding then
-            target, rate = POSES.skate, 12
-        elseif not sim.grounded then
-            target = if sim.vy > 0 then POSES.jump else POSES.fall
-        else
-            self.phase += dt * (9 + sim.speed * 0.06)
-            target, rate = POSES.run(self.phase, (sim.speed - 45) / 65), 40
-        end
-        human:blend(target, dt, rate)
+        moves:update(human, dt, sim, mode, Config.GRAVITY)
     end
 
-    local lift = if boarding then 0.62 else 0
+    local lift = if boarding then 0.62 * K else 0
     self.fx.CFrame = CFrame.new(sim.x, sim.y + (if sim.grounded then 0.8 else 2), worldZ)
-    local base = CFrame.new(sim.x, sim.y + lift, worldZ) * CFrame.Angles(0, -self.lean, -self.lean * 0.5)
+    local base = CFrame.new(sim.x, sim.y + lift, worldZ) * CFrame.Angles(0, -moves.lean, -moves.lean * 0.6)
     if mode == "menu" then
         base *= CFrame.Angles(0, math.pi, 0)
     end
@@ -185,12 +172,12 @@ function Runner:update(dt, sim, worldZ, mode)
         fixed = math.max(0.42, 2.7 - (self.fallen or 0) * 7)
         self.fallen = (self.fallen or 0) + (if mode == "pause" then 0 else dt)
     elseif sim.roll > 0 and sim.grounded and not boarding then
-        fixed = 0.5
+        fixed = 0.58
     end
     if not sim.dead then
         self.fallen = 0
     end
-    human:place(base, fixed)
+    human:place(base * moves:spinBody(LOOK.scale), fixed, moves.float)
 
     -- clignote quand on est invincible
     human:setFaded(sim.invuln > 0 and not sim.dead and math.floor(os.clock() * 12) % 2 == 0)
@@ -203,8 +190,8 @@ function Runner:update(dt, sim, worldZ, mode)
             end
         end
     end
-    show(self.skate, boarding, CFrame.new(sim.x, sim.y + 0.54, worldZ) * CFrame.Angles(0, -self.lean * 1.6, -self.lean * 1.2))
-    show(self.jet, flying, human.bones.spine and human.bones.spine * CFrame.new(0, 0.65, -0.2))
+    show(self.skate, boarding, CFrame.new(sim.x, sim.y + 0.54 * K, worldZ) * CFrame.Angles(0, -moves.lean * 1.6, -moves.lean * 1.2) * moves:spinBoard())
+    show(self.jet, flying, human.bones.spine and human.bones.spine * CFrame.new(0, 0.65 * K, -0.2 * K))
 end
 
 return Runner

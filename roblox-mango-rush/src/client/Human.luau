@@ -130,48 +130,73 @@ end
 local POSES = {}
 
 function POSES.idle(t)
-    local breath = math.sin(t * 1.8)
-    return with({ spine = 0.02 * breath, hipR = 0.06, kneeR = 0.14, ankleR = 0.06, apart = 0.11, twist = 0.05, look = 0.25 * math.sin(t * 0.5), outL = 0.16 + 0.02 * breath, outR = 0.16 + 0.02 * breath, armL = 0.02, armR = 0.08 })
-end
-
--- phase : position dans la foulee ; power 0..1 selon la vitesse
-function POSES.run(phase, power)
-    local function leg(p)
-        local swing = math.max(0, math.cos(p))
-        return 0.28 + (0.72 + 0.2 * power) * math.sin(p), 0.28 + (1.45 + 0.3 * power) * swing ^ 1.3, -0.15 + 0.45 * math.max(0, -math.sin(p))
-    end
-    local hipL, kneeL, ankleL = leg(phase)
-    local hipR, kneeR, ankleR = leg(phase + math.pi)
-    local s = math.sin(phase)
+    local sway = math.sin(t * 2.6)
+    local beat = 0.5 + 0.5 * math.sin(t * 5.2)
     return with({
-        pitch = -0.1 - 0.06 * power, spine = -0.14, twist = -0.2 * s, yaw = 0.1 * s, nod = 0.2, look = 0.1 * s,
-        up = 0.16 * math.abs(math.cos(phase)) ^ 2,
-        hipL = hipL, kneeL = kneeL, ankleL = ankleL, hipR = hipR, kneeR = kneeR, ankleR = ankleR,
-        armL = -0.1 - 0.85 * s, armR = -0.1 + 0.85 * s, outL = 0.16, outR = 0.16,
-        elbowL = 1.5 - 0.3 * s, elbowR = 1.5 + 0.3 * s,
+        up = 0, bend = 0.035 * sway, roll = 0.03 * sway, yaw = 0.05 * sway, spine = -0.02 + 0.025 * beat, nod = 0.05 + 0.09 * beat, look = 0.3 * math.sin(t * 0.55), twist = 0.07 * sway,
+        hipL = 0.05 + 0.09 * beat, kneeL = 0.1 + 0.18 * beat, ankleL = 0.05 + 0.09 * beat, hipR = 0.12 + 0.09 * beat, kneeR = 0.24 + 0.18 * beat, ankleR = 0.12 + 0.09 * beat, apart = 0.12,
+        armL = 0.05 + 0.1 * sway, armR = 0.05 - 0.1 * sway, outL = 0.2 + 0.05 * beat, outR = 0.2 + 0.05 * beat, elbowL = 0.4 + 0.12 * beat, elbowR = 0.4 + 0.12 * beat,
     })
 end
 
-POSES.jump = with({ pitch = -0.12, spine = -0.1, hipL = 1.25, kneeL = 1.5, ankleL = -0.3, hipR = -0.25, kneeR = 0.75, ankleR = -0.5, armL = -0.7, elbowL = 1, outL = 0.5, armR = 1.5, elbowR = 1.1, outR = 0.35 })
-POSES.fall = with({ pitch = -0.08, hipL = 0.7, kneeL = 0.95, hipR = 0.15, kneeR = 0.6, ankleR = -0.3, armL = 0.4, outL = 1.1, elbowL = 0.6, armR = 0.4, outR = 1.1, elbowR = 0.6 })
-POSES.slide = with({ pitch = 1.12, spine = -0.3, nod = -0.45, hipL = 0.12, kneeL = 0.1, ankleL = 0.1, hipR = 0.75, kneeR = 1.35, armL = -0.75, outL = 0.5, elbowL = 0.3, armR = 0.7, outR = 0.3, elbowR = 0.7 })
-POSES.skate = with({ yaw = -1.15, pitch = -0.12, spine = -0.22, hipL = 0.75, kneeL = 1.05, ankleL = 0.3, hipR = 0.75, kneeR = 1.05, ankleR = 0.3, apart = 0.42, look = 0.9, armL = 0.3, outL = 0.95, elbowL = 0.45, armR = 0.25, outR = 0.85, elbowR = 0.6 })
+-- phase : position dans la foulee ; power 0..1 selon la vitesse
+-- Foulee legere : sur la pointe des pieds, corps en l'air quand les jambes sont ouvertes
+function POSES.run(phase, power)
+    local function leg(p)
+        local s = math.sin(p)
+        return 0.36 + (0.76 + 0.2 * power) * s, 0.2 + (1.6 + 0.3 * power) * math.max(0, math.cos(p)) ^ 1.25, -0.3 + 0.28 * math.max(0, -s)
+    end
+    local hipL, kneeL, ankleL = leg(phase)
+    local hipR, kneeR, ankleR = leg(phase + math.pi)
+    local s, c = math.sin(phase), math.cos(phase)
+    return with({
+        pitch = -0.09 - 0.09 * power, spine = -0.1, twist = -0.32 * s, yaw = 0.16 * s, roll = 0.045 * c, bend = -0.07 * c,
+        nod = 0.15, look = 0.16 * s, up = 0.05 + (0.34 + 0.1 * power) * s * s,
+        hipL = hipL, kneeL = kneeL, ankleL = ankleL, hipR = hipR, kneeR = kneeR, ankleR = ankleR,
+        armL = -0.12 - 0.95 * s, armR = -0.12 + 0.95 * s, outL = 0.2 + 0.08 * c, outR = 0.2 - 0.08 * c,
+        elbowL = 1.4 - 0.5 * s, elbowR = 1.4 + 0.5 * s,
+    })
+end
+
+function POSES.skate(t)
+    local sway = math.sin(t * 3.2)
+    return with({
+        yaw = -1.15, pitch = -0.1, spine = -0.2 + 0.04 * sway, bend = 0.07 * sway, look = 0.9, apart = 0.42,
+        hipL = 0.72 + 0.1 * sway, kneeL = 1 + 0.18 * sway, ankleL = 0.3 + 0.08 * sway, hipR = 0.72 + 0.1 * sway, kneeR = 1 + 0.18 * sway, ankleR = 0.3 + 0.08 * sway,
+        armL = 0.25, outL = 1.05 + 0.16 * sway, elbowL = 0.4, armR = 0.2, outR = 0.95 - 0.16 * sway, elbowR = 0.5,
+    })
+end
+
+function POSES.fly(t)
+    local sway = math.sin(t * 2.4)
+    local kick = math.sin(t * 7)
+    return with({
+        pitch = -0.85 + 0.05 * sway, roll = 0.06 * sway, spine = 0.2, nod = 0.55, hipL = 0.02 + 0.22 * kick, kneeL = 0.4 - 0.2 * kick, ankleL = -0.6, hipR = 0.02 - 0.22 * kick, kneeR = 0.4 + 0.2 * kick, ankleR = -0.6,
+        armL = -0.4, outL = 0.75 + 0.12 * sway, elbowL = 0.25, armR = -0.4, outR = 0.75 - 0.12 * sway, elbowR = 0.25,
+    })
+end
+
+POSES.grab = with({ pitch = -0.05, yaw = -0.35, spine = -0.3, nod = 0.1, hipL = 1.75, kneeL = 1.9, ankleL = -0.3, hipR = 0.55, kneeR = 1.5, ankleR = -0.5, apart = 0.2, armL = 0.75, elbowL = 0.25, outL = 0.25, armR = 0.4, elbowR = 0.35, outR = 2.1 })
+POSES.spin = with({ pitch = -0.04, spine = -0.06, hipL = 0.9, kneeL = 1.5, ankleL = -0.5, hipR = -0.1, kneeR = 0.45, ankleR = -0.6, armL = 0.9, elbowL = 1.7, outL = 0.25, armR = 0.7, elbowR = 1.7, outR = 0.25, look = 0.3 })
+POSES.flip = with({ pitch = -0.1, spine = -0.6, nod = -0.4, hipL = 1.95, kneeL = 2.1, ankleL = -0.3, hipR = 1.8, kneeR = 2.15, ankleR = -0.3, apart = 0.12, armL = 1.15, elbowL = 0.9, outL = 0.15, armR = 1.15, elbowR = 0.9, outR = 0.15 })
+POSES.fall = with({ pitch = -0.1, spine = -0.06, hipL = 0.75, kneeL = 0.85, ankleL = -0.35, hipR = 0.05, kneeR = 0.45, ankleR = -0.45, apart = 0.12, armL = 0.35, outL = 1.35, elbowL = 0.4, armR = 0.15, outR = 1.35, elbowR = 0.4 })
+POSES.slide = with({ pitch = 1.1, yaw = -0.3, roll = 0.12, spine = -0.35, nod = -0.5, look = 0.25, hipL = 0.5, kneeL = 0.08, ankleL = 0.1, hipR = 1.25, kneeR = 1.75, armL = -0.8, outL = 0.45, elbowL = 0.25, armR = 0.9, outR = 1.3, elbowR = 0.5 })
+POSES.ollie = with({ yaw = -1.15, pitch = -0.1, spine = -0.35, nod = 0.15, hipL = 1.5, kneeL = 1.85, ankleL = 0.35, hipR = 1.35, kneeR = 1.8, ankleR = 0.35, apart = 0.34, look = 0.9, armL = 0.2, outL = 1.5, elbowL = 0.35, armR = 0.1, outR = 1.35, elbowR = 0.45 })
 POSES.crouch = with({ yaw = -1.15, pitch = -0.35, spine = -0.75, nod = 0.5, hipL = 1.75, kneeL = 2.25, ankleL = 0.45, hipR = 1.75, kneeR = 2.25, ankleR = 0.45, apart = 0.4, look = 0.9, armL = 0.9, outL = 0.8, elbowL = 0.5, armR = 0.1, outR = 0.9, elbowR = 0.5 })
-POSES.fly = with({ pitch = -0.85, spine = 0.18, nod = 0.55, hipL = -0.1, kneeL = 0.35, ankleL = -0.6, hipR = 0.15, kneeR = 0.6, ankleR = -0.6, armL = -0.35, outL = 0.5, elbowL = 0.3, armR = -0.35, outR = 0.5, elbowR = 0.3 })
 POSES.down = with({ pitch = 1.5, spine = 0.05, hipL = 0.35, kneeL = 0.7, hipR = 0.02, kneeR = 0.15, apart = 0.2, armL = 0.3, outL = 1.15, elbowL = 0.5, armR = 0.2, outR = 1.3, elbowR = 0.4, look = 0.4 })
 Human.POSES = POSES
 
--- Se rapproche de la pose voulue
-function Human:blend(target, dt, rate)
+-- Se rapproche de la pose voulue ; add : petits angles en plus
+function Human:blend(target, dt, rate, add)
     local k = 1 - math.exp(-dt * rate)
     for name, rest in REST do
         local now = self.pose[name] or rest
-        self.pose[name] = now + (target[name] - now) * k
+        self.pose[name] = now + (target[name] + (add and add[name] or 0) - now) * k
     end
 end
 
--- base : point au sol sous le personnage. grounded : pose les pieds au sol.
-function Human:place(base, fixedHeight)
+-- base : point au sol sous le personnage. float : 0 = pieds poses, 1 = bassin libre (saut)
+function Human:place(base, fixedHeight, float)
     local p, b, g = self.pose, {}, self.girth
     if not p.pitch then
         return
@@ -194,6 +219,7 @@ function Human:place(base, fixedHeight)
             end
         end
         height = p.up - lowest
+        height += (2.75 - height) * (float or 0)
     end
     solve(height)
     b.spine = b.root * CFrame.new(0, 0.28, 0) * CFrame.Angles(p.spine, p.twist, p.bend)

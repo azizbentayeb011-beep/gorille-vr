@@ -71,5 +71,6 @@ durees...). Le decor est dans **StarterPlayer** -> **StarterPlayerScripts** ->
 Le dossier `web/` contient le meme jeu pour navigateur (ordinateur et telephone), fait avec three.js.
 `sim.js` est la copie exacte de `src/shared/Sim.luau` : si tu changes l'un, change l'autre.
 `world.json` contient le decor et le personnage exportes depuis le code Roblox.
-Les pieces et les temps y sont gardes dans le navigateur ; il n'y a pas de classement mondial.
+Les pieces y sont gardees dans le navigateur. Le classement (`classement.js`) utilise la base de donnees de la page
+publiee sur claude.ai ; ouvert ailleurs, le jeu marche mais sans classement.
 Pour le lancer chez toi : `npx serve web`.

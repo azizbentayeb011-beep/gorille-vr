@@ -352,7 +352,7 @@ function Hud:buildShop()
 end
 
 function Hud:buildBoard()
-    local f = self:panel("board", "Classement", 540, BLUE)
+    local f = self:panel("board", "Classement mondial", 540, BLUE)
     self.boardLines = {}
     for i = 1, 10 do
         local y = 50 + (i - 1) * 41

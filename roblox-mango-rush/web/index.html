@@ -66,9 +66,12 @@ h1::after{content:attr(data-t);position:absolute;inset:0;background:linear-gradi
 .duo{width:100%;display:grid;grid-template-columns:27.6rem 1fr;gap:1.6rem;margin-top:.6rem}.duo button{height:8.4rem;font-size:3.6rem}.duo button+button{font-size:2.5rem}
 #temps{font:7rem/1 Titre,Texte;color:#ffd02c;-webkit-text-stroke-width:1rem;padding-top:1rem}
 #detail{font-size:2.6rem}
-ol{list-style:none;margin:0;padding:0;width:100%;display:grid;gap:.9rem}
-ol li{display:flex;align-items:center;height:4.2rem;border-radius:1.2rem;background:#3a228c;box-shadow:0 0 0 .3rem #0e0a14;font-size:2.3rem;color:#ffd02c;padding-right:1.6rem}
-ol b{font-weight:400;width:4.6rem;height:100%;display:grid;place-items:center;border-radius:1.2rem;background:#9692ac;color:#fff;margin-right:auto}
+#nom{display:flex;align-items:center;gap:1.2rem;font-size:2.2rem}#nom input{width:24rem;height:max(4.6rem,40px);border:0;border-radius:1.4rem;background:#fff;color:#0e0a14;font:max(2.2rem,16px) Texte;padding:0 1.4rem;-webkit-text-stroke:0;box-shadow:0 0 0 .4rem #0e0a14;user-select:text;-webkit-user-select:text;touch-action:auto}#nom input:focus{outline:.4rem solid #ffd02c;outline-offset:.4rem}
+#etat{font-size:1.9rem;line-height:1.3;text-align:center;-webkit-text-stroke-width:.35rem}#etat:empty{display:none}
+ol{list-style:none;margin:0;padding:0;width:100%;display:grid;gap:.75rem}
+ol li{display:flex;align-items:center;height:3.7rem;border-radius:1.2rem;background:#3a228c;box-shadow:0 0 0 .3rem #0e0a14;font-size:2.3rem;color:#ffd02c;padding-right:1.6rem}
+ol li.moi{background:#ff8a1e}ol li.moi span{color:#fff}ol li .qui{margin-right:auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#fff}
+ol b{flex:none;font-weight:400;width:4.6rem;height:100%;display:grid;place-items:center;border-radius:1.2rem;background:#9692ac;color:#fff;margin-right:1.2rem}
 ol li:nth-child(1) b{background:#ffd02c}ol li:nth-child(2) b{background:#d6deec}ol li:nth-child(3) b{background:#f09650}
 #charge{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;gap:3rem;background:#623ed6;text-align:center;font-size:2.4rem;padding:2rem}
 #charge div{width:34rem;max-width:80vw;height:3rem;border-radius:1.5rem;background:#3a228c;box-shadow:0 0 0 .5rem #0e0a14;overflow:hidden}
@@ -82,7 +85,7 @@ ol li:nth-child(1) b{background:#ffd02c}ol li:nth-child(2) b{background:#d6deec}
 <section class="ecran" id="menu" hidden>
   <header><h1 data-t="COIN RUNNER">COIN RUNNER</h1>
   <div class="rang"><div class="pilule"><span class="piece"></span><b data-pieces>0</b></div><div class="pilule"><span class="ico">🏆</span><b data-record>-</b></div></div></header>
-  <nav><button id="jouer" class="vert">JOUER</button><button class="orange" data-va="boutique">Boutique</button><button class="bleu" data-va="temps-perso">Mes temps</button></nav>
+  <nav><button id="jouer" class="vert">JOUER</button><button class="orange" data-va="boutique">Boutique</button><button class="bleu" data-va="classement">Classement</button></nav>
 </section>
 
 <section class="ecran" id="course" hidden>
@@ -99,7 +102,8 @@ ol li:nth-child(1) b{background:#ffd02c}ol li:nth-child(2) b{background:#d6deec}
   <div class="pilule"><span class="piece"></span><b data-pieces>0</b></div><div id="rayon" style="display:contents"></div>
   <button class="rouge retour" data-va="menu">Retour</button></div></section>
 
-<section class="ecran t" id="temps-perso" hidden><div class="pan"><h2 class="bleu">Mes temps</h2><ol id="liste"></ol>
+<section class="ecran t" id="classement" hidden><div class="pan"><h2 class="bleu">Classement mondial</h2>
+  <label id="nom">Ton pseudo <input id="pseudo" maxlength="14" autocomplete="off" spellcheck="false" placeholder="Joueur"></label><ol id="liste"></ol><div id="etat" aria-live="polite"></div>
   <button class="rouge retour" data-va="menu">Retour</button></div></section>
 
 <section class="ecran t" id="pausee" hidden><div class="pan"><h2 class="bleu">Pause</h2>

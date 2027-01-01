@@ -15,7 +15,7 @@ Config.MAX_SPEED = 110
 Config.ACCEL = 0.4 -- vitesse gagnee chaque seconde
 
 -- Mouvements
-Config.LANE_CHANGE_SPEED = 56
+Config.LANE_CHANGE_SPEED = 64
 Config.GRAVITY = 122
 Config.JUMP = 43
 Config.SUPER_JUMP = 59

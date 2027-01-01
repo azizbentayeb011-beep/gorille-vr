@@ -348,7 +348,7 @@ local function buildHeadphones(look)
         loft(set, { { 0.06, 0.17, 0.2 }, { 0.03, 0.2, 0.23 }, { -0.05, 0.2, 0.23 }, { -0.08, 0.16, 0.19 } }, {
             fixed = true, seg = 28, sub = 4, cf = CFrame.new(side * 0.44, -0.01, 0.02) * CFrame.Angles(0, 0, -side * math.pi / 2), color = function(_, _, p)
                 local r = math.sqrt(p.X * p.X + p.Z * p.Z)
-                return if p.Y > 0.05 and r < 0.165 then look.accent elseif p.Y > 0.05 then C(210, 212, 218) else C(30, 31, 36)
+                return if p.Y > 0.05 and r < 0.165 then look.accent elseif p.Y > 0.05 then (look.metal or C(210, 212, 218)) else C(30, 31, 36)
             end,
         })
     end
@@ -449,7 +449,7 @@ function Body.build(look)
             })
             loft(chest, { { 0.18, 0.012, 0.012 }, { -0.18, 0.012, 0.012 } }, {
                 seg = 6, sub = 2, cf = CFrame.new(side * 0.1, 1.2, -0.4), color = function()
-                    return C(214, 210, 202)
+                    return look.cord or C(214, 210, 202)
                 end,
             })
         end

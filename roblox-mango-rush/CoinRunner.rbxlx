@@ -41,7 +41,7 @@ Config.MAX_SPEED = 110
 Config.ACCEL = 0.4 -- vitesse gagnee chaque seconde
 
 -- Mouvements
-Config.LANE_CHANGE_SPEED = 56
+Config.LANE_CHANGE_SPEED = 64
 Config.GRAVITY = 122
 Config.JUMP = 43
 Config.SUPER_JUMP = 59
@@ -106,9 +106,9 @@ Sim.__index = Sim
 
 local STEP = 1 / 120
 local STEP_UP = 2 -- hauteur qu'on peut monter sans se cogner
-local PLAYER_HALF = 1.2
-local STAND_HEIGHT = 5
-local ROLL_HEIGHT = 2.2
+local PLAYER_HALF = 1.05
+local STAND_HEIGHT = 4.2
+local ROLL_HEIGHT = 2
 local COIN_RADIUS = 1.15
 local LOW_COIN, HIGH_COIN = 1.6, 4.7 -- hauteur des pieces a sauter / sous lesquelles glisser
 local STUMBLE_TIME = 6
@@ -351,6 +351,11 @@ local function surfaceOf(o, near, z)
     return o.top
 end
 
+-- On se pose aussi sur les barrieres, mais il faut arriver presque au-dessus
+local function stepOf(o)
+    return if o.kind == "train" or o.kind == "ramp" then STEP_UP else 1
+end
+
 function Sim:touches(o, near)
     return self.z >= near
         and self.z <= near + o.len
@@ -360,13 +365,11 @@ end
 function Sim:floor()
     local best = 0
     for _, o in self.obstacles do
-        if o.kind == "train" or o.kind == "ramp" then
-            local near = self:nearOf(o)
-            if self:touches(o, near) then
-                local top = surfaceOf(o, near, self.z)
-                if self.y >= top - STEP_UP then
-                    best = math.max(best, top)
-                end
+        local near = self:nearOf(o)
+        if self:touches(o, near) then
+            local top = surfaceOf(o, near, self.z)
+            if self.y >= top - stepOf(o) then
+                best = math.max(best, top)
             end
         end
     end
@@ -444,7 +447,7 @@ function Sim:checkObstacles(prevZ)
             if o.kind == "train" or o.kind == "ramp" then
                 blocked = self.y < surfaceOf(o, near, self.z) - STEP_UP
             else
-                blocked = self.y < o.top and self.y + height > o.bottom
+                blocked = self.y < o.top - stepOf(o) and self.y + height > o.bottom
             end
             if blocked then
                 self:hit(o, prevZ >= self:nearOf(o, prevZ))
@@ -1644,7 +1647,7 @@ local function buildHeadphones(look)
         loft(set, { { 0.06, 0.17, 0.2 }, { 0.03, 0.2, 0.23 }, { -0.05, 0.2, 0.23 }, { -0.08, 0.16, 0.19 } }, {
             fixed = true, seg = 28, sub = 4, cf = CFrame.new(side * 0.44, -0.01, 0.02) * CFrame.Angles(0, 0, -side * math.pi / 2), color = function(_, _, p)
                 local r = math.sqrt(p.X * p.X + p.Z * p.Z)
-                return if p.Y > 0.05 and r < 0.165 then look.accent elseif p.Y > 0.05 then C(210, 212, 218) else C(30, 31, 36)
+                return if p.Y > 0.05 and r < 0.165 then look.accent elseif p.Y > 0.05 then (look.metal or C(210, 212, 218)) else C(30, 31, 36)
             end,
         })
     end
@@ -1745,7 +1748,7 @@ function Body.build(look)
             })
             loft(chest, { { 0.18, 0.012, 0.012 }, { -0.18, 0.012, 0.012 } }, {
                 seg = 6, sub = 2, cf = CFrame.new(side * 0.1, 1.2, -0.4), color = function()
-                    return C(214, 210, 202)
+                    return look.cord or C(214, 210, 202)
                 end,
             })
         end
@@ -2248,7 +2251,7 @@ function Hud:buildShop()
 end
 
 function Hud:buildBoard()
-    local f = self:panel("board", "Classement", 540, BLUE)
+    local f = self:panel("board", "Classement mondial", 540, BLUE)
     self.boardLines = {}
     for i = 1, 10 do
         local y = 50 + (i - 1) * 41
@@ -2476,48 +2479,73 @@ end
 local POSES = {}
 
 function POSES.idle(t)
-    local breath = math.sin(t * 1.8)
-    return with({ spine = 0.02 * breath, hipR = 0.06, kneeR = 0.14, ankleR = 0.06, apart = 0.11, twist = 0.05, look = 0.25 * math.sin(t * 0.5), outL = 0.16 + 0.02 * breath, outR = 0.16 + 0.02 * breath, armL = 0.02, armR = 0.08 })
-end
-
--- phase : position dans la foulee ; power 0..1 selon la vitesse
-function POSES.run(phase, power)
-    local function leg(p)
-        local swing = math.max(0, math.cos(p))
-        return 0.28 + (0.72 + 0.2 * power) * math.sin(p), 0.28 + (1.45 + 0.3 * power) * swing ^ 1.3, -0.15 + 0.45 * math.max(0, -math.sin(p))
-    end
-    local hipL, kneeL, ankleL = leg(phase)
-    local hipR, kneeR, ankleR = leg(phase + math.pi)
-    local s = math.sin(phase)
+    local sway = math.sin(t * 2.6)
+    local beat = 0.5 + 0.5 * math.sin(t * 5.2)
     return with({
-        pitch = -0.1 - 0.06 * power, spine = -0.14, twist = -0.2 * s, yaw = 0.1 * s, nod = 0.2, look = 0.1 * s,
-        up = 0.16 * math.abs(math.cos(phase)) ^ 2,
-        hipL = hipL, kneeL = kneeL, ankleL = ankleL, hipR = hipR, kneeR = kneeR, ankleR = ankleR,
-        armL = -0.1 - 0.85 * s, armR = -0.1 + 0.85 * s, outL = 0.16, outR = 0.16,
-        elbowL = 1.5 - 0.3 * s, elbowR = 1.5 + 0.3 * s,
+        up = 0, bend = 0.035 * sway, roll = 0.03 * sway, yaw = 0.05 * sway, spine = -0.02 + 0.025 * beat, nod = 0.05 + 0.09 * beat, look = 0.3 * math.sin(t * 0.55), twist = 0.07 * sway,
+        hipL = 0.05 + 0.09 * beat, kneeL = 0.1 + 0.18 * beat, ankleL = 0.05 + 0.09 * beat, hipR = 0.12 + 0.09 * beat, kneeR = 0.24 + 0.18 * beat, ankleR = 0.12 + 0.09 * beat, apart = 0.12,
+        armL = 0.05 + 0.1 * sway, armR = 0.05 - 0.1 * sway, outL = 0.2 + 0.05 * beat, outR = 0.2 + 0.05 * beat, elbowL = 0.4 + 0.12 * beat, elbowR = 0.4 + 0.12 * beat,
     })
 end
 
-POSES.jump = with({ pitch = -0.12, spine = -0.1, hipL = 1.25, kneeL = 1.5, ankleL = -0.3, hipR = -0.25, kneeR = 0.75, ankleR = -0.5, armL = -0.7, elbowL = 1, outL = 0.5, armR = 1.5, elbowR = 1.1, outR = 0.35 })
-POSES.fall = with({ pitch = -0.08, hipL = 0.7, kneeL = 0.95, hipR = 0.15, kneeR = 0.6, ankleR = -0.3, armL = 0.4, outL = 1.1, elbowL = 0.6, armR = 0.4, outR = 1.1, elbowR = 0.6 })
-POSES.slide = with({ pitch = 1.12, spine = -0.3, nod = -0.45, hipL = 0.12, kneeL = 0.1, ankleL = 0.1, hipR = 0.75, kneeR = 1.35, armL = -0.75, outL = 0.5, elbowL = 0.3, armR = 0.7, outR = 0.3, elbowR = 0.7 })
-POSES.skate = with({ yaw = -1.15, pitch = -0.12, spine = -0.22, hipL = 0.75, kneeL = 1.05, ankleL = 0.3, hipR = 0.75, kneeR = 1.05, ankleR = 0.3, apart = 0.42, look = 0.9, armL = 0.3, outL = 0.95, elbowL = 0.45, armR = 0.25, outR = 0.85, elbowR = 0.6 })
+-- phase : position dans la foulee ; power 0..1 selon la vitesse
+-- Foulee legere : sur la pointe des pieds, corps en l'air quand les jambes sont ouvertes
+function POSES.run(phase, power)
+    local function leg(p)
+        local s = math.sin(p)
+        return 0.36 + (0.76 + 0.2 * power) * s, 0.2 + (1.6 + 0.3 * power) * math.max(0, math.cos(p)) ^ 1.25, -0.3 + 0.28 * math.max(0, -s)
+    end
+    local hipL, kneeL, ankleL = leg(phase)
+    local hipR, kneeR, ankleR = leg(phase + math.pi)
+    local s, c = math.sin(phase), math.cos(phase)
+    return with({
+        pitch = -0.09 - 0.09 * power, spine = -0.1, twist = -0.32 * s, yaw = 0.16 * s, roll = 0.045 * c, bend = -0.07 * c,
+        nod = 0.15, look = 0.16 * s, up = 0.05 + (0.34 + 0.1 * power) * s * s,
+        hipL = hipL, kneeL = kneeL, ankleL = ankleL, hipR = hipR, kneeR = kneeR, ankleR = ankleR,
+        armL = -0.12 - 0.95 * s, armR = -0.12 + 0.95 * s, outL = 0.2 + 0.08 * c, outR = 0.2 - 0.08 * c,
+        elbowL = 1.4 - 0.5 * s, elbowR = 1.4 + 0.5 * s,
+    })
+end
+
+function POSES.skate(t)
+    local sway = math.sin(t * 3.2)
+    return with({
+        yaw = -1.15, pitch = -0.1, spine = -0.2 + 0.04 * sway, bend = 0.07 * sway, look = 0.9, apart = 0.42,
+        hipL = 0.72 + 0.1 * sway, kneeL = 1 + 0.18 * sway, ankleL = 0.3 + 0.08 * sway, hipR = 0.72 + 0.1 * sway, kneeR = 1 + 0.18 * sway, ankleR = 0.3 + 0.08 * sway,
+        armL = 0.25, outL = 1.05 + 0.16 * sway, elbowL = 0.4, armR = 0.2, outR = 0.95 - 0.16 * sway, elbowR = 0.5,
+    })
+end
+
+function POSES.fly(t)
+    local sway = math.sin(t * 2.4)
+    local kick = math.sin(t * 7)
+    return with({
+        pitch = -0.85 + 0.05 * sway, roll = 0.06 * sway, spine = 0.2, nod = 0.55, hipL = 0.02 + 0.22 * kick, kneeL = 0.4 - 0.2 * kick, ankleL = -0.6, hipR = 0.02 - 0.22 * kick, kneeR = 0.4 + 0.2 * kick, ankleR = -0.6,
+        armL = -0.4, outL = 0.75 + 0.12 * sway, elbowL = 0.25, armR = -0.4, outR = 0.75 - 0.12 * sway, elbowR = 0.25,
+    })
+end
+
+POSES.grab = with({ pitch = -0.05, yaw = -0.35, spine = -0.3, nod = 0.1, hipL = 1.75, kneeL = 1.9, ankleL = -0.3, hipR = 0.55, kneeR = 1.5, ankleR = -0.5, apart = 0.2, armL = 0.75, elbowL = 0.25, outL = 0.25, armR = 0.4, elbowR = 0.35, outR = 2.1 })
+POSES.spin = with({ pitch = -0.04, spine = -0.06, hipL = 0.9, kneeL = 1.5, ankleL = -0.5, hipR = -0.1, kneeR = 0.45, ankleR = -0.6, armL = 0.9, elbowL = 1.7, outL = 0.25, armR = 0.7, elbowR = 1.7, outR = 0.25, look = 0.3 })
+POSES.flip = with({ pitch = -0.1, spine = -0.6, nod = -0.4, hipL = 1.95, kneeL = 2.1, ankleL = -0.3, hipR = 1.8, kneeR = 2.15, ankleR = -0.3, apart = 0.12, armL = 1.15, elbowL = 0.9, outL = 0.15, armR = 1.15, elbowR = 0.9, outR = 0.15 })
+POSES.fall = with({ pitch = -0.1, spine = -0.06, hipL = 0.75, kneeL = 0.85, ankleL = -0.35, hipR = 0.05, kneeR = 0.45, ankleR = -0.45, apart = 0.12, armL = 0.35, outL = 1.35, elbowL = 0.4, armR = 0.15, outR = 1.35, elbowR = 0.4 })
+POSES.slide = with({ pitch = 1.1, yaw = -0.3, roll = 0.12, spine = -0.35, nod = -0.5, look = 0.25, hipL = 0.5, kneeL = 0.08, ankleL = 0.1, hipR = 1.25, kneeR = 1.75, armL = -0.8, outL = 0.45, elbowL = 0.25, armR = 0.9, outR = 1.3, elbowR = 0.5 })
+POSES.ollie = with({ yaw = -1.15, pitch = -0.1, spine = -0.35, nod = 0.15, hipL = 1.5, kneeL = 1.85, ankleL = 0.35, hipR = 1.35, kneeR = 1.8, ankleR = 0.35, apart = 0.34, look = 0.9, armL = 0.2, outL = 1.5, elbowL = 0.35, armR = 0.1, outR = 1.35, elbowR = 0.45 })
 POSES.crouch = with({ yaw = -1.15, pitch = -0.35, spine = -0.75, nod = 0.5, hipL = 1.75, kneeL = 2.25, ankleL = 0.45, hipR = 1.75, kneeR = 2.25, ankleR = 0.45, apart = 0.4, look = 0.9, armL = 0.9, outL = 0.8, elbowL = 0.5, armR = 0.1, outR = 0.9, elbowR = 0.5 })
-POSES.fly = with({ pitch = -0.85, spine = 0.18, nod = 0.55, hipL = -0.1, kneeL = 0.35, ankleL = -0.6, hipR = 0.15, kneeR = 0.6, ankleR = -0.6, armL = -0.35, outL = 0.5, elbowL = 0.3, armR = -0.35, outR = 0.5, elbowR = 0.3 })
 POSES.down = with({ pitch = 1.5, spine = 0.05, hipL = 0.35, kneeL = 0.7, hipR = 0.02, kneeR = 0.15, apart = 0.2, armL = 0.3, outL = 1.15, elbowL = 0.5, armR = 0.2, outR = 1.3, elbowR = 0.4, look = 0.4 })
 Human.POSES = POSES
 
--- Se rapproche de la pose voulue
-function Human:blend(target, dt, rate)
+-- Se rapproche de la pose voulue ; add : petits angles en plus
+function Human:blend(target, dt, rate, add)
     local k = 1 - math.exp(-dt * rate)
     for name, rest in REST do
         local now = self.pose[name] or rest
-        self.pose[name] = now + (target[name] - now) * k
+        self.pose[name] = now + (target[name] + (add and add[name] or 0) - now) * k
     end
 end
 
--- base : point au sol sous le personnage. grounded : pose les pieds au sol.
-function Human:place(base, fixedHeight)
+-- base : point au sol sous le personnage. float : 0 = pieds poses, 1 = bassin libre (saut)
+function Human:place(base, fixedHeight, float)
     local p, b, g = self.pose, {}, self.girth
     if not p.pitch then
         return
@@ -2540,6 +2568,7 @@ function Human:place(base, fixedHeight)
             end
         end
         height = p.up - lowest
+        height += (2.75 - height) * (float or 0)
     end
     solve(height)
     b.spine = b.root * CFrame.new(0, 0.28, 0) * CFrame.Angles(p.spine, p.twist, p.bend)
@@ -2575,6 +2604,148 @@ return Human
         </Item>
         <Item class="ModuleScript" referent="14">
           <Properties>
+            <string name="Name">Moves</string>
+            <string name="Source"><![CDATA[--[[
+    COIN RUNNER - style des mouvements
+    Choisit la pose selon la course et ajoute ce qui rend le perso leger :
+    figures en l'air, bond de cote, amorti a l'atterrissage, inclinaison en ressort.
+    Meme logique que la classe Moves de web/humain.js.
+]]
+local Human = require(script.Parent:WaitForChild("Human"))
+local POSES = Human.POSES
+
+local Moves = {}
+Moves.__index = Moves
+
+local TAU = math.pi * 2
+local TRICKS = { "grab", "spin", "flip" } -- une figure differente a chaque saut
+local BOARD_TRICKS = { "kickflip", "spin" }
+
+function Moves.new()
+    return setmetatable({
+        time = 0, phase = 0, lean = 0, leanSpeed = 0, dash = 0,
+        land = 0, float = 0, turn = 0, air = 0, airTime = 1, jumps = 0,
+        airborne = false, state = "", since = 0,
+    }, Moves)
+end
+
+-- Joue une image : met a jour la pose de `human` et les angles de figure
+function Moves:update(human, dt, sim, mode, gravity)
+    self.time += dt
+    local menu = mode == "menu"
+    local flying = sim.powers.jet > 0
+    local boarding = sim.board > 0 and not flying
+    local gap = if menu or sim.dead then 0 else sim.lane * 9 - sim.x
+
+    -- inclinaison : un ressort, qui depasse un peu avant de revenir
+    local steps = math.max(1, math.ceil(dt * 120))
+    for _ = 1, steps do
+        self.leanSpeed += ((gap * 0.055 - self.lean) * 260 - self.leanSpeed * 21) * dt / steps
+        self.lean += self.leanSpeed * dt / steps
+    end
+    self.dash = math.clamp(gap / 9, -1, 1)
+
+    -- figures
+    local airborne = not (menu or sim.dead or flying or sim.grounded)
+    if airborne and not self.airborne then
+        self.air, self.turn, self.trick = 0, 0, nil
+        if sim.vy > 20 then
+            self.jumps += 1
+            local list = if boarding then BOARD_TRICKS else TRICKS
+            self.trick = list[(self.jumps - 1) % #list + 1]
+            self.airTime = 2 * sim.vy / gravity
+        end
+    elseif self.airborne and sim.grounded and not sim.dead then
+        self.land = 1
+    end
+    self.airborne = airborne
+    self.land = math.max(0, self.land - dt * 5)
+    local p = 1
+    if airborne and sim.roll <= 0 and self.trick then
+        self.air += dt
+        p = math.min(1, self.air / (self.airTime * 0.72))
+        self.turn = if self.trick == "grab" then 0 else TAU * p * p * (3 - 2 * p)
+    elseif self.turn > 0 then -- figure interrompue : on finit le tour tres vite
+        self.turn += (TAU - self.turn) * (1 - math.exp(-dt * 20))
+        if TAU - self.turn < 0.06 then
+            self.turn = 0
+        end
+    end
+    self.float += ((if airborne and sim.roll <= 0 then 0.8 else 0) - self.float) * (1 - math.exp(-dt * 12))
+
+    -- pose
+    local state, target, rate = "run", nil, 16
+    local add = {}
+    if menu then
+        state, target = "menu", POSES.idle(self.time)
+    elseif sim.dead then
+        state, target, rate = "dead", POSES.down, 9
+    elseif flying then
+        state, target, rate = "fly", POSES.fly(self.time), 9
+    elseif sim.roll > 0 then
+        state, target, rate = "roll", if boarding then POSES.crouch else POSES.slide, 24
+    elseif airborne then
+        if p < 0.8 and self.trick then
+            state, target = self.trick, if boarding then POSES.ollie else POSES[self.trick]
+        else
+            state, target, rate = "fall", if boarding then POSES.skate(self.time) else POSES.fall, 12
+        end
+    elseif boarding then
+        state, target, rate = "skate", POSES.skate(self.time), 12
+    else
+        self.phase += dt * (10 + sim.speed * 0.06)
+        target, rate = POSES.run(self.phase, (sim.speed - 45) / 65), 40
+    end
+    if state ~= self.state then
+        self.state, self.since = state, 0
+    end
+    self.since += dt
+    rate = math.min(rate, 13 + self.since * 130) -- passage en douceur d'un mouvement a l'autre
+
+    if state == "run" or state == "skate" then
+        local d, a = self.dash, math.abs(self.dash)
+        -- bond de cote
+        add.up = (if state == "run" then 1.8 else 0.5) * a * (1 - a)
+        add.outL, add.outR = 0.5 * a, 0.5 * a
+        add.bend, add.look = -0.14 * d, -0.25 * d
+        -- amorti
+        local soft = self.land * self.land
+        add.kneeL, add.kneeR = 0.7 * soft, 0.7 * soft
+        add.hipL, add.hipR = 0.4 * soft, 0.4 * soft
+        add.spine = -0.16 * soft
+    end
+    human:blend(target, dt, rate, add)
+end
+
+-- Rotation du corps pendant une figure, autour du bassin
+function Moves:spinBody(scale)
+    if self.turn <= 0 then
+        return CFrame.new()
+    elseif self.trick == "flip" then
+        local center = CFrame.new(0, 2.7 * scale, 0)
+        return center * CFrame.Angles(-self.turn, 0, 0) * center:Inverse()
+    elseif self.trick == "spin" then
+        return CFrame.Angles(0, self.turn, 0)
+    end
+    return CFrame.new()
+end
+
+-- Rotation de la planche
+function Moves:spinBoard()
+    if self.turn <= 0 then
+        return CFrame.new()
+    elseif self.trick == "kickflip" then
+        return CFrame.Angles(0, 0, self.turn)
+    end
+    return CFrame.Angles(0, self.turn, 0)
+end
+
+return Moves
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="15">
+          <Properties>
             <string name="Name">Runner</string>
             <string name="Source"><![CDATA[--[[
     COIN RUNNER - le coureur
@@ -2582,6 +2753,8 @@ return Human
 ]]
 local Human = require(script.Parent:WaitForChild("Human"))
 local Body = require(script.Parent:WaitForChild("Body"))
+local Moves = require(script.Parent:WaitForChild("Moves"))
+local Config = require(game:GetService("ReplicatedStorage"):WaitForChild("CoinRunner"):WaitForChild("Config"))
 
 local Runner = {}
 Runner.__index = Runner
@@ -2591,13 +2764,17 @@ local C = Color3.fromRGB
 local ORANGE, VIOLET = C(255, 106, 32), C(150, 60, 255)
 local LOOK = {
     -- un adolescent streetwear : sweat oversize, cargo, grosses baskets, casque
-    scale = 0.88, girth = 1.06, shoulders = 1.04, headSize = 1.12, young = true, hood = true, cargo = true,
+    scale = 0.72, girth = 1.06, shoulders = 1.04, headSize = 1.12, young = true, hood = true, cargo = true,
     topWide = 1.1, pantsWide = 1.1, shoeSize = 1.28,
     skin = C(208, 156, 124), hair = C(40, 28, 22), eyes = C(84, 58, 38),
-    top = C(236, 232, 224), topDark = C(34, 35, 41), yoke = C(34, 35, 41), accent = ORANGE,
-    pants = C(52, 56, 66), pantsWorn = C(78, 84, 98),
-    shoe = C(236, 234, 228), sole = C(250, 248, 242),
+    -- tenue full noir : seuls de petits ecarts de noir dessinent les details
+    top = C(24, 24, 28), topDark = C(13, 13, 16), yoke = C(15, 15, 18), accent = C(58, 59, 67),
+    metal = C(62, 64, 72), cord = C(50, 51, 58),
+    pants = C(20, 20, 24), pantsWorn = C(34, 35, 40),
+    shoe = C(22, 22, 25), sole = C(40, 41, 47),
 }
+
+local K = LOOK.scale / 0.88 -- le skate et le jetpack suivent la taille du perso
 
 local function gadget(size, color, material)
     local p = Instance.new("Part")
@@ -2610,14 +2787,15 @@ end
 function Runner.new(parent)
     local self = setmetatable({}, Runner)
     self.parent = parent
-    self.lean, self.phase, self.time = 0, 0, 0
+    self.moves = Moves.new()
     self.human = Human.new(LOOK, parent)
 
     -- skate : planche, grip, bouts releves, roues
     local wood, grip, steel = Color3.fromRGB(150, 104, 62), Color3.fromRGB(30, 30, 32), Color3.fromRGB(150, 154, 160)
     self.skate, self.jet = {}, {}
     local function add(list, p, x, y, z, angles)
-        table.insert(list, { part = p, offset = CFrame.new(x, y, z) * (angles or CFrame.new()) })
+        p.Size *= K
+        table.insert(list, { part = p, offset = CFrame.new(x * K, y * K, z * K) * (angles or CFrame.new()) })
         return p
     end
     local flat = CFrame.Angles(0, 0, math.pi / 2)
@@ -2630,7 +2808,7 @@ function Runner.new(parent)
         table.insert(simple, add(self.skate, gadget(Vector3.new(1.1, 0.12, 0.75), ORANGE), 0, 0.13, side * 1.72, CFrame.Angles(-side * 0.4, 0, 0)))
     end
     task.spawn(function()
-        local deck, offset = Human.meshPart(Body.buildDeck(ORANGE, VIOLET), 1)
+        local deck, offset = Human.meshPart(Body.buildDeck(ORANGE, VIOLET), K)
         if deck then
             deck.Anchored = true
             deck.CanCollide, deck.CanTouch, deck.CanQuery = false, false, false
@@ -2722,36 +2900,16 @@ end
 
 -- mode : "menu", "run", "pause", "over"
 function Runner:update(dt, sim, worldZ, mode)
-    local human, POSES = self.human, Human.POSES
+    local human, moves = self.human, self.moves
     local flying = sim.powers.jet > 0
     local boarding = sim.board > 0 and not flying
     if mode ~= "pause" then
-        self.time += dt
-        self.lean += ((sim.lane * 9 - sim.x) * 0.05 - self.lean) * math.min(1, dt * 14)
-
-        local target, rate = nil, 16
-        if mode == "menu" then
-            target = POSES.idle(self.time)
-        elseif sim.dead then
-            target, rate = POSES.down, 9
-        elseif flying then
-            target, rate = POSES.fly, 8
-        elseif sim.roll > 0 then
-            target, rate = if boarding then POSES.crouch else POSES.slide, 22
-        elseif boarding then
-            target, rate = POSES.skate, 12
-        elseif not sim.grounded then
-            target = if sim.vy > 0 then POSES.jump else POSES.fall
-        else
-            self.phase += dt * (9 + sim.speed * 0.06)
-            target, rate = POSES.run(self.phase, (sim.speed - 45) / 65), 40
-        end
-        human:blend(target, dt, rate)
+        moves:update(human, dt, sim, mode, Config.GRAVITY)
     end
 
-    local lift = if boarding then 0.62 else 0
+    local lift = if boarding then 0.62 * K else 0
     self.fx.CFrame = CFrame.new(sim.x, sim.y + (if sim.grounded then 0.8 else 2), worldZ)
-    local base = CFrame.new(sim.x, sim.y + lift, worldZ) * CFrame.Angles(0, -self.lean, -self.lean * 0.5)
+    local base = CFrame.new(sim.x, sim.y + lift, worldZ) * CFrame.Angles(0, -moves.lean, -moves.lean * 0.6)
     if mode == "menu" then
         base *= CFrame.Angles(0, math.pi, 0)
     end
@@ -2763,12 +2921,12 @@ function Runner:update(dt, sim, worldZ, mode)
         fixed = math.max(0.42, 2.7 - (self.fallen or 0) * 7)
         self.fallen = (self.fallen or 0) + (if mode == "pause" then 0 else dt)
     elseif sim.roll > 0 and sim.grounded and not boarding then
-        fixed = 0.5
+        fixed = 0.58
     end
     if not sim.dead then
         self.fallen = 0
     end
-    human:place(base, fixed)
+    human:place(base * moves:spinBody(LOOK.scale), fixed, moves.float)
 
     -- clignote quand on est invincible
     human:setFaded(sim.invuln > 0 and not sim.dead and math.floor(os.clock() * 12) % 2 == 0)
@@ -2781,15 +2939,15 @@ function Runner:update(dt, sim, worldZ, mode)
             end
         end
     end
-    show(self.skate, boarding, CFrame.new(sim.x, sim.y + 0.54, worldZ) * CFrame.Angles(0, -self.lean * 1.6, -self.lean * 1.2))
-    show(self.jet, flying, human.bones.spine and human.bones.spine * CFrame.new(0, 0.65, -0.2))
+    show(self.skate, boarding, CFrame.new(sim.x, sim.y + 0.54 * K, worldZ) * CFrame.Angles(0, -moves.lean * 1.6, -moves.lean * 1.2) * moves:spinBoard())
+    show(self.jet, flying, human.bones.spine and human.bones.spine * CFrame.new(0, 0.65 * K, -0.2 * K))
 end
 
 return Runner
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="15">
+        <Item class="ModuleScript" referent="16">
           <Properties>
             <string name="Name">Textures</string>
             <string name="Source"><![CDATA[--[[
@@ -2887,7 +3045,7 @@ return Textures
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="16">
+        <Item class="ModuleScript" referent="17">
           <Properties>
             <string name="Name">World</string>
             <string name="Source"><![CDATA[--[[
@@ -3649,7 +3807,7 @@ return World
       </Item>
     </Item>
   </Item>
-  <Item class="Workspace" referent="17">
+  <Item class="Workspace" referent="18">
     <Properties>
       <string name="Name">Workspace</string>
       <bool name="NeedsPivotMigration">false</bool>

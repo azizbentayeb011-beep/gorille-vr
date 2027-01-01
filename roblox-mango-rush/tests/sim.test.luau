@@ -48,6 +48,27 @@ test("la barriere haute tue, sauf si on glisse", function()
     end
 end)
 
+test("on se pose sur une barriere, et on peut en resauter sur un train", function()
+    local function pose(kind, bottom, top, sneakers)
+        local s = empty(newSim(1)); s:addObstacle(kind, 0, 60, 1.5, bottom, top)
+        if sneakers then s.powers.sneakers = 8 end
+        -- retombe pile sur la barriere
+        s.z, s.y, s.vy, s.grounded = 57, top + 1.5, -25, false
+        for _ = 1, 60 do
+            s:step(1 / 120)
+            if s.grounded then return s end
+        end
+        return s
+    end
+    local s = pose("low", 0, Config.LOW_TOP)
+    assert(not s.dead and s.y == Config.LOW_TOP, s.y)
+    s:addObstacle("train", 0, s.z + 16, 120, 0, 11)
+    s:jump(); run(s, 1); assert(not s.dead and s.y == 11, s.y)
+    s = pose("high", Config.HIGH_BOTTOM, Config.HIGH_TOP)
+    assert(not s.dead and s.y == Config.HIGH_TOP, s.y)
+    run(s, 1); assert(not s.dead and s.y == 0)
+end)
+
 test("la rampe mene sur le toit, puis on retombe", function()
     local s = empty(newSim(1))
     s:addObstacle("ramp", 0, 40, 16, 0, 11); s:addObstacle("train", 0, 56, 80, 0, 11)

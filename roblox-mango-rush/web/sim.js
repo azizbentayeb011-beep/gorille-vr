@@ -3,7 +3,7 @@ const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 
 export const Config = {
   LANE_WIDTH: 9, VIEW: 450, START_SPEED: 45, MAX_SPEED: 110, ACCEL: 0.4,
-  LANE_CHANGE_SPEED: 56, GRAVITY: 122, JUMP: 43, SUPER_JUMP: 59, ROLL_TIME: 0.6, JET_HEIGHT: 28,
+  LANE_CHANGE_SPEED: 64, GRAVITY: 122, JUMP: 43, SUPER_JUMP: 59, ROLL_TIME: 0.6, JET_HEIGHT: 28,
   TRAIN_HEIGHT: 11, CAR_LENGTH: 40, RAMP_LENGTH: 16, LOW_TOP: 3.5, HIGH_BOTTOM: 3.2, HIGH_TOP: 9,
   BOARD_TIME: 30, BOARD_PRICE: 300, START_BOARDS: 3, MAX_LEVEL: 5, SLOW_FACTOR: 0.65, COINS_PER_SECOND: 5,
   POWERS: [
@@ -14,7 +14,7 @@ export const Config = {
   ],
 };
 
-const STEP = 1 / 120, STEP_UP = 2, PLAYER_HALF = 1.2, STAND_HEIGHT = 5, ROLL_HEIGHT = 2.2;
+const STEP = 1 / 120, STEP_UP = 2, PLAYER_HALF = 1.05, STAND_HEIGHT = 4.2, ROLL_HEIGHT = 2;
 const COIN_RADIUS = 1.15, LOW_COIN = 1.6, HIGH_COIN = 4.7, STUMBLE_TIME = 6;
 const TRAIN_APPROACH = 0.5, TRAIN_WAKE = 200;
 const HALF_WIDTH = { train: 4, ramp: 4, low: 3.5, high: 3.5 };
@@ -22,6 +22,9 @@ const HALF_WIDTH = { train: 4, ramp: 4, low: 3.5, high: 3.5 };
 function surfaceOf(o, near, z) {
   return o.kind === 'ramp' ? o.top * clamp((z - near) / o.len, 0, 1) : o.top;
 }
+
+// On se pose aussi sur les barrieres, mais il faut arriver presque au-dessus
+const stepOf = o => o.kind === 'train' || o.kind === 'ramp' ? STEP_UP : 1;
 
 export class Sim {
   constructor(config, { rng, durations, boards = 0 }) {
@@ -154,11 +157,10 @@ export class Sim {
   floor() {
     let best = 0;
     for (const o of this.obstacles) {
-      if (o.kind !== 'train' && o.kind !== 'ramp') continue;
       const near = this.nearOf(o);
       if (this.touches(o, near)) {
         const top = surfaceOf(o, near, this.z);
-        if (this.y >= top - STEP_UP) best = Math.max(best, top);
+        if (this.y >= top - stepOf(o)) best = Math.max(best, top);
       }
     }
     return best;
@@ -200,7 +202,7 @@ export class Sim {
       if (!this.touches(o, near)) continue;
       const blocked = o.kind === 'train' || o.kind === 'ramp'
         ? this.y < surfaceOf(o, near, this.z) - STEP_UP
-        : this.y < o.top && this.y + height > o.bottom;
+        : this.y < o.top - stepOf(o) && this.y + height > o.bottom;
       if (blocked) { this.hit(o, prevZ >= this.nearOf(o, prevZ)); return; }
     }
   }

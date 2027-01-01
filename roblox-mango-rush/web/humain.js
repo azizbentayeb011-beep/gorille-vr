@@ -9,23 +9,47 @@ const REST = {
 const pose = v => ({ ...REST, ...v });
 export const POSES = {
   idle(t) {
-    const b = Math.sin(t * 1.8);
-    return pose({ spine: .02 * b, hipR: .06, kneeR: .14, ankleR: .06, apart: .11, twist: .05, look: .25 * Math.sin(t * .5), outL: .16 + .02 * b, outR: .16 + .02 * b, armL: .02, armR: .08 });
-  },
-  run(phase, power) {
-    const leg = p => [.28 + (.72 + .2 * power) * Math.sin(p), .28 + (1.45 + .3 * power) * Math.max(0, Math.cos(p)) ** 1.3, -.15 + .45 * Math.max(0, -Math.sin(p))];
-    const [hipL, kneeL, ankleL] = leg(phase), [hipR, kneeR, ankleR] = leg(phase + Math.PI), s = Math.sin(phase);
+    const sway = Math.sin(t * 2.6);
+    const beat = 0.5 + 0.5 * Math.sin(t * 5.2);
     return pose({
-      pitch: -.1 - .06 * power, spine: -.14, twist: -.2 * s, yaw: .1 * s, nod: .2, look: .1 * s, up: .16 * Math.cos(phase) ** 2,
-      hipL, kneeL, ankleL, hipR, kneeR, ankleR, armL: -.1 - .85 * s, armR: -.1 + .85 * s, outL: .16, outR: .16, elbowL: 1.5 - .3 * s, elbowR: 1.5 + .3 * s,
+        up: 0, bend: 0.035 * sway, roll: 0.03 * sway, yaw: 0.05 * sway, spine: -0.02 + 0.025 * beat, nod: 0.05 + 0.09 * beat, look: 0.3 * Math.sin(t * 0.55), twist: 0.07 * sway,
+        hipL: 0.05 + 0.09 * beat, kneeL: 0.1 + 0.18 * beat, ankleL: 0.05 + 0.09 * beat, hipR: 0.12 + 0.09 * beat, kneeR: 0.24 + 0.18 * beat, ankleR: 0.12 + 0.09 * beat, apart: 0.12,
+        armL: 0.05 + 0.1 * sway, armR: 0.05 - 0.1 * sway, outL: 0.2 + 0.05 * beat, outR: 0.2 + 0.05 * beat, elbowL: 0.4 + 0.12 * beat, elbowR: 0.4 + 0.12 * beat,
     });
   },
-  jump: pose({ pitch: -.12, spine: -.1, hipL: 1.25, kneeL: 1.5, ankleL: -.3, hipR: -.25, kneeR: .75, ankleR: -.5, armL: -.7, elbowL: 1, outL: .5, armR: 1.5, elbowR: 1.1, outR: .35 }),
-  fall: pose({ pitch: -.08, hipL: .7, kneeL: .95, hipR: .15, kneeR: .6, ankleR: -.3, armL: .4, outL: 1.1, elbowL: .6, armR: .4, outR: 1.1, elbowR: .6 }),
-  slide: pose({ pitch: 1.12, spine: -.3, nod: -.45, hipL: .12, kneeL: .1, ankleL: .1, hipR: .75, kneeR: 1.35, armL: -.75, outL: .5, elbowL: .3, armR: .7, outR: .3, elbowR: .7 }),
-  skate: pose({ yaw: -1.15, pitch: -.12, spine: -.22, hipL: .75, kneeL: 1.05, ankleL: .3, hipR: .75, kneeR: 1.05, ankleR: .3, apart: .42, look: .9, armL: .3, outL: .95, elbowL: .45, armR: .25, outR: .85, elbowR: .6 }),
+  // foulee legere : sur la pointe des pieds, corps en l'air quand les jambes sont ouvertes
+  run(phase, power) {
+    const leg = p => [.36 + (.76 + .2 * power) * Math.sin(p), .2 + (1.6 + .3 * power) * Math.max(0, Math.cos(p)) ** 1.25, -.3 + .28 * Math.max(0, -Math.sin(p))];
+    const [hipL, kneeL, ankleL] = leg(phase), [hipR, kneeR, ankleR] = leg(phase + Math.PI), s = Math.sin(phase), c = Math.cos(phase);
+    return pose({
+      pitch: -.09 - .09 * power, spine: -.1, twist: -.32 * s, yaw: .16 * s, roll: .045 * c, bend: -.07 * c,
+      nod: .15, look: .16 * s, up: .05 + (.34 + .1 * power) * s * s, hipL, kneeL, ankleL, hipR, kneeR, ankleR,
+      armL: -.12 - .95 * s, armR: -.12 + .95 * s, outL: .2 + .08 * c, outR: .2 - .08 * c, elbowL: 1.4 - .5 * s, elbowR: 1.4 + .5 * s,
+    });
+  },
+  skate(t) {
+    const sway = Math.sin(t * 3.2);
+    return pose({
+        yaw: -1.15, pitch: -0.1, spine: -0.2 + 0.04 * sway, bend: 0.07 * sway, look: 0.9, apart: 0.42,
+        hipL: 0.72 + 0.1 * sway, kneeL: 1 + 0.18 * sway, ankleL: 0.3 + 0.08 * sway, hipR: 0.72 + 0.1 * sway, kneeR: 1 + 0.18 * sway, ankleR: 0.3 + 0.08 * sway,
+        armL: 0.25, outL: 1.05 + 0.16 * sway, elbowL: 0.4, armR: 0.2, outR: 0.95 - 0.16 * sway, elbowR: 0.5,
+    });
+  },
+  fly(t) {
+    const sway = Math.sin(t * 2.4);
+    const kick = Math.sin(t * 7);
+    return pose({
+        pitch: -0.85 + 0.05 * sway, roll: 0.06 * sway, spine: 0.2, nod: 0.55, hipL: 0.02 + 0.22 * kick, kneeL: 0.4 - 0.2 * kick, ankleL: -0.6, hipR: 0.02 - 0.22 * kick, kneeR: 0.4 + 0.2 * kick, ankleR: -0.6,
+        armL: -0.4, outL: 0.75 + 0.12 * sway, elbowL: 0.25, armR: -0.4, outR: 0.75 - 0.12 * sway, elbowR: 0.25,
+    });
+  },
+  grab: pose({ pitch: -0.05, yaw: -0.35, spine: -0.3, nod: 0.1, hipL: 1.75, kneeL: 1.9, ankleL: -0.3, hipR: 0.55, kneeR: 1.5, ankleR: -0.5, apart: 0.2, armL: 0.75, elbowL: 0.25, outL: 0.25, armR: 0.4, elbowR: 0.35, outR: 2.1 }),
+  spin: pose({ pitch: -0.04, spine: -0.06, hipL: 0.9, kneeL: 1.5, ankleL: -0.5, hipR: -0.1, kneeR: 0.45, ankleR: -0.6, armL: 0.9, elbowL: 1.7, outL: 0.25, armR: 0.7, elbowR: 1.7, outR: 0.25, look: 0.3 }),
+  flip: pose({ pitch: -0.1, spine: -0.6, nod: -0.4, hipL: 1.95, kneeL: 2.1, ankleL: -0.3, hipR: 1.8, kneeR: 2.15, ankleR: -0.3, apart: 0.12, armL: 1.15, elbowL: 0.9, outL: 0.15, armR: 1.15, elbowR: 0.9, outR: 0.15 }),
+  fall: pose({ pitch: -0.1, spine: -0.06, hipL: 0.75, kneeL: 0.85, ankleL: -0.35, hipR: 0.05, kneeR: 0.45, ankleR: -0.45, apart: 0.12, armL: 0.35, outL: 1.35, elbowL: 0.4, armR: 0.15, outR: 1.35, elbowR: 0.4 }),
+  slide: pose({ pitch: 1.1, yaw: -0.3, roll: 0.12, spine: -0.35, nod: -0.5, look: 0.25, hipL: 0.5, kneeL: 0.08, ankleL: 0.1, hipR: 1.25, kneeR: 1.75, armL: -0.8, outL: 0.45, elbowL: 0.25, armR: 0.9, outR: 1.3, elbowR: 0.5 }),
+  ollie: pose({ yaw: -1.15, pitch: -0.1, spine: -0.35, nod: 0.15, hipL: 1.5, kneeL: 1.85, ankleL: 0.35, hipR: 1.35, kneeR: 1.8, ankleR: 0.35, apart: 0.34, look: 0.9, armL: 0.2, outL: 1.5, elbowL: 0.35, armR: 0.1, outR: 1.35, elbowR: 0.45 }),
   crouch: pose({ yaw: -1.15, pitch: -.35, spine: -.75, nod: .5, hipL: 1.75, kneeL: 2.25, ankleL: .45, hipR: 1.75, kneeR: 2.25, ankleR: .45, apart: .4, look: .9, armL: .9, outL: .8, elbowL: .5, armR: .1, outR: .9, elbowR: .5 }),
-  fly: pose({ pitch: -.85, spine: .18, nod: .55, hipL: -.1, kneeL: .35, ankleL: -.6, hipR: .15, kneeR: .6, ankleR: -.6, armL: -.35, outL: .5, elbowL: .3, armR: -.35, outR: .5, elbowR: .3 }),
   down: pose({ pitch: 1.5, spine: .05, hipL: .35, kneeL: .7, hipR: .02, kneeR: .15, apart: .2, armL: .3, outL: 1.15, elbowL: .5, armR: .2, outR: 1.3, elbowR: .4, look: .4 }),
 };
 
@@ -49,11 +73,11 @@ export class Human {
       this.group.add(o);
     }
   }
-  blend(target, dt, rate) {
+  blend(target, dt, rate, add = {}) {
     const k = 1 - Math.exp(-dt * rate);
-    for (const n in REST) this.pose[n] += (target[n] - this.pose[n]) * k;
+    for (const n in REST) this.pose[n] += (target[n] + (add[n] ?? 0) - this.pose[n]) * k;
   }
-  place(base, fixed) {
+  place(base, fixed, float = 0) {
     const p = this.pose, b = {}, g = this.girth;
     const solve = height => {
       b.root = mul(move(0, height, 0), turn(0, p.yaw, 0), turn(p.pitch, 0, p.roll));
@@ -69,6 +93,7 @@ export class Human {
       let lowest = Infinity;
       for (const S of ['L', 'R']) for (const z of [.28, -.6]) lowest = Math.min(lowest, new T.Vector3(0, -.31, z).applyMatrix4(b['foot' + S]).y);
       height = p.up - lowest;
+      height += (2.75 - height) * float;
     }
     solve(height);
     b.spine = mul(b.root, move(0, .28, 0), turn(p.spine, p.twist, p.bend));
@@ -85,5 +110,87 @@ export class Human {
       if (this.parts[n]) this.parts[n].matrix.copy(b[n]);
     }
     this.bones = b;
+  }
+}
+
+// Style des mouvements : copie de src/client/Moves.luau
+const TAU = Math.PI * 2;
+const TRICKS = ['grab', 'spin', 'flip'], BOARD_TRICKS = ['kickflip', 'spin'];
+
+export class Moves {
+  constructor() {
+    Object.assign(this, { time: 0, phase: 0, lean: 0, leanSpeed: 0, dash: 0, land: 0, float: 0, turn: 0, air: 0, airTime: 1, jumps: 0, airborne: false, state: '', since: 0, trick: null });
+  }
+  update(human, dt, sim, menu, gravity) {
+    this.time += dt;
+    const flying = sim.powers.jet > 0, boarding = sim.board > 0 && !flying;
+    const gap = menu || sim.dead ? 0 : sim.lane * 9 - sim.x;
+    // inclinaison : un ressort, qui depasse un peu avant de revenir
+    const steps = Math.max(1, Math.ceil(dt * 120));
+    for (let i = 0; i < steps; i++) {
+      this.leanSpeed += ((gap * .055 - this.lean) * 260 - this.leanSpeed * 21) * dt / steps;
+      this.lean += this.leanSpeed * dt / steps;
+    }
+    this.dash = Math.max(-1, Math.min(1, gap / 9));
+
+    // figures
+    const airborne = !(menu || sim.dead || flying || sim.grounded);
+    if (airborne && !this.airborne) {
+      this.air = this.turn = 0;
+      this.trick = null;
+      if (sim.vy > 20) {
+        const list = boarding ? BOARD_TRICKS : TRICKS;
+        this.trick = list[this.jumps++ % list.length];
+        this.airTime = 2 * sim.vy / gravity;
+      }
+    } else if (this.airborne && sim.grounded && !sim.dead) this.land = 1;
+    this.airborne = airborne;
+    this.land = Math.max(0, this.land - dt * 5);
+    let p = 1;
+    if (airborne && sim.roll <= 0 && this.trick) {
+      this.air += dt;
+      p = Math.min(1, this.air / (this.airTime * .72));
+      this.turn = this.trick === 'grab' ? 0 : TAU * p * p * (3 - 2 * p);
+    } else if (this.turn > 0) { // figure interrompue : on finit le tour tres vite
+      this.turn += (TAU - this.turn) * (1 - Math.exp(-dt * 20));
+      if (TAU - this.turn < .06) this.turn = 0;
+    }
+    this.float += ((airborne && sim.roll <= 0 ? .8 : 0) - this.float) * (1 - Math.exp(-dt * 12));
+
+    // pose
+    let state = 'run', target, rate = 16;
+    if (menu) { state = 'menu'; target = POSES.idle(this.time); }
+    else if (sim.dead) { state = 'dead'; target = POSES.down; rate = 9; }
+    else if (flying) { state = 'fly'; target = POSES.fly(this.time); rate = 9; }
+    else if (sim.roll > 0) { state = 'roll'; target = boarding ? POSES.crouch : POSES.slide; rate = 24; }
+    else if (airborne) {
+      if (p < .8 && this.trick) { state = this.trick; target = boarding ? POSES.ollie : POSES[this.trick]; }
+      else { state = 'fall'; target = boarding ? POSES.skate(this.time) : POSES.fall; rate = 12; }
+    } else if (boarding) { state = 'skate'; target = POSES.skate(this.time); rate = 12; }
+    else { this.phase += dt * (10 + sim.speed * .06); target = POSES.run(this.phase, (sim.speed - 45) / 65); rate = 40; }
+    if (state !== this.state) { this.state = state; this.since = 0; }
+    this.since += dt;
+    rate = Math.min(rate, 13 + this.since * 130); // passage en douceur d'un mouvement a l'autre
+
+    const add = {};
+    if (state === 'run' || state === 'skate') {
+      const d = this.dash, a = Math.abs(d), soft = this.land ** 2;
+      add.up = (state === 'run' ? 1.8 : .5) * a * (1 - a); // bond de cote
+      add.outL = add.outR = .5 * a;
+      add.bend = -.14 * d;
+      add.look = -.25 * d;
+      add.kneeL = add.kneeR = .7 * soft; // amorti
+      add.hipL = add.hipR = .4 * soft;
+      add.spine = -.16 * soft;
+    }
+    human.blend(target, dt, rate, add);
+  }
+  spinBody(scale) {
+    if (this.turn > 0 && this.trick === 'flip') return mul(move(0, 2.7 * scale, 0), turn(-this.turn, 0, 0), move(0, -2.7 * scale, 0));
+    return turn(0, this.turn > 0 && this.trick === 'spin' ? this.turn : 0, 0);
+  }
+  spinBoard() {
+    if (this.turn <= 0) return new T.Matrix4();
+    return this.trick === 'kickflip' ? turn(0, 0, this.turn) : turn(0, this.turn, 0);
   }
 }

@@ -3,7 +3,8 @@ import * as T from 'three';
 import { Sky } from 'three/Sky';
 import { Sim, Config } from './sim.js';
 import { loadKit, surface } from './decor.js';
-import { Human, POSES } from './humain.js';
+import { Ranking } from './classement.js';
+import { Human, Moves, POSES } from './humain.js';
 
 const $ = id => document.getElementById(id);
 const LW = Config.LANE_WIDTH, CHUNK = 120, CHUNKS = 6;
@@ -11,7 +12,7 @@ const phone = matchMedia('(pointer:coarse)').matches;
 
 // ===== Sauvegarde (dans ce navigateur seulement) =====
 const KEY = 'coin-runner-v1';
-const save = { coins: 0, boards: Config.START_BOARDS, levels: { repel: 0, sneakers: 0, slow: 0, jet: 0 }, times: [] };
+const save = { coins: 0, boards: Config.START_BOARDS, levels: { repel: 0, sneakers: 0, slow: 0, jet: 0 }, times: [], pseudo: '' };
 try {
   const old = JSON.parse(localStorage.getItem(KEY) ?? '{}');
   Object.assign(save, old, { levels: { ...save.levels, ...old.levels } });
@@ -108,10 +109,12 @@ async function start() {
   const skin = surface({ side: T.DoubleSide }); // a part : clignote quand on est invincible
   const runner = new Human(kit, data.runner, skin), guard = new Human(kit, data.guard);
   const skate = kit.build(kit.bake(data.skate)), jet = kit.build(kit.bake(data.jet));
-  jet.matrixAutoUpdate = false;
+  jet.matrixAutoUpdate = skate.matrixAutoUpdate = false;
+  const moves = new Moves(), K = runner.scale / .88; // skate et jetpack suivent la taille du perso
   const flames = [-1, 1].map(s => {
     const f = new T.Mesh(new T.ConeGeometry(.34, 1.8, 10).rotateX(Math.PI), new T.MeshBasicMaterial({ color: '#ffa030', transparent: true, opacity: .85 }));
-    f.position.set(s * .5, -2, 1);
+    f.position.set(s * .5 * K, -2 * K, K);
+    f.scale.setScalar(K);
     jet.add(f);
     return f;
   });
@@ -150,7 +153,7 @@ async function start() {
 
   // ===== Etat =====
   let mode = 'menu', sim, origin = 0, views = new Map(), pool = {}, baked = {};
-  let guardNear = 0, guardPhase = 0, lean = 0, phase = 0, time = 0, fallen = 0, shake = 0, overIn = 0;
+  let guardNear = 0, guardPhase = 0, fallen = 0, shake = 0, overIn = 0;
   let camH = 0, camX = 0, camRoll = 0, wordLeft = 0;
   const worldZ = z => origin - z;
 
@@ -177,12 +180,12 @@ async function start() {
   }
 
   // ===== Interface =====
-  const screens = ['menu', 'course', 'boutique', 'temps-perso', 'pausee', 'fin'];
+  const screens = ['menu', 'course', 'boutique', 'classement', 'pausee', 'fin'];
   function show(name) {
     for (const s of screens) $(s).hidden = !(s === name || (s === 'course' && name === 'pausee'));
     if (name === 'menu') { mode = 'menu'; newSim(); }
     if (name === 'boutique') drawShop();
-    if (name === 'temps-perso') drawTimes();
+    if (name === 'classement') drawRanking();
     refresh();
   }
   function refresh() {
@@ -213,9 +216,33 @@ async function start() {
     drawShop();
     refresh();
   });
-  function drawTimes() {
-    $('liste').innerHTML = Array.from({ length: 8 }, (_, i) => `<li><b class="t">${i + 1}</b>${save.times[i] ? clock(save.times[i]) : ''}</li>`).join('');
+  function drawRanking() {
+    $('liste').replaceChildren(...ranking.rows.map((r, i) => {
+      const li = document.createElement('li'), rank = document.createElement('b'), who = document.createElement('span'), t = document.createElement('span');
+      rank.className = 't';
+      rank.textContent = i + 1;
+      who.className = 'qui';
+      who.textContent = (typeof r.pseudo === 'string' && r.pseudo.slice(0, 14)) || 'Joueur';
+      t.textContent = clock(Math.floor(r.time));
+      if (r.id === ranking.id) li.className = 'moi';
+      li.append(rank, who, t);
+      return li;
+    }));
+    $('nom').hidden = ranking.state !== 'ok' || !ranking.id;
+    $('etat').textContent = ranking.state === 'attente' ? 'Chargement…'
+      : ranking.state === 'coupe' ? 'Le classement n\'est pas disponible ici. Ouvre le jeu connecté à ton compte Claude.'
+      : ranking.refused ? 'Ton temps n\'a pas été envoyé : le créateur du jeu doit te donner le droit de participer.'
+      : ranking.rows.length ? '' : 'Personne pour l\'instant. Sois le premier !';
   }
+  const ranking = new Ranking(() => { if (!$('classement').hidden) drawRanking(); });
+  const sendBest = () => ranking.send(save.times[0] ?? 0, save.pseudo);
+  $('pseudo').value = save.pseudo;
+  $('pseudo').onchange = () => {
+    save.pseudo = $('pseudo').value.trim().slice(0, 14);
+    store();
+    sendBest();
+  };
+  sendBest(); // un record fait avant le classement compte aussi
   const bars = {};
   for (const { id, icon } of [{ id: 'board', icon: '🛹' }, ...Config.POWERS]) {
     const d = document.createElement('div');
@@ -261,6 +288,7 @@ async function start() {
     save.coins += won;
     save.times = [...save.times, h].sort((a, b) => b - a).slice(0, 8);
     store();
+    sendBest();
     $('raison').textContent = { coin: 'Pièce touchée !', caught: 'Attrapé !' }[sim.deathReason] ?? (sim.dead ? 'Aïe !' : 'Terminé');
     $('temps').textContent = clock(h);
     $('gain').textContent = '+' + number(won);
@@ -284,6 +312,7 @@ async function start() {
   // les touches suivent leur place : WASD = ZQSD sur un clavier AZERTY
   const KEYS = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'jump', KeyW: 'jump', Space: 'jump', ArrowDown: 'slide', KeyS: 'slide', KeyE: 'board' };
   addEventListener('keydown', e => {
+    if (e.target.tagName === 'INPUT') { if (e.key === 'Enter') e.target.blur(); return; }
     if (e.code === 'KeyP' || e.code === 'Escape') { mode === 'pause' ? resume() : pause(); return; }
     if (mode === 'run' && KEYS[e.code]) {
       e.preventDefault();
@@ -291,7 +320,7 @@ async function start() {
     } else if (e.code === 'Enter' && e.target === document.body && (mode === 'over' || !$('menu').hidden)) play();
   });
   let swipe, lastTap = 0;
-  addEventListener('pointerdown', e => { if (!e.target.closest('button')) swipe = { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp }; });
+  addEventListener('pointerdown', e => { if (!e.target.closest('button,input,label')) swipe = { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp }; });
   addEventListener('pointermove', e => {
     if (!swipe || swipe.id !== e.pointerId || swipe.done) return;
     const dx = e.clientX - swipe.x, dy = e.clientY - swipe.y;
@@ -363,30 +392,20 @@ async function start() {
 
   function updateRunner(dt) {
     const flying = sim.powers.jet > 0, boarding = sim.board > 0 && !flying, z = worldZ(sim.z), menu = mode === 'menu';
-    time += dt;
-    if (dt) lean += ((sim.lane * 9 - sim.x) * .05 - lean) * Math.min(1, dt * 14);
-    let target, rate = 16;
-    if (menu) target = POSES.idle(time);
-    else if (sim.dead) { target = POSES.down; rate = 9; }
-    else if (flying) { target = POSES.fly; rate = 8; }
-    else if (sim.roll > 0) { target = boarding ? POSES.crouch : POSES.slide; rate = 22; }
-    else if (boarding) { target = POSES.skate; rate = 12; }
-    else if (!sim.grounded) target = sim.vy > 0 ? POSES.jump : POSES.fall;
-    else { phase += dt * (9 + sim.speed * .06); target = POSES.run(phase, (sim.speed - 45) / 65); rate = 40; }
-    runner.blend(target, dt, rate);
+    if (dt) moves.update(runner, dt, sim, menu, Config.GRAVITY);
     let fixed = null;
     if (flying) fixed = 2.6;
     else if (sim.dead && !menu) { fixed = Math.max(.42, 2.7 - fallen * 7); fallen += dt; }
-    else if (sim.roll > 0 && sim.grounded && !boarding) fixed = .5;
-    runner.place(at(sim.x, sim.y + (boarding ? .62 : 0), z, menu ? Math.PI : -lean, -lean * .5), fixed);
+    else if (sim.roll > 0 && sim.grounded && !boarding) fixed = .58;
+    const { lean } = moves;
+    runner.place(at(sim.x, sim.y + (boarding ? .62 * K : 0), z, menu ? Math.PI : -lean, -lean * .6).multiply(moves.spinBody(runner.scale)), fixed, moves.float);
     runner.group.visible = !(sim.invuln > 0 && !sim.dead && Math.floor(performance.now() / 83) % 3 === 0);
     skate.visible = boarding;
-    skate.position.set(sim.x, sim.y + .54, z);
-    skate.rotation.set(0, -lean * 1.6, -lean * 1.2);
+    skate.matrix.copy(at(sim.x, sim.y + .54 * K, z, -lean * 1.6, -lean * 1.2)).multiply(moves.spinBoard());
     jet.visible = flying;
     if (flying) {
-      jet.matrix.copy(runner.bones.spine).multiply(new T.Matrix4().makeTranslation(0, .65, -.2));
-      for (const f of flames) f.scale.y = .8 + Math.random() * .6;
+      jet.matrix.copy(runner.bones.spine).multiply(new T.Matrix4().makeTranslation(0, .65 * K, -.2 * K));
+      for (const f of flames) f.scale.y = K * (.8 + Math.random() * .6);
     }
     for (const d of dots) {
       if (d.life <= 0) continue;
