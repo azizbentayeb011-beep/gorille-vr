@@ -42,7 +42,7 @@ end
 
 local sim = newSim()
 local world = World.new(Config, sim, UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled)
-local runner = Runner.new(player, world.folder)
+local runner = Runner.new(world.folder)
 
 -- ===== Sons (fournis avec Roblox) =====
 local sounds = {}
@@ -314,8 +314,8 @@ local function updateCamera(dt)
         camera.FieldOfView = if portrait then 70 else 50
         camHeight, camX = 0, 0
         local angle = math.sin(os.clock() * 0.4) * 0.35
-        local eye = Vector3.new(math.sin(angle) * 19, 5, z + math.cos(angle) * 19)
-        camera.CFrame = CFrame.lookAt(eye, Vector3.new(0, 1.2, z))
+        local eye = Vector3.new(math.sin(angle) * 14, 4.2, z + math.cos(angle) * 14)
+        camera.CFrame = CFrame.lookAt(eye, Vector3.new(0, 2, z))
         return
     end
     camHeight += (sim.y - camHeight) * math.min(1, dt * 7)
@@ -323,7 +323,7 @@ local function updateCamera(dt)
     shake = math.max(0, shake - dt * 3)
     local jitter = Vector3.new(math.random() - 0.5, math.random() - 0.5, 0) * shake
     camera.FieldOfView = (if portrait then 86 else 64) + 8 * (sim.speed - Config.START_SPEED) / (Config.MAX_SPEED - Config.START_SPEED)
-    local eye = Vector3.new(camX, camHeight + 10.5, z + 16) + jitter
+    local eye = Vector3.new(camX, camHeight + 9.2, z + 13.5) + jitter
     camera.CFrame = CFrame.lookAt(eye, Vector3.new(camX, camHeight + 3, z - 22))
 end
 
@@ -334,7 +334,7 @@ RunService:BindToRenderStep("MangoRush", Enum.RenderPriority.Camera.Value + 1, f
     for _, event in sim:drainEvents() do
         handle(event)
     end
-    world:update(dt)
+    world:update(dt, mode == "pause")
     runner:update(dt, sim, world:toWorld(sim.z), mode)
     updateCamera(dt)
     hud:updateRun(if mode == "run" then dt else 0, sim)

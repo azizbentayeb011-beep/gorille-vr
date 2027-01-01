@@ -1,6 +1,6 @@
 --[[
     MANGO RUSH - serveur
-    La course se joue sur l'appareil du joueur ; le serveur garde les mangues,
+    La course se joue sur l'appareil du joueur ; le serveur garde les pieces,
     la boutique, les records et la sauvegarde, et refuse les scores impossibles.
 ]]
 local Players = game:GetService("Players")
@@ -84,7 +84,7 @@ local function refreshStats(player, profile)
     local stats = player:FindFirstChild("leaderstats")
     if stats then
         stats.Record.Value = profile.data.Best
-        stats.Mangues.Value = profile.data.Coins
+        stats["Pièces"].Value = profile.data.Coins
     end
 end
 
@@ -127,7 +127,7 @@ local function onPlayer(player)
 
     local stats = Instance.new("Folder")
     stats.Name = "leaderstats"
-    for _, name in { "Record", "Mangues" } do
+    for _, name in { "Record", "Pièces" } do
         local value = Instance.new("IntValue")
         value.Name = name
         value.Parent = stats

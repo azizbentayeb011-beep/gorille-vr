@@ -147,7 +147,7 @@ function Sim:generateRow()
         end
     end
 
-    -- 3. Mangues et bonus sur le couloir sur
+    -- 3. Pieces et bonus sur le couloir sur
     local from = if path == oldPath then prev + 14 else (prev + z) / 2
     if z >= self.nextPower then
         local powers = self.cfg.POWERS
@@ -330,7 +330,7 @@ function Sim:collect(p)
     self:emit("power", p)
     if p.power == "jet" then
         self.roll, self.grounded = 0, false
-        -- une trainee de mangues dans le ciel
+        -- une trainee de pieces dans le ciel
         local lane, z = self.lane, self.z + 50
         local finish = self.z + self.speed * self.durations.jet
         while z < finish do

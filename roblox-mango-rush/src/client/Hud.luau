@@ -7,7 +7,7 @@ Hud.__index = Hud
 local C = Color3.fromRGB
 local WHITE, MUTED = C(244, 245, 247), C(164, 170, 182)
 local PANEL, ROW, INK = C(18, 20, 25), C(36, 39, 47), C(52, 56, 67)
-local MANGO, GREEN, CORAL = C(240, 156, 48), C(38, 140, 84), C(190, 54, 46)
+local GOLD, GREEN, CORAL = C(236, 180, 60), C(38, 140, 84), C(190, 54, 46)
 local FONT = Enum.Font.GothamBold
 
 local function make(class, props, parent)
@@ -120,7 +120,7 @@ function Hud:buildRun()
     local top = self:scaled(frame(root, UDim2.fromOffset(230, 92), UDim2.new(1, -14, 0, 14), Vector2.new(1, 0), PANEL, 10))
     top.BackgroundTransparency = 0.3
     self.score = label(top, "0", 38, UDim2.new(1, -36, 0, 46), UDim2.fromOffset(18, 4), WHITE, Enum.TextXAlignment.Right)
-    self.coins = label(top, "🥭 0", 26, UDim2.new(1, -36, 0, 34), UDim2.fromOffset(18, 50), MANGO, Enum.TextXAlignment.Right)
+    self.coins = label(top, "💰 0", 26, UDim2.new(1, -36, 0, 34), UDim2.fromOffset(18, 50), GOLD, Enum.TextXAlignment.Right)
 
     local left = self:scaled(frame(root, UDim2.fromOffset(64, 64), UDim2.fromOffset(14, 14)))
     button(left, "II", 30, UDim2.fromScale(1, 1), UDim2.new(), INK, self.actions.pause)
@@ -136,7 +136,7 @@ function Hud:buildRun()
         row.BackgroundTransparency = 0.3
         label(row, icon, 24, UDim2.fromOffset(40, 38), UDim2.new(), WHITE)
         local track = frame(row, UDim2.new(1, -56, 0, 14), UDim2.fromOffset(44, 12), nil, INK, 7)
-        local fill = frame(track, UDim2.fromScale(1, 1), UDim2.new(), nil, MANGO, 7)
+        local fill = frame(track, UDim2.fromScale(1, 1), UDim2.new(), nil, GOLD, 7)
         row.Visible = false
         self.bars[id] = { row = row, fill = fill, total = total }
     end
@@ -159,7 +159,7 @@ end
 function Hud:updateRun(dt, sim)
     self.score.Text = Hud.format(sim.score)
     self.score.TextColor3 = if sim.powers.double > 0 then C(150, 200, 255) else WHITE
-    self.coins.Text = "🥭 " .. Hud.format(sim.coins)
+    self.coins.Text = "💰 " .. Hud.format(sim.coins)
     self.boardText.Text = "🛹 " .. sim.boards
     self.boardButton.Visible = sim.boards > 0 and sim.board <= 0
     for id, bar in self.bars do
@@ -185,7 +185,7 @@ function Hud:buildMenu()
 
     local bottom = self:scaled(frame(root, UDim2.fromOffset(460, 176), UDim2.new(0.5, 0, 1, -20), Vector2.new(0.5, 1)))
     button(bottom, "JOUER", 44, UDim2.fromOffset(460, 84), UDim2.new(), GREEN, self.actions.play)
-    button(bottom, "Boutique", 28, UDim2.fromOffset(224, 60), UDim2.fromOffset(0, 96), MANGO, function()
+    button(bottom, "Boutique", 28, UDim2.fromOffset(224, 60), UDim2.fromOffset(0, 96), GOLD, function()
         self:show("shop")
     end)
     button(bottom, "Classement", 28, UDim2.fromOffset(224, 60), UDim2.fromOffset(236, 96), INK, function()
@@ -196,7 +196,7 @@ end
 
 function Hud:buildShop()
     local f = self:panel("shop", "Boutique", 530)
-    self.shopCoins = label(f, "", 26, UDim2.new(1, 0, 0, 30), UDim2.fromOffset(0, 62), MANGO)
+    self.shopCoins = label(f, "", 26, UDim2.new(1, 0, 0, 30), UDim2.fromOffset(0, 62), GOLD)
     self.shopRows = {}
     local function row(i, id, icon, name, desc)
         local r = frame(f, UDim2.fromOffset(460, 62), UDim2.fromOffset(20, 100 + (i - 1) * 68), nil, ROW, 10)
@@ -224,7 +224,7 @@ function Hud:buildBoard()
         local y = 74 + (i - 1) * 37
         local name = label(f, "", 22, UDim2.fromOffset(300, 34), UDim2.fromOffset(34, y), WHITE, Enum.TextXAlignment.Left)
         name.TextTruncate = Enum.TextTruncate.AtEnd
-        local score = label(f, "", 22, UDim2.fromOffset(130, 34), UDim2.fromOffset(336, y), MANGO, Enum.TextXAlignment.Right)
+        local score = label(f, "", 22, UDim2.fromOffset(130, 34), UDim2.fromOffset(336, y), GOLD, Enum.TextXAlignment.Right)
         self.boardLines[i] = { name = name, score = score }
     end
     button(f, "Retour", 24, UDim2.fromOffset(460, 50), UDim2.fromOffset(20, 464), INK, function()
@@ -265,7 +265,7 @@ end
 
 function Hud:showOver(sim)
     self.overScore.Text = Hud.format(sim.score)
-    self.overInfo.Text = "🥭 +" .. Hud.format(sim.coins)
+    self.overInfo.Text = "💰 +" .. Hud.format(sim.coins)
     self.overRecord.Text = ""
     self:show("over")
 end
@@ -275,12 +275,12 @@ function Hud:setRecord(isRecord, best)
 end
 
 function Hud:setState(data)
-    self.wallet.Text = `🥭 {Hud.format(data.Coins)}     Record : {Hud.format(data.Best)}`
-    self.shopCoins.Text = "🥭 " .. Hud.format(data.Coins)
+    self.wallet.Text = `💰 {Hud.format(data.Coins)}     Record : {Hud.format(data.Best)}`
+    self.shopCoins.Text = "💰 " .. Hud.format(data.Coins)
     local function setRow(id, price, info)
         local row = self.shopRows[id]
         row.info.Text = info
-        row.button.Text = if price then "🥭 " .. Hud.format(price) else "MAX"
+        row.button.Text = if price then "💰 " .. Hud.format(price) else "MAX"
         row.button.BackgroundColor3 = if price and data.Coins >= price then GREEN else INK
     end
     for _, power in self.cfg.POWERS do

@@ -37,7 +37,7 @@ Config.START_BOARDS = 3
 
 -- Bonus : duree = base + perLevel * niveau
 Config.POWERS = {
-    { Id = "magnet", Name = "Aimant", Icon = "🧲", Desc = "Attire les mangues", Base = 8, PerLevel = 2, Price = 250 },
+    { Id = "magnet", Name = "Aimant", Icon = "🧲", Desc = "Attire les pièces", Base = 8, PerLevel = 2, Price = 250 },
     { Id = "sneakers", Name = "Super baskets", Icon = "👟", Desc = "Saute jusque sur les trains", Base = 8, PerLevel = 2, Price = 250 },
     { Id = "double", Name = "Score x2", Icon = "✖️", Desc = "Double le score", Base = 10, PerLevel = 2.5, Price = 250 },
     { Id = "jet", Name = "Jetpack", Icon = "🚀", Desc = "Vole au-dessus des trains", Base = 6, PerLevel = 1, Price = 400 },

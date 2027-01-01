@@ -4,6 +4,8 @@
     La distance z de la logique devient -Z dans Roblox.
 ]]
 local Lighting = game:GetService("Lighting")
+local Human = require(script.Parent:WaitForChild("Human"))
+local Textures = require(script.Parent:WaitForChild("Textures"))
 
 local World = {}
 World.__index = World
@@ -13,7 +15,7 @@ local CHUNKS = 6
 local REBASE = 4000 -- on ramene le monde vers 0 pour garder des positions precises
 local C = Color3.fromRGB
 local M = Enum.Material
-local MANGO = C(232, 138, 30)
+local GOLD = C(248, 178, 36)
 local TRAIN_COLORS = { C(150, 34, 32), C(26, 68, 124), C(30, 96, 66), C(206, 120, 24) }
 local POWER_COLORS = { magnet = C(200, 40, 40), sneakers = C(40, 160, 80), double = C(50, 105, 220), jet = C(150, 70, 210) }
 -- facades : couleur + matiere
@@ -98,6 +100,7 @@ function World.new(config, sim, isLite)
     self.folder.Name = "MangoWorld"
     self.folder.Parent = workspace
     self:setupLighting()
+    images = Textures.load()
     self.chunks = {}
     for i = 1, CHUNKS do
         local m = self:buildChunk(i)
@@ -135,8 +138,55 @@ function World:setupLighting()
     end
 end
 
+-- ===== Textures et inscriptions =====
+local images = {} -- salissures calculees au lancement (voir Textures)
+
+local function grime(p, faces, name, color, transparency, studs)
+    for _, face in faces do
+        local t = Instance.new("Texture")
+        t.Name = name
+        t.Face = face
+        t.Color3, t.Transparency = color, transparency
+        t.StudsPerTileU, t.StudsPerTileV = studs, studs
+        if images[name] then
+            t.TextureContent = images[name]
+            t.Parent = p
+        end
+    end
+    return p
+end
+
+local N = Enum.NormalId
+
+local function write(p, face, text, color, font, angle, glow)
+    local gui = Instance.new("SurfaceGui")
+    gui.Face = face
+    gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+    gui.PixelsPerStud = 24
+    gui.MaxDistance = 260
+    gui.LightInfluence = if glow then 0 else 1
+    local l = Instance.new("TextLabel")
+    l.Size = UDim2.fromScale(0.94, 0.84)
+    l.Position = UDim2.fromScale(0.03, 0.08)
+    l.BackgroundTransparency = 1
+    l.Text, l.TextColor3, l.Font = text, color, font
+    l.TextScaled = true
+    l.Rotation = angle or 0
+    l.Parent = gui
+    gui.Parent = p
+end
+
+local SHOPS = { "BOULANGERIE", "PHARMACIE", "CAFÉ DE LA GARE", "ÉPICERIE", "LIBRAIRIE", "COIFFEUR", "PIZZERIA", "FLEURISTE", "PRESSING", "HÔTEL", "CORDONNERIE", "FROMAGERIE" }
+local TAGS = { "RAIL", "RUSH", "KOZ", "NOVA 93", "ZEK", "LA VOIE", "ORAGE", "SKEW" }
+local TAG_COLORS = { C(196, 60, 120), C(40, 130, 170), C(220, 170, 40), C(230, 230, 226), C(80, 160, 80) }
+local DESTINATIONS = { "CENTRE-VILLE", "GARE DU NORD", "LE PORT", "AÉROPORT" }
+
 -- ===== Decor =====
 local FRONT = 31 -- distance des facades
+
+local function shadeOf(c)
+    return Color3.new(c.R * 0.6, c.G * 0.6, c.B * 0.6)
+end
 
 local function building(m, rng, side, z, w)
     local floors = rng:NextInteger(2, 5)
@@ -152,7 +202,10 @@ local function building(m, rng, side, z, w)
         return make(m, Vector3.new(depth, height, width), at(side * (FRONT - out), y, mid + dz), c, mat)
     end
 
-    part(m, Vector3.new(22, h, w - 0.3), at(side * (FRONT + 11), h / 2, mid), color, material)
+    local inward = if side > 0 then N.Left else N.Right -- face tournee vers la voie
+    local wall = part(m, Vector3.new(22, h, w - 0.3), at(side * (FRONT + 11), h / 2, mid), color, material)
+    grime(wall, { inward }, "streaks", C(40, 34, 28), 0.25, 22)
+    grime(wall, { inward, N.Front, N.Back, N.Top }, "stains", C(50, 42, 34), 0.45, 30)
     -- corniche, acrotere, bandeaux
     face(part, 1.6, 0.9, w - 0.1, 0.1, h - 0.6, 0, trim, M.Concrete)
     face(fine, 1, 0.5, w - 0.2, 0.1, h - 1.5, 0, trim, M.Concrete)
@@ -169,7 +222,8 @@ local function building(m, rng, side, z, w)
         end
         local awning = AWNINGS[rng:NextInteger(1, #AWNINGS)]
         wedge(m, Vector3.new(w * 0.86, 1.5, 3), at(side * (FRONT - 1.8), 7, mid) * CFrame.Angles(0, side * math.pi / 2, 0), awning, M.Fabric)
-        face(detail, 0.3, 1.1, w * 0.6, 0.6, 8.3, 0, awning, M.SmoothPlastic)
+        local sign = face(detail, 0.3, 1.7, w * 0.62, 0.7, 8.6, 0, shadeOf(awning), M.SmoothPlastic)
+        write(sign, inward, SHOPS[rng:NextInteger(1, #SHOPS)], C(238, 226, 196), Enum.Font.Garamond)
     end
     face(detail, 0.3, 5.6, 2.8, 0.5, 2.8, 0, C(66, 44, 32), M.Wood)
     face(detail, 0.2, 1.6, 2, 0.65, 4.4, 0, C(60, 74, 80), M.Glass)
@@ -263,10 +317,12 @@ function World:buildChunk(index)
     local mid = -CHUNK / 2
     return model(function(m)
         -- voie ferree : ballast, traverses en beton, rails uses
-        part(m, Vector3.new(34, 2, CHUNK), at(0, -1.3, mid), C(104, 98, 92), M.Pebble)
+        local bed = part(m, Vector3.new(34, 2, CHUNK), at(0, -1.3, mid), C(104, 98, 92), M.Pebble)
+        grime(bed, { N.Top }, "stains", C(44, 36, 30), 0.3, 24)
         for lane = -1, 1 do
             local x = lane * lw
-            part(m, Vector3.new(7.6, 0.5, CHUNK), at(x, -0.5, mid), C(122, 114, 106), M.Pebble)
+            local ballast = part(m, Vector3.new(7.6, 0.5, CHUNK), at(x, -0.5, mid), C(122, 114, 106), M.Pebble)
+            grime(ballast, { N.Top }, "stains", C(70, 42, 26), 0.25, 15) -- rouille et huile
             for z = 2, CHUNK - 2, if lite then 8 else 4 do
                 detail(m, Vector3.new(6.4, 0.3, 1.1), at(x, -0.2, -z), C(132, 126, 116), M.Concrete)
             end
@@ -281,7 +337,17 @@ function World:buildChunk(index)
 
         for side = -1, 1, 2 do
             -- muret et grillage le long de la voie
-            part(m, Vector3.new(1, 3, CHUNK), at(side * 17, 0.4, mid), C(142, 138, 130), M.Concrete)
+            local inward = if side > 0 then N.Left else N.Right
+            local wall = part(m, Vector3.new(1, 3, CHUNK), at(side * 17, 0.4, mid), C(142, 138, 130), M.Concrete)
+            grime(wall, { inward }, "streaks", C(34, 30, 26), 0.1, 9)
+            for i = 0, 2 do -- tags
+                if rng:NextNumber() < 0.7 then
+                    local z = -(14 + i * 38 + rng:NextInteger(0, 14))
+                    local spot = detail(m, Vector3.new(0.05, 1.8, rng:NextInteger(6, 10)), at(side * 16.47, 0.9, z), C(142, 138, 130), M.Concrete)
+                    spot.Transparency = 1
+                    write(spot, inward, TAGS[rng:NextInteger(1, #TAGS)], TAG_COLORS[rng:NextInteger(1, #TAG_COLORS)], Enum.Font.PermanentMarker, rng:NextInteger(-4, 4))
+                end
+            end
             detail(m, Vector3.new(1.3, 0.3, CHUNK), at(side * 17, 2, mid), C(160, 156, 148), M.Concrete)
             for z = 5, CHUNK, 10 do
                 detail(m, Vector3.new(0.25, 3, 0.25), at(side * 17, 3.6, -z), DARK, M.Metal)
@@ -290,12 +356,30 @@ function World:buildChunk(index)
                 detail(m, Vector3.new(0.1, 0.1, CHUNK), at(side * 17, y, mid), DARK, M.Metal)
             end
             -- rue, trottoir
-            part(m, Vector3.new(8, 2, CHUNK), at(side * 21.5, -0.1, mid), C(62, 62, 66), M.Asphalt)
+            local road = part(m, Vector3.new(8, 2, CHUNK), at(side * 21.5, -0.1, mid), C(62, 62, 66), M.Asphalt)
+            grime(road, { N.Top }, "cracks", C(18, 18, 20), 0.1, 20)
+            grime(road, { N.Top }, "stains", C(24, 24, 26), 0.35, 26)
+            for i = 0, 2 do -- flaques, plaques d'egout
+                local z = -(20 + i * 36 + rng:NextInteger(0, 16))
+                local puddle = cylinder(m, 2.5 + rng:NextNumber() * 2, 0.04, at(side * (20 + rng:NextNumber() * 3), 0.91, z), C(46, 50, 56), M.SmoothPlastic)
+                puddle.Reflectance, puddle.Transparency, puddle.CastShadow = 0.45, 0.3, false
+            end
+            cylinder(m, 1.8, 0.05, at(side * 21, 0.92, -72), C(58, 54, 50), M.DiamondPlate)
             for z = 6, CHUNK, 12 do
                 detail(m, Vector3.new(0.3, 0.05, 5), at(side * 18.6, 0.93, -z), C(200, 198, 188), M.Concrete)
             end
             part(m, Vector3.new(0.6, 2.4, CHUNK), at(side * 25.6, 0, mid), C(164, 160, 152), M.Concrete)
-            part(m, Vector3.new(60, 2.3, CHUNK), at(side * 55.8, -0.05, mid), C(134, 130, 124), M.Pavement)
+            local pavement = part(m, Vector3.new(60, 2.3, CHUNK), at(side * 55.8, -0.05, mid), C(134, 130, 124), M.Pavement)
+            grime(pavement, { N.Top }, "stains", C(40, 36, 32), 0.4, 18)
+            grime(pavement, { N.Top }, "cracks", C(50, 46, 42), 0.35, 28)
+            -- banc et poubelle
+            for i = 0, 2 do
+                detail(m, Vector3.new(0.45, 0.15, 5), at(side * (28.4 + i * 0.55), 2.6, -42), C(112, 74, 46), M.Wood)
+            end
+            for _, z in { -40.2, -43.8 } do
+                part(m, Vector3.new(1.6, 1.5, 0.25), at(side * 29, 1.8, z), DARK, M.Metal)
+            end
+            cylinder(m, 1.4, 2.4, at(side * 29, 2.3, -47), C(44, 66, 52), M.Metal)
 
             local z = 0
             while z < CHUNK - 1 do
@@ -348,32 +432,12 @@ end
 
 -- L'agent de securite qui te poursuit quand tu trebuches
 function World:buildGuard()
-    self.guardNear = 0
-    local navy, black, skin = C(30, 38, 56), C(24, 24, 26), C(176, 126, 98)
-    self.guard = model(function(m)
-        part(m, Vector3.new(2, 1.5, 1.1), at(0, 4.1, 0), navy, M.Fabric)
-        part(m, Vector3.new(1.75, 1.1, 1), at(0, 2.95, 0), navy, M.Fabric)
-        part(m, Vector3.new(2.06, 1.3, 1.2), at(0, 3.9, 0), C(196, 206, 60), M.Fabric) -- gilet
-        for _, y in { 3.6, 4.1 } do
-            part(m, Vector3.new(2.1, 0.16, 1.24), at(0, y, 0), C(214, 216, 218), M.Metal)
-        end
-        part(m, Vector3.new(1.85, 0.3, 1.1), at(0, 2.5, 0), black, M.Leather)
-        part(m, Vector3.new(0.4, 0.7, 0.4), at(0.95, 2.4, 0.2), black, M.Leather)
-        cylinder(m, 0.6, 0.5, at(0, 5, 0), skin)
-        part(m, Vector3.new(1.25, 1.25, 1.25), at(0, 5.6, 0), skin, nil, Enum.PartType.Ball)
-        cylinder(m, 1.45, 0.45, at(0, 6.1, 0), navy, M.Fabric)
-        part(m, Vector3.new(1.1, 0.1, 0.7), at(0, 5.95, -0.75), black, M.Leather)
-        self.guardLimbs = {}
-        local function limb(x, y, length, width, sign, color, endColor, endSize)
-            local upper = part(m, Vector3.new(width, length, width), CFrame.new(), color, M.Fabric)
-            local tip = part(m, endSize, CFrame.new(), endColor, M.Leather)
-            table.insert(self.guardLimbs, { part = upper, tip = tip, x = x, y = y, sign = sign })
-        end
-        for side = -1, 1, 2 do
-            limb(side * 0.48, 2.5, 2.1, 0.8, side, C(34, 38, 48), black, Vector3.new(0.8, 0.4, 1.2))
-            limb(side * 1.3, 4.7, 1.9, 0.6, -side, navy, skin, Vector3.new(0.5, 0.5, 0.5))
-        end
-    end)
+    self.guardNear, self.guardPhase = 0, 0
+    self.guard = Human.new({
+        skin = C(178, 128, 100), hair = C(36, 30, 28), eyes = C(70, 62, 50), cap = C(28, 36, 54),
+        top = C(30, 38, 56), topDark = C(20, 24, 36), vest = C(186, 196, 52),
+        pants = C(32, 35, 44), pantsWorn = C(44, 48, 58), shoe = C(22, 22, 24), sole = C(40, 40, 42),
+    }, self.folder)
 end
 
 -- ===== Objets de la course =====
@@ -394,7 +458,13 @@ local function buildTrain(cfg, cars, colorIndex, moving)
             -- caisse en acier, toit aux bords biseautes
             local shell = part(m, Vector3.new(7.4, 7.6, len), at(0, 6, z), silver, M.Metal)
             shell.Reflectance = 0.08
-            part(m, Vector3.new(5.8, 1.2, len), at(0, h - 0.6, z), C(112, 114, 118), M.Metal)
+            grime(shell, { N.Left, N.Right }, "streaks", C(52, 44, 36), 0.3, 16)
+            local top = part(m, Vector3.new(5.8, 1.2, len), at(0, h - 0.6, z), C(112, 114, 118), M.Metal)
+            grime(top, { N.Top }, "stains", C(48, 40, 34), 0.15, 13)
+            for s = -1, 1, 2 do
+                local plate = detail(m, Vector3.new(0.05, 0.7, 3), at(s * 3.76, 2.6, z), silver, M.Metal)
+                write(plate, if s > 0 then N.Right else N.Left, `M{colorIndex} · {colorIndex * 1207 + car}`, DARK, Enum.Font.RobotoMono)
+            end
             for s = -1, 1, 2 do
                 wedge(m, Vector3.new(len, 1.2, 0.8), at(s * 3.3, h - 0.6, z) * CFrame.Angles(0, -s * math.pi / 2, 0), C(128, 130, 134), M.Metal)
             end
@@ -433,7 +503,9 @@ local function buildTrain(cfg, cars, colorIndex, moving)
             end
         end
         -- cabine
-        part(m, Vector3.new(7.3, 2.8, 0.5), at(0, 3.5, -0.4), color, M.SmoothPlastic).Reflectance = 0.06
+        local nose = part(m, Vector3.new(7.3, 2.8, 0.5), at(0, 3.5, -0.4), color, M.SmoothPlastic)
+        nose.Reflectance = 0.06
+        grime(nose, { N.Back }, "stains", C(30, 26, 24), 0.3, 7)
         part(m, Vector3.new(7.1, 5, 0.3), at(0, 7.3, -0.4), C(40, 42, 46), M.Metal)
         for s = -1, 1, 2 do
             local glass = detail(m, Vector3.new(3.1, 3, 0.2), at(s * 1.65, 7.2, -0.2), C(24, 30, 36), M.Glass)
@@ -448,7 +520,8 @@ local function buildTrain(cfg, cars, colorIndex, moving)
             end
             cylinder(m, 0.9, 0.7, at(s * 2.3, 2, 0.1) * CFrame.Angles(math.pi / 2, 0, 0), C(70, 70, 72), M.Metal)
         end
-        detail(m, Vector3.new(3.4, 0.7, 0.2), at(0, 9.3, -0.2), C(255, 150, 40), M.Neon)
+        local screen = detail(m, Vector3.new(5, 0.95, 0.2), at(0, 9.3, -0.2), C(14, 14, 16), M.SmoothPlastic)
+        write(screen, N.Back, DESTINATIONS[colorIndex], C(255, 164, 50), Enum.Font.RobotoMono, 0, true)
         part(m, Vector3.new(6.8, 0.7, 0.8), at(0, 1.9, -0.3), C(48, 48, 50), M.Metal)
         part(m, Vector3.new(0.9, 0.7, 1), at(0, 1.2, 0), C(70, 62, 56), M.CorrodedMetal)
     end)
@@ -540,14 +613,13 @@ local BUILDERS = {
         end)
     end,
     coin = function()
-        local p = part(nil, Vector3.new(2, 2, 2), CFrame.new(), MANGO)
-        p.Reflectance = 0.04
-        local mesh = Instance.new("SpecialMesh")
-        mesh.MeshType = Enum.MeshType.Sphere
-        mesh.Scale = Vector3.new(0.8, 1.1, 0.68)
-        mesh.Parent = p
-        detail(p, Vector3.new(0.12, 0.4, 0.12), at(0, 1.2, 0), C(86, 62, 40), M.Wood)
-        detail(p, Vector3.new(0.9, 0.06, 0.4), at(0.45, 1.3, 0) * CFrame.Angles(0, 0, 0.35), C(62, 104, 44), M.SmoothPlastic)
+        -- piece d'or : tranche epaisse, coeur plus clair, losange en relief
+        local p = part(nil, Vector3.new(0.34, 2.3, 2.3), CFrame.new(), GOLD, M.Metal, Enum.PartType.Cylinder)
+        p.Reflectance = 0.2
+        local heart = detail(p, Vector3.new(0.38, 1.75, 1.75), CFrame.new(), C(196, 134, 26), M.Metal, Enum.PartType.Cylinder)
+        heart.Reflectance = 0.1
+        local mark = detail(p, Vector3.new(0.46, 0.8, 0.8), CFrame.Angles(math.pi / 4, 0, 0), C(255, 214, 96), M.Metal)
+        mark.Reflectance = 0.2
         return p
     end,
 }
@@ -565,7 +637,7 @@ function World:spawn(o)
     local inst = pool and table.remove(pool) or BUILDERS[o.kind](self.cfg, o)
     local view = { inst = inst, obj = o, key = key }
     if o.kind == "coin" then
-        -- position de chaque morceau par rapport au fruit
+        -- position de chaque morceau par rapport a la piece
         view.parts = {}
         for _, piece in inst:GetChildren() do
             if piece:IsA("BasePart") then
@@ -612,7 +684,7 @@ function World:reset(sim)
     end
 end
 
-function World:update(dt)
+function World:update(dt, paused)
     local sim = self.sim
     local rebased = false
     if sim.z - self.origin > REBASE then
@@ -644,7 +716,6 @@ function World:update(dt)
             local cf = CFrame.new(pos) * CFrame.Angles(0, now * 3 - o.z * 0.05, 0)
             if o.kind == "coin" then
                 table.insert(coins, view.inst)
-                cf *= CFrame.Angles(0, 0, 0.35)
                 table.insert(frames, cf)
                 for _, piece in view.parts do
                     table.insert(coins, piece.part)
@@ -658,30 +729,24 @@ function World:update(dt)
         end
     end
     workspace:BulkMoveTo(coins, frames, Enum.BulkMoveMode.FireCFrameChanged)
-    self:updateGuard(dt)
+    self:updateGuard(if paused then 0 else dt)
 end
 
 function World:updateGuard(dt)
     local sim = self.sim
     local wanted = (sim.stumble > 0 or sim.dead or (sim.started and sim.time < 2.5)) and sim.powers.jet <= 0
     self.guardNear = math.clamp(self.guardNear + (if wanted then dt * 2.5 else -dt), 0, 1)
+    self.guard.folder.Parent = if self.guardNear > 0 then self.folder else nil
     if self.guardNear <= 0 then
-        self.guard.Parent = nil
         return
     end
-    self.guard.Parent = self.folder
     -- il court a cote du joueur pour ne pas le cacher
     local side = if sim.x > 2 then -1 else 1
     local back = 24 - self.guardNear * 20
-    local cf = CFrame.new(sim.x + side * 4.5, 0, self:toWorld(sim.z - back)) * CFrame.Angles(0, if sim.dead then side * 0.9 else 0, 0)
-    self.guard:PivotTo(cf)
-    local swing = if sim.dead then 0 else math.sin(os.clock() * 14) * 0.9
-    for _, limb in self.guardLimbs do
-        local joint = cf * CFrame.new(limb.x, limb.y, 0) * CFrame.Angles(swing * limb.sign, 0, 0)
-        local length = limb.part.Size.Y
-        limb.part.CFrame = joint * CFrame.new(0, -length / 2, 0)
-        limb.tip.CFrame = joint * CFrame.new(0, -length - 0.15, -limb.tip.Size.Z * 0.15)
-    end
+    local base = CFrame.new(sim.x + side * 3.6, 0, self:toWorld(sim.z - back)) * CFrame.Angles(0, if sim.dead then side * 0.8 else 0, 0)
+    self.guardPhase += dt * 13
+    self.guard:blend(if sim.dead then Human.POSES.idle(self.guardPhase * 0.1) else Human.POSES.run(self.guardPhase, 0.5), dt, if sim.dead then 8 else 40)
+    self.guard:place(base)
 end
 
 return World

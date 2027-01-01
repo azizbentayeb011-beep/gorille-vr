@@ -81,7 +81,7 @@ test("un train mobile rencontre le joueur a z et s'avance", function()
     assert(s.dead and math.abs(s.z - 100) < 1, s.z)
 end)
 
-test("aimant : ramasse les mangues des autres couloirs", function()
+test("aimant : ramasse les pieces des autres couloirs", function()
     local s = empty(newSim(1)); s:addPickup("coin", 1, 40, 2.5); s:addPickup("coin", -1, 42, 2.5)
     run(s, 2); assert(s.coins == 0)
     s:addPickup("coin", 1, s.z + 40, 2.5); s.powers.magnet = 8; run(s, 2); assert(s.coins == 1)
@@ -126,7 +126,7 @@ test("100 pistes de 5 minutes sont toutes franchissables", function()
         coins += s.coins
         worst = math.max(worst, s.coins / s.time)
     end
-    print(("  mangues/partie %.0f, max %.1f par seconde"):format(coins / 100, worst))
+    print(("  pieces/partie %.0f, max %.1f par seconde"):format(coins / 100, worst))
     assert(died == 0, died .. " morts")
 end)
 

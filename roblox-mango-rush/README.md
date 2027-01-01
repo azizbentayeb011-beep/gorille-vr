@@ -1,8 +1,8 @@
 # Mango Rush (jeu Roblox)
 
 Une course sans fin dans le style de Subway Surfers : trois voies, des trains, des
-barrieres, des mangues a ramasser et un agent de securite a tes trousses. Tu cours avec
-ton propre avatar Roblox.
+barrieres, des pieces d'or a ramasser et un agent de securite a tes trousses. Tu joues un
+personnage humain anime.
 
 ## Lancer le jeu
 
@@ -43,15 +43,20 @@ beton, metal rouille, verre). Pour bien les voir, monte la qualite graphique dan
 Roblox (**Echap** -> **Parametres** -> **Graphismes**). Sur telephone, le decor est allege
 tout seul pour rester fluide.
 
+Le corps humain et les salissures sont dessines par le jeu au lancement. Une fois le jeu
+**publie**, Roblox demande d'activer **File** -> **Game Settings** -> **Security** ->
+**Allow Mesh / Image APIs** (compte verifie). Sans ce reglage, le jeu marche quand meme, avec un corps
+plus simple et des surfaces plus propres.
+
 ## Changer le jeu
 
 Dans Studio : **ReplicatedStorage** -> **MangoRush** -> **Config** (vitesse, saut, prix,
 durees...). Le decor est dans **StarterPlayer** -> **StarterPlayerScripts** ->
-**MangoClient** -> **World**.
+**MangoClient** -> **World**. La tenue du joueur (couleurs) est en haut de **Runner**.
 
 ## Pour les developpeurs
 
 - `src/shared/Sim.luau` : toute la logique, sans aucun objet Roblox.
-- `src/client` : affichage, commandes, camera. `src/server` : mangues, boutique, sauvegarde.
+- `src/client` : affichage, commandes, camera. `src/server` : pieces, boutique, sauvegarde.
 - Tests : `luau tests/sim.test.luau` (un robot verifie que les pistes sont franchissables).
 - Apres une modification dans `src` : `rojo build -o MangoRush.rbxlx`.
