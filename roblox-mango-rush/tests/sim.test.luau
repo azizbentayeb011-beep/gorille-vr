@@ -86,15 +86,35 @@ test("la rampe mene sur le toit, puis on retombe", function()
     run(s, 2.5); assert(not s.dead and s.y == 0)
 end)
 
-test("cogner un cote : repousse, jamais perdu", function()
+test("cogner un train de cote : une fois on continue, deux fois on perd", function()
     local s = empty(newSim(1)); s:addObstacle("train", 1, 20, 400, 0, 11)
-    run(s, 1); s:move(1); run(s, 0.5)
-    assert(not s.dead and s.lane == 0)
-    s:move(1); run(s, 0.5); assert(not s.dead and not s.stopped and s.lane == 0)
+    run(s, 1); s:move(1); run(s, 1)
+    assert(not s.dead and s.lane == 0 and s.bumped and not s.stopped)
+    s:move(1); run(s, 0.5); assert(s.dead and s.deathReason == "crash")
+    -- une barriere de cote repousse, sans compter
+    s = empty(newSim(1)); s:addObstacle("low", 1, 20, 400, 0, 3.5)
+    for _ = 1, 3 do run(s, 1); s:move(1); run(s, 0.5) end
+    assert(not s.dead and not s.bumped)
+end)
+
+test("cogner un train de face : une fois on se deporte, deux fois on perd", function()
+    for lane = -1, 1 do
+        local s = empty(newSim(1)); s.lane, s.x = lane, lane * Config.LANE_WIDTH
+        s:addObstacle("train", lane, 45, 80, 0, 11); run(s, 2)
+        assert(not s.dead and s.bumped and s.lane ~= lane and s.passing == nil and math.abs(s.x - s.lane * Config.LANE_WIDTH) < 0.01)
+        s:addObstacle("train", s.lane, s.z + 30, 80, 0, 11); run(s, 1.5); assert(s.dead)
+    end
+    -- couloirs voisins pris : il rebondit sur le toit
+    local s = empty(newSim(1)); for lane = -1, 1 do s:addObstacle("train", lane, 45, 200, 0, 11) end
+    run(s, 2); assert(not s.dead and s.y == 11 and s.lane == 0)
+    -- jamais deporte dans une barriere ni dans un autre train
+    s = empty(newSim(1)); s:addObstacle("train", 0, 45, 80, 0, 11); s:addObstacle("low", 1, 50, 1.4, 0, 3.5)
+    run(s, 2); assert(not s.dead and s.lane == -1)
 end)
 
 test("un train mobile rencontre le joueur a z et s'avance", function()
     local s = empty(newSim(1)); local o = s:addObstacle("train", 0, 100, 40, 0, 11, { moving = true })
+    s.bumped = -1 -- deja cogne une fois
     assert(s:nearOf(o) == 150); run(s, 4)
     assert(s.dead and math.abs(s.z - 100) < 1, s.z)
 end)
@@ -105,7 +125,7 @@ test("toucher une piece arrete le minuteur mais la course continue", function()
     local t, z = s.clean, s.z
     s:addPickup("coin", 0, s.z + 30, 2.5); run(s, 2)
     assert(s.clean == t and s.z > z and not s.dead, "deuxieme piece")
-    s:addObstacle("train", 0, s.z + 20, 40, 0, 11); run(s, 2)
+    s:addObstacle("low", 0, s.z + 20, 1.4, 0, 3.5); run(s, 2)
     assert(s.dead and s.clean == t)
 end)
 

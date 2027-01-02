@@ -448,9 +448,14 @@ local function handle(event)
         if not playCustom(kind) then
             playSound(kind, 0.95 + math.random() * 0.1)
         end
-    elseif kind == "stumble" then
+    elseif kind == "bump" then
         playSound("hit", 1.5)
-        hud:say("Oups !")
+        hud:say("Attention ! Encore un choc et c'est perdu", 2.2)
+    elseif kind == "stumble" then
+        if not (sim.bumped and sim.time - sim.bumped < 0.1) then
+            playSound("hit", 1.5)
+            hud:say("Oups !")
+        end
     elseif kind == "crash" then
         hud:say("Aïe !") -- perdu : silence, c'est voulu
         if sim.deathReason == "lava" then
@@ -502,7 +507,7 @@ local function updateCamera(dt)
     camHeight += (sim.viewY - camHeight) * (1 - math.exp(-dt * 6))
     camX += (sim.viewX * 0.55 - camX) * (1 - math.exp(-dt * 8))
     camera.FieldOfView = (if portrait then 86 else 64) + 8 * math.min(1.25, (sim.cruise - 45) / 65)
-    camera.CFrame = CFrame.lookAt(Vector3.new(camX, camHeight + 11.6, z + 14), Vector3.new(camX, camHeight + 1.5, z - 22))
+    camera.CFrame = CFrame.lookAt(Vector3.new(camX, camHeight + 9.6, z + 14), Vector3.new(camX, camHeight + 1.5, z - 22))
 end
 
 local lastStride = 0

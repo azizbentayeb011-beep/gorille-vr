@@ -413,7 +413,7 @@ async function start() {
     refresh();
     if ($('inventaire').hidden) again('prendre', item.id);
   }
-  for (const r of document.querySelectorAll('.rayon')) r.addEventListener('click', e => {
+  for (const r of document.querySelectorAll('#boutique .rayon, #inventaire .rayon')) r.addEventListener('click', e => {
     const b = e.target.closest('button'), photo = e.target.closest('.photo');
     const id = b?.dataset.essai ?? (photo && photo.parentElement.querySelector('[data-essai]').dataset.essai);
     if (id) {
@@ -505,7 +505,7 @@ async function start() {
     const list = [{ id: gifts.id, pseudo: 'Moi' }, ...admin.players.filter(p => p.id !== gifts.id)].filter((p, i) => wanted ? p.pseudo.toLowerCase().includes(wanted) : i < 30).slice(0, 30);
     $('admin-joueurs').replaceChildren(...list.map(p => {
       const b = document.createElement('button'), time = document.createElement('small');
-      b.className = p.id === admin.target?.id ? 'vert' : 'gris';
+      b.setAttribute('aria-pressed', p.id === admin.target?.id);
       b.textContent = p.pseudo;
       time.textContent = p.time ? clock(Math.floor(p.time)) : '';
       b.append(time);
@@ -515,11 +515,12 @@ async function start() {
     if (!list.length) $('admin-joueurs').textContent = 'Aucun joueur avec ce pseudo. Il doit avoir fait au moins une partie.';
   }
   function drawGifts() {
-    for (const b of $('admin-objets').children) {
-      const on = admin.gift?.items[b.dataset.offre] === true;
+    for (const card of $('admin-objets').children) {
+      const b = card.querySelector('button'), on = admin.gift?.items[b.dataset.offre] === true;
+      card.classList.toggle('choisi', on);
       b.classList.toggle('mis', on);
-      b.setAttribute('aria-pressed', on);
-      b.querySelector('small').textContent = on ? 'Offert' : 'Offrir';
+      b.textContent = on ? 'Reprendre' : 'Offrir';
+      b.setAttribute('aria-label', b.textContent + ' ' + card.querySelector('h3').firstChild.textContent);
     }
     for (const b of document.querySelectorAll('#admin [data-offre]')) b.disabled = !admin.gift;
   }
@@ -544,7 +545,14 @@ async function start() {
       adminNote(item && !on ? `${name} : repris à ${p.pseudo}` : `${name} : offert à ${p.pseudo} !`);
     } catch (e) { console.warn(e); adminNote('Raté, réessaie'); }
   }
-  $('admin-objets').innerHTML = catalog.map(i => `<button class="carte" style="--r:${Config.rarity(i)[1]}" data-offre="${i.id}"><img src="boutique/${i.kind}-${i.id}.webp" alt="" loading="lazy"><em>${Config.rarity(i)[0]}</em><span class="bas">${i.name}<small>Offrir</small></span></button>`).join('');
+  $('admin-objets').innerHTML = catalog.map(i => `<article class="objet" style="--r:${Config.rarity(i)[1]}" data-genre="${i.kind}"><div class="photo"><b>${i.price || ''}</b><img src="boutique/${i.kind}-${i.id}.webp" alt="" loading="lazy"></div><h3>${i.name}<small>${Config.rarity(i)[0]}</small></h3><button class="prendre" data-offre="${i.id}" aria-label="Offrir ${i.name}">Offrir</button></article>`).join('');
+  function giftTab(kind) {
+    for (const b of document.querySelectorAll('[data-cadeaux]')) b.setAttribute('aria-selected', b.dataset.cadeaux === kind);
+    for (const card of $('admin-objets').children) card.hidden = card.dataset.genre !== kind;
+    $('admin-objets').scrollTop = 0;
+  }
+  for (const b of document.querySelectorAll('[data-cadeaux]')) b.onclick = () => giftTab(b.dataset.cadeaux);
+  giftTab('cape');
   $('admin').addEventListener('click', e => {
     const b = e.target.closest('[data-offre]');
     if (b) give(b.dataset.offre, +b.dataset.nombre);
@@ -571,6 +579,8 @@ async function start() {
     $('chrono').classList.toggle('stop', sim.stopped || sim.dead);
     const best = bestOf(save.mode);
     $('chrono').style.color = best && h > best ? '#ffd02c' : '#fff';
+    // bords rouges apres un premier choc : un flash, puis ils restent pour prevenir
+    $('danger').style.opacity = sim.bumped === null ? 0 : .34 + .66 * Math.max(0, 1 - (sim.time - sim.bumped) / .9);
     wordLeft -= dt;
     $('mot').hidden = wordLeft <= 0;
     if (sim.time > 4 || sim.dead) $('aide').hidden = true;
@@ -716,7 +726,8 @@ async function start() {
     land: () => { landed = performance.now(); sample('chute', .5); burst(6, '#b8a898', 5, 2.2); },
     jump: () => { sample('saut', .5); },
     roll: () => sample('glisse', .55),
-    stumble: () => { sound(160, 70, .25, 'sawtooth', .18); say('Oups !'); },
+    bump: () => { sound(160, 70, .25, 'sawtooth', .18); say('Attention ! Encore un choc et c\'est perdu', 2.2); },
+    stumble: () => { if (sim.bumped !== null && sim.time - sim.bumped < .1) return; sound(160, 70, .25, 'sawtooth', .18); say('Oups !'); },
     crash: () => { overIn = 1.1; say('Aïe !'); if (sim.deathReason === 'lava') burst(40, '#ff7a1e', 16, 2); },
   };
 
@@ -810,7 +821,7 @@ async function start() {
       camH += (sim.viewY - camH) * (1 - Math.exp(-dt * 6));
       camX += (sim.viewX * .55 - camX) * (1 - Math.exp(-dt * 8));
       camera.fov = (portrait ? 86 : 64) + 8 * Math.min(1.25, (sim.cruise - 45) / 65);
-      camera.position.set(camX, camH + 11.6, z + 14);
+      camera.position.set(camX, camH + 9.6, z + 14);
       camera.lookAt(camX, camH + 1.5, z - 22);
     }
     camera.updateProjectionMatrix();

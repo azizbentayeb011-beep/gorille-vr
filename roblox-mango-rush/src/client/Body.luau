@@ -432,23 +432,24 @@ local function hoodPoint(d)
 end
 
 -- Contour arrondi donne par ses cotes { normale x, normale y, distance }, dans la direction (x, y)
-local function outline(edges, x, y)
+local function outline(edges, x, y, power)
+    power = power or 10
     local sum = 0
     for _, e in edges do
-        sum += math.max(0, (math.abs(x) * e[1] + y * e[2]) / e[3]) ^ 10
+        sum += math.max(0, (math.abs(x) * e[1] + y * e[2]) / e[3]) ^ power
     end
-    return sum ^ (-1 / 10)
+    return sum ^ (-1 / power)
 end
--- la capuche : un grand triangle, pointu en haut, tres large en bas, ferme en V sous le menton
-local HULL = { { 0.8, 0.6, 0.392 }, { 0.36, -0.933, 0.445 }, { 1, 0, 0.6 } }
+-- la capuche : arrondie en haut, tres large en bas, ferme en V sous le menton
+local HULL = { { 0.83, 0.56, 0.45 }, { 0.36, -0.933, 0.46 }, { 1, 0, 0.61 }, { 0, 1, 0.53 } }
 -- l'ouverture : la meme forme en plus petit, juste au-dessus des sourcils
 local OPENING = { { 0.75, 0.66, 0.25 }, { 0.42, -0.907, 0.385 }, { 1, 0, 0.4 }, { 0, 1, 0.245 } }
 
 -- Distance du tissu de la capuche a son axe : t de 0 (derriere la tete) a 1 (cotes), puis 2 (bord)
 local function hoodAt(x, y, t)
-    local hull = outline(HULL, x, y)
-    local function narrow(high) -- le haut est moins profond : un cone
-        return 1 - 0.55 * smooth(-0.15, 0.62, high)
+    local hull = outline(HULL, x, y, 5)
+    local function narrow(high) -- le haut est un peu moins profond
+        return 1 - 0.22 * smooth(-0.1, 0.55, high)
     end
     if t < 1 then
         local a = t * math.pi / 2

@@ -271,6 +271,7 @@ local COIN_RADIUS = 1.15
 local LOW_COIN, HIGH_COIN = 1.6, 4.7 -- hauteur des pieces a sauter / sous lesquelles glisser
 local TRAIN_APPROACH = 0.5 -- un train mobile avance de 0.5 stud par stud couru
 local TRAIN_WAKE = 200 -- il demarre quand le joueur est a cette distance
+local BUMP_GRACE = 0.7 -- secondes ou un meme choc ne compte pas deux fois
 local HALF_WIDTH = { train = 4, ramp = 4, low = 3.5, high = 3.5 }
 
 -- opts : rng() -> [0,1[
@@ -290,6 +291,8 @@ function Sim.new(config, opts)
     self.grounded, self.sinceGround, self.jumpBuffer = true, 0, 0
     self.roll = 0
     self.dead = false
+    self.bumped = nil -- moment du premier choc contre un train : le suivant fait perdre
+    self.passing = nil -- train que l'on est en train de contourner apres un choc de face
 
     self.obstacles, self.pickups, self.events = {}, {}, {}
     self.nextId = 0
@@ -647,14 +650,55 @@ function Sim:die(reason)
     self:emit("crash")
 end
 
+-- Peut-on se deporter dans ce couloir sans rien cogner tout de suite ?
+function Sim:laneFree(lane)
+    if lane < -1 or lane > 1 then
+        return false
+    end
+    for _, o in self.obstacles do
+        local near = self:nearOf(o)
+        if o.lane == lane and near < self.z + self.speed * 0.45 and near + o.len > self.z - 1 and self.y < o.top - 0.5 and self.y + STAND_HEIGHT > o.bottom then
+            return false
+        end
+    end
+    return true
+end
+
+-- Premier choc contre un train : on continue ; au deuxieme, perdu
+function Sim:bump()
+    if not self.bumped then
+        self.bumped = self.time
+        self:emit("bump")
+        return true
+    end
+    return self.time - self.bumped < BUMP_GRACE
+end
+
+-- Choc de face pardonne : on se deporte dans un couloir libre, sinon on rebondit sur le toit
+function Sim:dodge(o)
+    local first = if self.x < o.lane * self.cfg.LANE_WIDTH then -1 else 1
+    for _, side in { first, -first } do
+        if self:laneFree(o.lane + side) then
+            self.lane, self.passing = o.lane + side, o
+            return
+        end
+    end
+    self.y, self.vy = o.top, 0
+end
+
 function Sim:hit(o, lateral)
-    if lateral then
+    local train = o.kind == "train" or o.kind == "ramp"
+    if train and not self:bump() then
+        self:die("crash")
+    elseif lateral then
         -- cogne sur le cote : renvoye dans le couloir d'ou il vient
         local center = o.lane * self.cfg.LANE_WIDTH
         local side = if self.x < center then -1 else 1
         self.x = center + side * (HALF_WIDTH[o.kind] + PLAYER_HALF + 0.05)
         self.lane = math.clamp(o.lane + side, -1, 1)
         self:emit("stumble")
+    elseif train then
+        self:dodge(o)
     else
         self:die("crash")
     end
@@ -664,7 +708,11 @@ function Sim:checkObstacles(prevZ)
     local height = if self.roll > 0 then ROLL_HEIGHT else STAND_HEIGHT
     for _, o in self.obstacles do
         local near = self:nearOf(o)
-        if self:touches(o, near) then
+        if o == self.passing then
+            if not self:touches(o, near) then
+                self.passing = nil
+            end
+        elseif self:touches(o, near) then
             local blocked
             if o.kind == "train" or o.kind == "ramp" then
                 blocked = self.y < surfaceOf(o, near, self.z) - STEP_UP
@@ -1864,9 +1912,14 @@ local function handle(event)
         if not playCustom(kind) then
             playSound(kind, 0.95 + math.random() * 0.1)
         end
-    elseif kind == "stumble" then
+    elseif kind == "bump" then
         playSound("hit", 1.5)
-        hud:say("Oups !")
+        hud:say("Attention ! Encore un choc et c'est perdu", 2.2)
+    elseif kind == "stumble" then
+        if not (sim.bumped and sim.time - sim.bumped < 0.1) then
+            playSound("hit", 1.5)
+            hud:say("Oups !")
+        end
     elseif kind == "crash" then
         hud:say("Aïe !") -- perdu : silence, c'est voulu
         if sim.deathReason == "lava" then
@@ -1918,7 +1971,7 @@ local function updateCamera(dt)
     camHeight += (sim.viewY - camHeight) * (1 - math.exp(-dt * 6))
     camX += (sim.viewX * 0.55 - camX) * (1 - math.exp(-dt * 8))
     camera.FieldOfView = (if portrait then 86 else 64) + 8 * math.min(1.25, (sim.cruise - 45) / 65)
-    camera.CFrame = CFrame.lookAt(Vector3.new(camX, camHeight + 11.6, z + 14), Vector3.new(camX, camHeight + 1.5, z - 22))
+    camera.CFrame = CFrame.lookAt(Vector3.new(camX, camHeight + 9.6, z + 14), Vector3.new(camX, camHeight + 1.5, z - 22))
 end
 
 local lastStride = 0
@@ -2453,23 +2506,24 @@ local function hoodPoint(d)
 end
 
 -- Contour arrondi donne par ses cotes { normale x, normale y, distance }, dans la direction (x, y)
-local function outline(edges, x, y)
+local function outline(edges, x, y, power)
+    power = power or 10
     local sum = 0
     for _, e in edges do
-        sum += math.max(0, (math.abs(x) * e[1] + y * e[2]) / e[3]) ^ 10
+        sum += math.max(0, (math.abs(x) * e[1] + y * e[2]) / e[3]) ^ power
     end
-    return sum ^ (-1 / 10)
+    return sum ^ (-1 / power)
 end
--- la capuche : un grand triangle, pointu en haut, tres large en bas, ferme en V sous le menton
-local HULL = { { 0.8, 0.6, 0.392 }, { 0.36, -0.933, 0.445 }, { 1, 0, 0.6 } }
+-- la capuche : arrondie en haut, tres large en bas, ferme en V sous le menton
+local HULL = { { 0.83, 0.56, 0.45 }, { 0.36, -0.933, 0.46 }, { 1, 0, 0.61 }, { 0, 1, 0.53 } }
 -- l'ouverture : la meme forme en plus petit, juste au-dessus des sourcils
 local OPENING = { { 0.75, 0.66, 0.25 }, { 0.42, -0.907, 0.385 }, { 1, 0, 0.4 }, { 0, 1, 0.245 } }
 
 -- Distance du tissu de la capuche a son axe : t de 0 (derriere la tete) a 1 (cotes), puis 2 (bord)
 local function hoodAt(x, y, t)
-    local hull = outline(HULL, x, y)
-    local function narrow(high) -- le haut est moins profond : un cone
-        return 1 - 0.55 * smooth(-0.15, 0.62, high)
+    local hull = outline(HULL, x, y, 5)
+    local function narrow(high) -- le haut est un peu moins profond
+        return 1 - 0.22 * smooth(-0.1, 0.55, high)
     end
     if t < 1 then
         local a = t * math.pi / 2
@@ -3541,6 +3595,7 @@ function Hud.new(playerGui, config, actions)
         self:placeMenu(size.Y > size.X, size)
         self:placeBoard(size.Y > size.X, size)
         self:placeWardrobes(size.Y > size.X, size)
+        self:placeAdmin(size.Y > size.X, size)
         self:drawItems()
     end
     self.resize = resize
@@ -3614,6 +3669,15 @@ function Hud:buildRun()
     local root = frame(self.gui, UDim2.fromScale(1, 1), UDim2.new())
     self.screens.run = root
 
+    -- bords rouges apres un premier choc contre un train
+    self.danger = {}
+    for i, side in { { 0, 0, 0.16, 1 }, { 1, 0, 0.16, 1 }, { 0, 0, 1, 0.18 }, { 0, 1, 1, 0.18 } } do
+        local tall = i <= 2
+        local f = frame(root, UDim2.new(side[3], 0, side[4], if tall then 120 else 60), UDim2.new(side[1], 0, side[2], if side[2] == 1 then 0 else -60), Vector2.new(side[1], side[2]), C(255, 10, 10))
+        f.Name, f.Visible = "Danger", false
+        self.danger[i] = { frame = f, fade = make("UIGradient", { Rotation = ({ 0, 180, 90, 270 })[i] }, f) }
+    end
+
     -- touches du clavier, en bas a gauche : elles s'allument en blanc quand on appuie
     self.keys = {}
     self.keyboard = self:scaled(frame(root, UDim2.fromOffset(196, 128), UDim2.new(0, 22, 1, -22), Vector2.new(0, 1)))
@@ -3666,6 +3730,15 @@ function Hud:updateRun(dt, sim)
     self.stopped = stopped
     self.timerBox.BackgroundColor3 = if stopped then RED else PANEL
     self.timer.TextColor3 = if self.bestTime > 0 and hundredths > self.bestTime then YELLOW else WHITE
+    -- un flash, puis les bords restent rouges pour prevenir
+    local strong = if sim.bumped then 0.34 + 0.66 * math.max(0, 1 - (sim.time - sim.bumped) / 0.9) else 0
+    for _, side in self.danger do
+        side.frame.Visible = strong > 0
+        if strong ~= self.dangerShown then
+            side.fade.Transparency = NumberSequence.new(1 - 0.85 * strong, 1)
+        end
+    end
+    self.dangerShown = strong
     self.toastLeft -= dt
     self.toastLabel.Visible = self.toastLeft > 0
 end
@@ -3787,26 +3860,6 @@ function Hud:placeMenu(tall, size)
         put(self.purse, -edge - 220 * k, -24 - 7 * k, 1, 1)
         put(self.modeList, edge, -12 * k, 0, 0.5)
     end
-end
-
--- Carte d'un accessoire : couleur de rarete, image de l'objet, nom et prix
-function Hud:itemCard(shelf, item, onClick)
-    local rare, color = self.cfg.rarity(item)
-    local hit = make("TextButton", { Text = item.Name, TextTransparency = 1, Size = UDim2.fromOffset(142, 166), BackgroundTransparency = 1, AutoButtonColor = false }, shelf)
-    local box = card(hit, UDim2.fromScale(1, 1), UDim2.new(), nil, Color3.fromHex(color), 16, 4)
-    gradient(box, WHITE, C(110, 96, 140))
-    local glow = frame(box, UDim2.fromOffset(104, 104), UDim2.fromOffset(19, 18), nil, WHITE, 52)
-    glow.BackgroundTransparency = 0.72
-    local swatch = card(box, UDim2.fromOffset(70, 70), UDim2.fromOffset(36, 34), nil, WHITE, 18, 3)
-    gradient(swatch, Color3.fromHex(item.Colors[1]), Color3.fromHex(item.Colors[2]), 45)
-    local picture = make("ImageLabel", { Size = UDim2.fromOffset(132, 144), Position = UDim2.fromOffset(5, 2), BackgroundTransparency = 1, Visible = false }, box)
-    label(box, rare, 14, UDim2.fromOffset(100, 18), UDim2.fromOffset(8, 4), WHITE, Enum.TextXAlignment.Left)
-    local base = frame(box, UDim2.fromOffset(142, 48), UDim2.fromOffset(0, 118), nil, BLACK, 16)
-    base.BackgroundTransparency = 0.25
-    label(base, item.Name, 18, UDim2.fromOffset(142, 22), UDim2.fromOffset(0, 3))
-    local note = label(base, "", 17, UDim2.fromOffset(142, 20), UDim2.fromOffset(0, 24), YELLOW)
-    hit.Activated:Connect(onClick)
-    return { hit = hit, edge = box:FindFirstChildWhichIsA("UIStroke"), note = note, picture = picture, swatch = swatch }
 end
 
 -- Boutique et inventaire : plein ecran sombre a gauche, le personnage reste visible a droite
@@ -4081,65 +4134,133 @@ function Hud:drawItems()
 end
 
 -- Menu F2 du createur : chercher un pseudo, puis offrir ou reprendre ce qu'on veut
+-- Meme style que la boutique : les joueurs a gauche, les cadeaux a droite
 function Hud:buildAdmin()
-    local f = self:panel("admin", "Menu Creator", 552, GREEN)
-    local box = card(f, UDim2.fromOffset(314, 46), UDim2.fromOffset(20, 50), nil, WHITE, 14, 4)
+    local root = frame(self.gui, UDim2.fromScale(1, 1), UDim2.new())
+    self.screens.admin = root
+    frame(root, UDim2.new(1, 0, 1, 120), UDim2.fromOffset(0, -120), nil, C(7, 8, 12)).BackgroundTransparency = 0.03
+    local f = self:scaled(frame(root, UDim2.fromOffset(900, 560), UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5)))
+    plain(f, "Menu Creator", 42, UDim2.fromOffset(240, 52), UDim2.new(), WHITE, true)
+    local dash = frame(f, UDim2.fromOffset(24, 3), UDim2.fromOffset(240, 26), nil, ACCENT)
+    self.adminNote = plain(f, "", 22, UDim2.fromOffset(400, 52), UDim2.fromOffset(278, 0), LIGHT, true)
+    self.adminNote.TextTruncate = Enum.TextTruncate.AtEnd
+    plain(f, "‹  Retour", 27, UDim2.fromOffset(110, 52), UDim2.new(1, -110, 0, 0), DIM, true, Enum.TextXAlignment.Right, function()
+        self.actions.closeAdmin()
+    end).Name = "Retour_admin"
+    local box = frame(f, UDim2.fromOffset(200, 48), UDim2.new(), nil, LINE, 3)
     self.adminInput = make("TextBox", {
-        Text = "", PlaceholderText = "Pseudo du joueur", TextSize = 23, Font = TEXT, TextColor3 = BLACK, ClearTextOnFocus = false,
-        Size = UDim2.new(1, -24, 1, 0), Position = UDim2.fromOffset(12, 0), BackgroundTransparency = 1, TextXAlignment = Enum.TextXAlignment.Left,
+        Text = "", PlaceholderText = "Pseudo du joueur", TextSize = 22, FontFace = Font.new(CONDENSED), TextColor3 = WHITE, PlaceholderColor3 = DIM, ClearTextOnFocus = false,
+        Size = UDim2.new(1, -28, 1, 0), Position = UDim2.fromOffset(14, 0), BackgroundTransparency = 1, TextXAlignment = Enum.TextXAlignment.Left,
     }, box)
     self.adminInput.FocusLost:Connect(function(enter)
         if enter then
             self:adminFind()
         end
     end)
-    button(f, "Chercher", 23, UDim2.fromOffset(134, 52), UDim2.fromOffset(346, 48), BLUE, function()
+    local search = flat(f, "Chercher", 21, UDim2.fromOffset(100, 48), UDim2.new(), TILE, LIGHT, function()
         self:adminFind()
     end)
     self.adminNames = {}
     for i = 1, 3 do
-        self.adminNames[i] = button(f, "", 19, UDim2.fromOffset(146, 46), UDim2.fromOffset(20 + (i - 1) * 157, 112), GREY, function()
+        local row = flat(f, "", 21, UDim2.fromOffset(200, 46), UDim2.new(), LINE, LIGHT, function()
             self:adminPick(self.adminFound[i])
         end)
-        self.adminNames[i].text.TextTruncate = Enum.TextTruncate.AtEnd
+        row.TextTruncate = Enum.TextTruncate.AtEnd
+        self.adminNames[i] = { hit = row, mark = frame(row, UDim2.new(0, 4, 1, 0), UDim2.new(), nil, ACCENT) }
     end
-    self.adminNote = label(f, "", 19, UDim2.fromOffset(460, 24), UDim2.fromOffset(20, 166), YELLOW)
-    local shelf = make("ScrollingFrame", {
-        Size = UDim2.fromOffset(470, 244), Position = UDim2.fromOffset(15, 196), BackgroundTransparency = 1, BorderSizePixel = 0,
-        ScrollBarThickness = 6, ScrollBarImageColor3 = YELLOW, ScrollingDirection = Enum.ScrollingDirection.Y, CanvasSize = UDim2.new(),
-    }, f)
-    self.adminCards, self.adminFound = {}, {}
-    local place = 0
-    for _, kind in { "Cape", "Skin" } do
+    local coins = flat(f, "+1 000 pièces", 22, UDim2.fromOffset(200, 50), UDim2.new(), LIGHT, INK, function()
+        self:adminGive("Coins", 1000)
+    end)
+    local a = { frame = f, dash = dash, box = box, search = search, coins = coins, tabs = {}, shelves = {}, lists = {} }
+    self.adminParts, self.adminCards, self.adminFound = a, {}, {}
+    for i, kind in { "Cape", "Skin" } do
+        local tab = plain(f, kind .. "s", 25, UDim2.fromOffset(60, 44), UDim2.new(), DIM, true, nil, function()
+            self:adminTab(kind)
+        end)
+        tab.Name = "Cadeaux_" .. kind
+        a.tabs[kind] = { label = tab, x = (i - 1) * 84, line = frame(tab, UDim2.new(0, 56, 0, 3), UDim2.new(0, 0, 1, -5), nil, ACCENT) }
+        local shelf = make("ScrollingFrame", {
+            BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 5, ScrollBarImageColor3 = C(138, 143, 156),
+            CanvasSize = UDim2.new(), ScrollingDirection = Enum.ScrollingDirection.Y,
+        }, f)
+        a.shelves[kind], a.lists[kind] = shelf, {}
         for _, item in if kind == "Cape" then self.cfg.CAPES else self.cfg.SKINS do
             if not item.Creator and item.Id ~= "ninja" then
-                local view = self:itemCard(shelf, item, function()
+                local rare, color = self.cfg.rarity(item)
+                local hit = frame(shelf, UDim2.fromOffset(280, 130), UDim2.new(), nil, LINE, 3)
+                local edge = make("UIStroke", { Thickness = 2, Color = LIGHT, Enabled = false }, hit)
+                local _, picture, swatch = photo(hit, item, UDim2.fromOffset(116, 116), color)
+                plain(hit, item.Name, 22, UDim2.new(1, -138, 0, 24), UDim2.fromOffset(134, 6), LIGHT, true).TextTruncate = Enum.TextTruncate.AtEnd
+                plain(hit, rare, 17, UDim2.new(1, -138, 0, 18), UDim2.fromOffset(134, 29), Color3.fromHex(color):Lerp(WHITE, 0.4))
+                local give = flat(hit, "Offrir", 20, UDim2.new(1, -141, 0, 36), UDim2.fromOffset(134, 87), LIGHT, INK, function()
                     self:adminGive(item.Id, not (self.adminGift and self.adminGift.Items[item.Id]))
                 end)
-                view.kind = kind
-                view.hit.Name = "Offrir_" .. item.Id
-                view.hit.Position = UDim2.fromOffset(6 + place % 3 * 154, 6 + place // 3 * 178)
-                place += 1
-                self.adminCards[item.Id] = view
+                give.Name = "Offrir_" .. item.Id
+                self.adminCards[item.Id] = { kind = kind, hit = hit, edge = edge, picture = picture, swatch = swatch, give = give }
+                table.insert(a.lists[kind], item.Id)
             end
         end
     end
-    shelf.CanvasSize = UDim2.fromOffset(0, math.ceil(place / 3) * 178 + 6)
-    button(f, "+1 000 pièces", 21, UDim2.fromOffset(222, 56), UDim2.fromOffset(20, 452), ORANGE, function()
-        self:adminGive("Coins", 1000)
-    end)
-    button(f, "Fermer", 23, UDim2.fromOffset(222, 56), UDim2.fromOffset(258, 452), RED, function()
-        self.actions.closeAdmin()
-    end)
-    label(f, "Touche une carte pour offrir, encore une fois pour reprendre", 16, UDim2.fromOffset(460, 22), UDim2.fromOffset(20, 526), WHITE)
+    self:adminTab("Cape")
+end
+
+function Hud:adminTab(kind)
+    local a = self.adminParts
+    for id, tab in a.tabs do
+        tab.label.TextColor3, tab.line.Visible = if id == kind then WHITE else DIM, id == kind
+        a.shelves[id].Visible = id == kind
+    end
+    a.shelves[kind].CanvasPosition = Vector2.zero
+    if self.screens.admin.Visible then
+        for _, id in a.lists[kind] do
+            Preview.show(self.adminCards[id], kind, id)
+        end
+    end
+    a.tab = kind
+end
+
+-- Ordinateur et telephone couche : joueurs a gauche. Telephone droit : joueurs en haut.
+function Hud:placeAdmin(tall, size)
+    local a, k = self.adminParts, self.base
+    local edge = if tall then 20 else math.max(30, size.X * 0.06)
+    local width, height = (size.X - 2 * edge) / k, (size.Y - 32) / k
+    a.frame.Size = UDim2.fromOffset(width, height)
+    a.dash.Visible = not tall
+    self.adminNote.Position = UDim2.fromOffset(if tall then 0 else 278, if tall then 46 else 0)
+    self.adminNote.Size = UDim2.fromOffset(if tall then width else width - 400, if tall then 30 else 52)
+    local side = if tall then width else math.min(300, width * 0.34)
+    local top = if tall then 84 else 64
+    a.box.Position, a.box.Size = UDim2.fromOffset(0, top), UDim2.fromOffset(side - 110, 48)
+    a.search.Position = UDim2.fromOffset(side - 100, top)
+    for i, b in self.adminNames do
+        if tall then
+            local cell = (width - 16) / 3
+            b.hit.Position, b.hit.Size = UDim2.fromOffset((i - 1) * (cell + 8), top + 58), UDim2.fromOffset(cell, 46)
+        else
+            b.hit.Position, b.hit.Size = UDim2.fromOffset(0, top + 58 + (i - 1) * 54), UDim2.fromOffset(side, 46)
+        end
+    end
+    a.coins.Position = UDim2.fromOffset(0, if tall then top + 114 else height - 50)
+    a.coins.Size = UDim2.fromOffset(side, 50)
+    local left, y = if tall then 0 else side + 34, if tall then top + 172 else 58
+    local wide = width - left
+    local columns = if tall then 1 else math.max(1, math.floor((wide + 10) / 270))
+    local cell = (wide - 14 - (columns - 1) * 10) / columns
+    for kind, tab in a.tabs do
+        tab.label.Position = UDim2.fromOffset(left + tab.x, y)
+        a.shelves[kind].Position, a.shelves[kind].Size = UDim2.fromOffset(left, y + 54), UDim2.fromOffset(wide, height - y - 54)
+        for i, id in a.lists[kind] do
+            local hit = self.adminCards[id].hit
+            hit.Position, hit.Size = UDim2.fromOffset(2 + (i - 1) % columns * (cell + 10), 2 + (i - 1) // columns * 140), UDim2.fromOffset(cell, 130)
+        end
+        a.shelves[kind].CanvasSize = UDim2.fromOffset(0, math.ceil(#a.lists[kind] / columns) * 140)
+    end
 end
 
 function Hud:openAdmin()
     self:show("admin")
     self.adminInput.Text = ""
-    for id, view in self.adminCards do
-        Preview.show(view, view.kind, id)
-    end
+    self:adminTab(self.adminParts.tab)
     self:adminFind()
 end
 
@@ -4148,14 +4269,15 @@ function Hud:drawAdmin(note)
         local found = self.adminFound[i]
         b.hit.Visible = found ~= nil
         if found then
-            b.setText(found.Name)
-            b.paint(if self.adminTarget and self.adminTarget.Id == found.Id then GREEN else GREY)
+            local picked = self.adminTarget ~= nil and self.adminTarget.Id == found.Id
+            b.hit.Text, b.mark.Visible, b.hit.BackgroundColor3 = found.Name, picked, if picked then TILE else LINE
         end
     end
     for id, view in self.adminCards do
         local on = self.adminGift ~= nil and self.adminGift.Items[id] == true
-        view.note.Text = if on then "Offert ✓" else "Offrir"
-        view.edge.Color, view.edge.Thickness = if on then GREEN else BLACK, if on then 6 else 4
+        view.edge.Enabled, view.hit.BackgroundColor3 = on, if on then TILE else LINE
+        view.give.Text = if on then "Reprendre" else "Offrir"
+        view.give.BackgroundColor3, view.give.TextColor3 = if on then ACCENT else LIGHT, if on then WHITE else INK
     end
     self.adminNote.Text = note or (if self.adminTarget then "Cadeaux pour " .. self.adminTarget.Name else "Écris un pseudo")
 end

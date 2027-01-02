@@ -1,4 +1,5 @@
 // Coin Runner - logique d'une course. Copie fidele de src/shared/Sim.luau et Config.luau.
+const BUMP_GRACE = .7; // secondes ou un meme choc ne compte pas deux fois
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 
 export const Config = {
@@ -67,7 +68,7 @@ export class Sim {
       time: 0, clean: 0, stopped: false, z: 0, cruise: config.START_SPEED, speed: config.START_SPEED,
       lane: 0, x: 0, y: 0, vy: 0, grounded: true, sinceGround: 0, jumpBuffer: 0,
       roll: 0,
-      dead: false, obstacles: [], pickups: [], events: [], nextId: 0, accumulator: 0,
+      dead: false, bumped: null, passing: null, obstacles: [], pickups: [], events: [], nextId: 0, accumulator: 0,
       path: 0, pathLog: [], busy: { '-1': 0, 0: 0, 1: 0 }, rowZ: 0, nextRow: 150,
     });
     if (config.LAVA) { // on part sur un toit
@@ -251,18 +252,40 @@ export class Sim {
     return best;
   }
   die(reason) { this.dead = true; this.deathReason = reason; this.emit('crash'); }
+  // Peut-on se deporter dans ce couloir sans rien cogner tout de suite ?
+  laneFree(lane) {
+    return lane >= -1 && lane <= 1 && !this.obstacles.some(o => {
+      const near = this.nearOf(o);
+      return o.lane === lane && near < this.z + this.speed * .45 && near + o.len > this.z - 1 && this.y < o.top - .5 && this.y + STAND_HEIGHT > o.bottom;
+    });
+  }
+  // Premier choc contre un train : on continue ; au deuxieme, perdu
+  bump() {
+    if (this.bumped === null) { this.bumped = this.time; this.emit('bump'); return true; }
+    return this.time - this.bumped < BUMP_GRACE;
+  }
+  // Choc de face pardonne : on se deporte dans un couloir libre, sinon on rebondit sur le toit
+  dodge(o) {
+    const first = this.x < o.lane * this.cfg.LANE_WIDTH ? -1 : 1;
+    for (const side of [first, -first]) if (this.laneFree(o.lane + side)) { this.lane = o.lane + side; this.passing = o; return; }
+    this.y = o.top; this.vy = 0;
+  }
   hit(o, lateral) {
-    if (lateral) {
+    const train = o.kind === 'train' || o.kind === 'ramp';
+    if (train && !this.bump()) this.die('crash');
+    else if (lateral) {
       const center = o.lane * this.cfg.LANE_WIDTH, side = this.x < center ? -1 : 1;
       this.x = center + side * (HALF_WIDTH[o.kind] + PLAYER_HALF + 0.05);
       this.lane = clamp(o.lane + side, -1, 1);
       this.emit('stumble');
-    } else this.die('crash');
+    } else if (train) this.dodge(o);
+    else this.die('crash');
   }
   checkObstacles(prevZ) {
     const height = this.roll > 0 ? ROLL_HEIGHT : STAND_HEIGHT;
     for (const o of this.obstacles) {
       const near = this.nearOf(o);
+      if (o === this.passing) { if (!this.touches(o, near)) this.passing = null; continue; }
       if (!this.touches(o, near)) continue;
       const blocked = o.kind === 'train' || o.kind === 'ramp'
         ? this.y < surfaceOf(o, near, this.z) - STEP_UP

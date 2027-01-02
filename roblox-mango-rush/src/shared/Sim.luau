@@ -16,6 +16,7 @@ local COIN_RADIUS = 1.15
 local LOW_COIN, HIGH_COIN = 1.6, 4.7 -- hauteur des pieces a sauter / sous lesquelles glisser
 local TRAIN_APPROACH = 0.5 -- un train mobile avance de 0.5 stud par stud couru
 local TRAIN_WAKE = 200 -- il demarre quand le joueur est a cette distance
+local BUMP_GRACE = 0.7 -- secondes ou un meme choc ne compte pas deux fois
 local HALF_WIDTH = { train = 4, ramp = 4, low = 3.5, high = 3.5 }
 
 -- opts : rng() -> [0,1[
@@ -35,6 +36,8 @@ function Sim.new(config, opts)
     self.grounded, self.sinceGround, self.jumpBuffer = true, 0, 0
     self.roll = 0
     self.dead = false
+    self.bumped = nil -- moment du premier choc contre un train : le suivant fait perdre
+    self.passing = nil -- train que l'on est en train de contourner apres un choc de face
 
     self.obstacles, self.pickups, self.events = {}, {}, {}
     self.nextId = 0
@@ -392,14 +395,55 @@ function Sim:die(reason)
     self:emit("crash")
 end
 
+-- Peut-on se deporter dans ce couloir sans rien cogner tout de suite ?
+function Sim:laneFree(lane)
+    if lane < -1 or lane > 1 then
+        return false
+    end
+    for _, o in self.obstacles do
+        local near = self:nearOf(o)
+        if o.lane == lane and near < self.z + self.speed * 0.45 and near + o.len > self.z - 1 and self.y < o.top - 0.5 and self.y + STAND_HEIGHT > o.bottom then
+            return false
+        end
+    end
+    return true
+end
+
+-- Premier choc contre un train : on continue ; au deuxieme, perdu
+function Sim:bump()
+    if not self.bumped then
+        self.bumped = self.time
+        self:emit("bump")
+        return true
+    end
+    return self.time - self.bumped < BUMP_GRACE
+end
+
+-- Choc de face pardonne : on se deporte dans un couloir libre, sinon on rebondit sur le toit
+function Sim:dodge(o)
+    local first = if self.x < o.lane * self.cfg.LANE_WIDTH then -1 else 1
+    for _, side in { first, -first } do
+        if self:laneFree(o.lane + side) then
+            self.lane, self.passing = o.lane + side, o
+            return
+        end
+    end
+    self.y, self.vy = o.top, 0
+end
+
 function Sim:hit(o, lateral)
-    if lateral then
+    local train = o.kind == "train" or o.kind == "ramp"
+    if train and not self:bump() then
+        self:die("crash")
+    elseif lateral then
         -- cogne sur le cote : renvoye dans le couloir d'ou il vient
         local center = o.lane * self.cfg.LANE_WIDTH
         local side = if self.x < center then -1 else 1
         self.x = center + side * (HALF_WIDTH[o.kind] + PLAYER_HALF + 0.05)
         self.lane = math.clamp(o.lane + side, -1, 1)
         self:emit("stumble")
+    elseif train then
+        self:dodge(o)
     else
         self:die("crash")
     end
@@ -409,7 +453,11 @@ function Sim:checkObstacles(prevZ)
     local height = if self.roll > 0 then ROLL_HEIGHT else STAND_HEIGHT
     for _, o in self.obstacles do
         local near = self:nearOf(o)
-        if self:touches(o, near) then
+        if o == self.passing then
+            if not self:touches(o, near) then
+                self.passing = nil
+            end
+        elseif self:touches(o, near) then
             local blocked
             if o.kind == "train" or o.kind == "ramp" then
                 blocked = self.y < surfaceOf(o, near, self.z) - STEP_UP
