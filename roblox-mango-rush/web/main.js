@@ -619,7 +619,7 @@ async function start() {
     const { lean } = moves, showing = mode === 'menu' && !$('boutique').hidden && tab !== 'bonus' ? tab : '';
     const sway = Math.sin(performance.now() / 1250), wanted = showing === 'cape' ? .55 + .35 * sway : Math.PI + (showing ? .5 * sway : 0);
     showYaw += (wanted - showYaw) * (1 - Math.exp(-dt * 5)); // se tourne pour montrer sa cape
-    runner.updateCape(dt, menu ? .1 : sim.dead ? 0 : Math.max(.3, Math.min(1, sim.speed / 95)), sim.grounded || sim.dead ? 0 : sim.vy);
+    runner.updateCape(dt, menu ? .1 : sim.dead ? 0 : Math.max(.3, Math.min(1, sim.speed / 95)), sim.grounded || sim.dead ? 0 : sim.vy, sim.viewX);
     runner.place(at(sim.viewX, sim.viewY + (boarding ? .62 * K : 0), z, intro ? intro.yaw - lean : menu ? showYaw : -lean, -lean * .6).multiply(moves.spinBody(runner.scale)), fixed, moves.float);
     runner.group.visible = !(sim.invuln > 0 && !sim.dead && Math.floor(performance.now() / 83) % 3 === 0);
     for (const n in runner.parts.cape) runner.parts.cape[n].visible = !flying; // le jetpack prend sa place

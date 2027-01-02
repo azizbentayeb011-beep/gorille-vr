@@ -297,7 +297,8 @@ local function buildFace(look)
     local function front(x, y, out)
         return V(x, y, -0.34 * math.sqrt(math.max(0.05, 1 - (x / 0.345) ^ 2 - (y / 0.37) ^ 2)) - out)
     end
-    local function oval(x, y, rx, ry, out, color, sink)
+    -- lid(px) : hauteur a ne pas depasser (paupiere)
+    local function oval(x, y, rx, ry, out, color, sink, lid)
         sink = sink or 0.003
         local first = #face.verts + 1
         local rows, seg = 5, 24
@@ -306,7 +307,8 @@ local function buildFace(look)
             for s = 0, seg - 1 do
                 local a = s / seg * TAU
                 -- bombe : le centre ressort, le bord rentre dans la peau
-                table.insert(face.verts, front(x + math.cos(a) * rx * k, y + math.sin(a) * ry * k, out - sink * k ^ 4))
+                local px, py = x + math.cos(a) * rx * k, y + math.sin(a) * ry * k
+                table.insert(face.verts, front(px, if lid then math.min(py, lid(px)) else py, out - sink * k ^ 4))
                 table.insert(face.colors, color)
             end
         end
@@ -320,36 +322,60 @@ local function buildFace(look)
         table.insert(face.blobs, { cf = CFrame.new(front(x, y, out - 0.01)), size = V(rx * 2, ry * 2, 0.03), color = color })
     end
     for side = -1, 1, 2 do
-        local x = side * 0.118
-        oval(x, 0.012, 0.088, 0.112, 0.014, C(24, 18, 20), 0.02) -- contour
-        oval(x, 0.006, 0.078, 0.1, 0.02, C(252, 252, 250))
-        oval(x - side * 0.012, 0, 0.056, 0.076, 0.026, look.eyes)
-        oval(x - side * 0.012, -0.002, 0.036, 0.052, 0.031, C(12, 10, 14))
-        oval(x - side * 0.012 + 0.02, 0.032, 0.02, 0.024, 0.036, C(255, 255, 255)) -- reflets
-        oval(x - side * 0.012 - 0.018, -0.036, 0.01, 0.012, 0.036, C(255, 255, 255))
-        -- sourcil epais, un peu leve
-        local first, steps, seg = #face.verts + 1, 9, 8
-        for i = 0, steps - 1 do
-            local t = i / (steps - 1)
-            local p = front(side * (0.05 + 0.13 * t), 0.145 + 0.03 * math.sin(t * math.pi) - 0.008 * t, 0.012)
-            local thick = 0.017 * math.sin(math.pi * (0.12 + 0.76 * t))
-            for s = 0, seg - 1 do
-                local a = s / seg * TAU * side
-                table.insert(face.verts, p + V(0, math.cos(a) * thick, math.sin(a) * thick))
-                table.insert(face.colors, look.hair)
-            end
+        local x = side * 0.122
+        -- paupiere : elle coupe le haut de l'oeil et descend vers le nez (regard sur de lui)
+        local function lid(px, up)
+            return 0.066 + 0.22 * (px * side - 0.122) + up
         end
-        stitch(face, first, steps, seg)
+        oval(x, 0.008, 0.1, 0.116, 0.014, C(20, 15, 18), 0.02, function(px) return lid(px, 0.016) end) -- contour
+        oval(x, 0.002, 0.087, 0.101, 0.02, C(252, 252, 250), nil, function(px) return lid(px, 0) end)
+        local px = x - side * 0.014
+        oval(px, 0, 0.061, 0.08, 0.026, shade(look.eyes, 0.55), nil, function(q) return lid(q, -0.002) end)
+        oval(px, -0.008, 0.051, 0.066, 0.029, look.eyes, nil, function(q) return lid(q, -0.004) end)
+        oval(px, -0.03, 0.036, 0.034, 0.032, shade(look.eyes, 1.55)) -- iris plus clair en bas
+        oval(px, 0.002, 0.03, 0.046, 0.035, C(10, 8, 12), nil, function(q) return lid(q, -0.006) end)
+        oval(px + 0.022, 0.03, 0.019, 0.022, 0.039, C(255, 255, 255)) -- reflets
+        oval(px - 0.02, -0.04, 0.01, 0.011, 0.039, C(255, 255, 255))
+        -- trait epais sur la paupiere, releve au coin, puis sourcil en biais
+        local function stroke(steps, color, at)
+            local first, seg = #face.verts + 1, 8
+            for k = 0, steps - 1 do
+                local p, thick = at(k / (steps - 1))
+                for s = 0, seg - 1 do
+                    local a = s / seg * TAU * side
+                    table.insert(face.verts, p + V(0, math.cos(a) * thick, math.sin(a) * thick))
+                    table.insert(face.colors, color)
+                end
+            end
+            stitch(face, first, steps, seg)
+        end
+        stroke(13, C(20, 15, 18), function(t)
+            local q = 0.03 + 0.185 * t
+            return front(side * q, lid(side * q, 0.008) + 0.008 * smooth(0.8, 1, t), 0.022 - 0.01 * t), 0.004 + 0.012 * math.sin(math.pi * math.min(1, t * 1.05)) ^ 0.7
+        end)
+        local function brow(from, to)
+            stroke(9, look.hair, function(k)
+                local t = from + (to - from) * k
+                local y = 0.118 + 0.075 * math.min(1, t / 0.7) - 0.035 * math.max(0, t - 0.7) / 0.3
+                return front(side * (0.035 + 0.185 * t), y, 0.014), 0.024 * (1 - 0.62 * t) * math.min(1, 0.35 + math.min(k, 1 - k) * 6)
+            end)
+        end
+        if side > 0 then
+            brow(0, 0.56) -- un trait rase dans un sourcil
+            brow(0.68, 1)
+        else
+            brow(0, 1)
+        end
     end
-    -- sourire ouvert : dents en haut, langue en bas
+    -- sourire en coin : plus haut et plus large d'un cote, dents en haut, langue en bas
     local first, rows, columns = #face.verts + 1, 9, 17
     for r = 0, rows - 1 do
         for c = 0, columns - 1 do
             local t, u = r / (rows - 1), c / (columns - 1) * 2 - 1
-            local top = -0.158 + 0.034 * u * u
-            local p = front(u * 0.098, top - 0.082 * t * math.sqrt(1 - u * u * 0.999), 0.01)
+            local top = -0.168 + 0.026 * u * u + 0.02 * u
+            local p = front(u * 0.094 + 0.014, top - (0.056 + 0.014 * u) * t * math.sqrt(1 - u * u * 0.999), 0.01)
             table.insert(face.verts, p)
-            local color = if t < 0.3 then C(250, 250, 248) elseif t > 0.7 and math.abs(u) < 0.6 then C(236, 104, 112) else C(92, 22, 30)
+            local color = if t < 0.42 then C(250, 250, 248) elseif t > 0.7 and math.abs(u) < 0.6 then C(236, 104, 112) else C(92, 22, 30)
             table.insert(face.colors, color)
         end
     end
@@ -389,6 +415,18 @@ local function buildHair(look)
     return hair
 end
 
+-- Surface de la capuche dans la direction d : ronde, avec une pointe derriere
+local PEAK = V(0, 0.5, 0.86).Unit
+local function hoodPoint(d)
+    local fold = math.noise(d.X * 3, d.Y * 5, d.Z * 3 + 7) + 0.5 * math.noise(d.X * 8, d.Y * 9, d.Z * 8)
+    local out = V(d.X * (if cartoon then 0.44 else 0.395), d.Y * (if d.Y > 0 then 0.5 else 0.52), d.Z * (if d.Z < 0 then 0.4 else 0.47))
+    out *= 1 + (if cartoon then 0.02 else 0.05) * fold
+    if cartoon then
+        out += V(0, 0.03, 0.15) * math.max(0, d:Dot(PEAK)) ^ 3 -- la pointe
+    end
+    return out, fold
+end
+
 -- Capuche relevee : enveloppe la tete, ouverte devant le visage
 local function buildHood(look)
     local hood = newMesh("Hood", "head", Enum.Material.Fabric)
@@ -399,11 +437,13 @@ local function buildHood(look)
         local front = smooth(-0.05, 0.3, -d.Z)
         local open = smooth(1.2, 0.95, e) * front
         local rim = math.exp(-((e - 1.4) / 0.3) ^ 2) * front
-        local fold = math.noise(d.X * 3, d.Y * 5, d.Z * 3 + 7) + 0.5 * math.noise(d.X * 8, d.Y * 9, d.Z * 8)
-        local out = V(d.X * (if cartoon then 0.44 else 0.395), d.Y * (if d.Y > 0 then 0.5 else 0.52), d.Z * (if d.Z < 0 then 0.4 else 0.47)) * (1 + 0.05 * fold)
+        local out, fold = hoodPoint(d)
+        -- couture au milieu : un creux entre deux bourrelets
+        local seam = if cartoon then smooth(0.2, -0.2, -d.Z) * (math.exp(-((math.abs(d.X) - 0.13) / 0.05) ^ 2) - math.exp(-(d.X / 0.05) ^ 2)) else 0
+        out += d * 0.014 * seam
         -- le haut retombe un peu vers l'arriere, le bord forme un ourlet
-        out += V(0, 0, 0.05 * smooth(0.2, 1, d.Y)) + d * 0.03 * rim
-        local color = shade(look.top, (1 + 0.14 * fold) * (1 - 0.25 * math.exp(-((e - 1.75) / 0.12) ^ 2) * front))
+        out += V(0, 0, (if cartoon then 0 else 0.05) * smooth(0.2, 1, d.Y)) + d * (if cartoon then 0.045 else 0.03) * rim
+        local color = shade(look.top, (1 + (if cartoon then 0.07 else 0.14) * fold + 0.25 * seam) * (1 - 0.25 * math.exp(-((e - 1.75) / 0.12) ^ 2) * front))
         if look.accent then
             color = color:Lerp(look.accent, smooth(1.36, 1.26, e) * front) -- doublure de couleur
         end
@@ -418,11 +458,39 @@ local function buildHood(look)
     return hood
 end
 
+-- Etoile brodee derriere la capuche : c'est ce qu'on voit en courant
+local function buildHoodStar(look)
+    local star = newMesh("HoodStar", "head", Enum.Material.SmoothPlastic)
+    local rows, seg = 7, 60
+    for r = 0, rows - 1 do
+        local k = math.max(r / (rows - 1), 0.02)
+        for s = 0, seg - 1 do
+            local a = s / seg * TAU
+            local t = math.abs((s / seg * 5) % 1 - 0.5) * 2 -- 1 sur une branche, 0 dans un creux
+            local size = 0.2 * 0.42 / (1 - 0.58 * t ^ 0.8) * k
+            local x, y = math.sin(a) * size / 0.44, (math.cos(a) * size - 0.04) / 0.5
+            local d = V(x, y, math.sqrt(1 - x * x - y * y))
+            table.insert(star.verts, (hoodPoint(d)) + d * (0.035 - 0.03 * k ^ 6))
+            table.insert(star.colors, shade(look.star or look.accent, if k > 0.8 then 0.75 elseif s % 12 < 6 then 1.25 else 1))
+        end
+    end
+    for r = 0, rows - 2 do
+        for s = 0, seg - 1 do
+            local a, b = 1 + r * seg + s, 1 + r * seg + (s + 1) % seg
+            table.insert(star.tris, { a, b + seg, b })
+            table.insert(star.tris, { a, a + seg, b + seg })
+        end
+    end
+    table.insert(star.blobs, { cf = CFrame.new(0, -0.02, 0.57), size = V(0.24, 0.24, 0.04), color = look.star or look.accent })
+    return star
+end
+
 -- Casque audio porte par-dessus la capuche
 local function buildHeadphones(look)
     local set = newMesh("Headphones", "head", Enum.Material.SmoothPlastic)
     local first, rows, seg = #set.verts + 1, 25, 12
-    local wide = if cartoon then 0.48 else 0.44
+    local wide = if cartoon then 0.49 else 0.44
+    local ring = look.ring or look.metal or C(210, 212, 218)
     for i = 0, rows - 1 do
         local a = math.pi * i / (rows - 1)
         local out = V(math.cos(a), math.sin(a), 0)
@@ -438,10 +506,10 @@ local function buildHeadphones(look)
     end
     stitch(set, first, rows, seg)
     for side = -1, 1, 2 do
-        loft(set, { { 0.06, 0.17, 0.2 }, { 0.03, 0.2, 0.23 }, { -0.05, 0.2, 0.23 }, { -0.08, 0.16, 0.19 } }, {
+        loft(set, { { 0.075, 0.14, 0.165 }, { 0.06, 0.18, 0.21 }, { 0.03, 0.2, 0.23 }, { -0.05, 0.2, 0.23 }, { -0.08, 0.16, 0.19 } }, {
             fixed = true, seg = 28, sub = 4, cf = CFrame.new(side * wide, -0.01, 0.02) * CFrame.Angles(0, 0, -side * math.pi / 2), color = function(_, _, p)
                 local r = math.sqrt(p.X * p.X + p.Z * p.Z)
-                return if p.Y > 0.05 and r < 0.165 then look.accent elseif p.Y > 0.05 then (look.metal or C(210, 212, 218)) else C(30, 31, 36)
+                return if p.Y > 0.05 and r < 0.06 then ring elseif p.Y > 0.05 and r < 0.15 then C(24, 25, 29) elseif p.Y > 0.04 then ring else C(30, 31, 36)
             end,
         })
     end
@@ -548,6 +616,9 @@ function Body.build(look)
     end
     if not look.cap then
         add(buildHair(look))
+        if look.hood and cartoon then
+            add(buildHoodStar(look))
+        end
         if look.hood then
             add(buildHood(look))
         end
@@ -695,7 +766,7 @@ function Body.buildCape(style)
         local from = (band - 1) * sub * seg
         for i = from + 1, from + (sub + 1) * seg do
             -- le bas de la bande passe un peu sous la suivante : aucun trou a la pliure
-            local under = if band < bands and i > from + sub * seg then V(0, -0.035, -0.008) else Vector3.zero
+            local under = if band < bands and i > from + sub * seg then V(0, -0.075, -0.012) else Vector3.zero
             table.insert(piece.verts, cloth.verts[i] + drop + under)
             table.insert(piece.normals, cloth.normals[i])
             table.insert(piece.colors, cloth.colors[i])

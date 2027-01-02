@@ -224,7 +224,7 @@ function Runner:update(dt, sim, worldZ, mode, yaw)
     end
     if mode ~= "pause" then
         local speed = if mode == "menu" then 0.1 elseif sim.dead then 0 else math.clamp(sim.speed / 95, 0.3, 1)
-        human:updateCape(dt, speed, if sim.grounded or sim.dead then 0 else sim.vy)
+        human:updateCape(dt, speed, if sim.grounded or sim.dead then 0 else sim.vy, sim.viewX)
     end
     human:hideCape(flying) -- le jetpack prend sa place
     human:place(base * moves:spinBody(LOOK.scale), fixed, moves.float)

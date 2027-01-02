@@ -82,6 +82,8 @@ function Human.new(look, parent)
     self.body, self.cape = {}, {}
     self.version = { body = 0, cape = 0 }
     self.bands, self.wind, self.gust = table.create(Body.CAPE_BANDS, 0.15), 0, 0
+    self.bandSpeed, self.sides, self.sideSpeed = table.create(Body.CAPE_BANDS, 0), table.create(Body.CAPE_BANDS, 0), table.create(Body.CAPE_BANDS, 0)
+    self.slide = 0
     self:setLook(look)
     return self
 end
@@ -189,20 +191,35 @@ function Human:setCape(style)
     end)
 end
 
--- Fait vivre la cape. speed : vent de face (0 a 1) ; rise : vitesse verticale
-function Human:updateCape(dt, speed, rise)
+-- Fait vivre la cape. speed : vent de face (0 a 1) ; rise : vitesse verticale ;
+-- x : position sur la largeur, pour qu'elle traine quand on change de voie.
+-- Chaque bande est un ressort : elle part en retard, depasse, puis se calme.
+function Human:updateCape(dt, speed, rise, x)
+    dt = math.clamp(dt, 0.001, 0.05)
     self.wind += (speed - self.wind) * (1 - math.exp(-dt * 5))
     self.gust = math.max(0, self.gust - dt * 0.9)
     local wind = math.min(1, self.wind + self.gust * 0.7)
     self.capeTime = (self.capeTime or 0) + dt * (2.4 + 9 * wind)
-    -- elle se souleve quand on retombe, se plaque quand on monte
-    local lift = math.clamp(-rise * 0.018, -0.3, 0.9)
+    local slide = math.clamp((x - (self.lastX or x)) / dt, -60, 60)
+    self.lastX = x
+    self.slide += (slide - self.slide) * (1 - math.exp(-dt * 18))
+    local time, pull = self.capeTime, math.abs(self.slide) / 60
+    -- elle s'ouvre en grand quand on retombe, se plaque quand on monte
+    local lift = math.clamp(-rise * 0.026, -0.35, 0.7)
     local n = #self.bands
     for i = 1, n do
         local f = i / n
-        local wave = (0.035 + 0.15 * wind) * f * (math.sin(self.capeTime - f * 5) + 0.4 * math.sin(self.capeTime * 1.7 - f * 9))
-        local target = (0.1 + 0.95 * wind + lift) * (0.6 + 0.45 * f) + wave
-        self.bands[i] += (target - self.bands[i]) * (1 - math.exp(-dt * (20 - 9 * f))) -- le bas suit en retard
+        -- des vagues qui descendent le tissu, et un claquement au bout
+        local wave = (0.05 + 0.24 * wind) * f * (math.sin(time - f * 5.5) + 0.35 * math.sin(time * 1.9 - f * 10))
+        local drift = (0.05 + 0.1 * wind) * (0.3 + 0.7 * f) * math.sin(time * 0.55 - f * 3)
+        local target = (0.1 + 0.85 * wind + lift + 0.35 * pull) * (0.6 + 0.45 * f) + wave
+        local side = -self.slide * 0.017 * (0.35 + 0.65 * f) + drift
+        local k = 190 - 110 * f -- le bas suit en retard
+        local damp = 0.9 * math.sqrt(k)
+        self.bandSpeed[i] += ((target - self.bands[i]) * k - self.bandSpeed[i] * damp) * dt
+        self.sideSpeed[i] += ((side - self.sides[i]) * k - self.sideSpeed[i] * damp * 0.7) * dt
+        self.bands[i] += self.bandSpeed[i] * dt
+        self.sides[i] += self.sideSpeed[i] * dt
     end
 end
 
@@ -327,13 +344,13 @@ function Human:place(base, fixedHeight, float)
         local back = -(p.pitch + p.spine) + 0.04
         local facing = (p.yaw + p.twist) * (1 - 0.75 * math.min(1, self.wind)) -- le vent la ramene dans l'axe
         for i, angle in self.bands do
-            local f = i / #self.bands
+            local f, side = i / #self.bands, self.sides[i]
             angle = math.max(angle, back * (1 - 0.4 * f))
             local room = (at.Y - 0.1) / band
             if room < 1 then
                 angle = math.max(angle, math.acos(math.clamp(room, -0.5, 1)))
             end
-            b["cape" .. i] = CFrame.new(at) * CFrame.Angles(0, facing, 0) * CFrame.Angles(-angle, 0, 0)
+            b["cape" .. i] = CFrame.new(at) * CFrame.Angles(0, facing + side * 0.8, 0) * CFrame.Angles(0, 0, side * 0.6) * CFrame.Angles(-angle, 0, 0)
             at = (b["cape" .. i] * CFrame.new(0, -band, 0)).Position
         end
     end

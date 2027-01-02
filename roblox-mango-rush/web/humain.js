@@ -70,6 +70,10 @@ export class Human {
     this.material = material;
     this.parts = { body: {}, cape: {} };
     this.bands = Array(CAPE_BANDS).fill(.15);
+    this.bandSpeed = Array(CAPE_BANDS).fill(0);
+    this.sides = Array(CAPE_BANDS).fill(0);
+    this.sideSpeed = Array(CAPE_BANDS).fill(0);
+    this.slide = 0;
     this.wind = this.gust = this.capeTime = 0;
     this.dress('body', data.items);
   }
@@ -88,18 +92,30 @@ export class Human {
       this.group.add(o);
     }
   }
-  // Fait vivre la cape. speed : vent de face (0 a 1) ; rise : vitesse verticale
-  updateCape(dt, speed, rise) {
+  // Fait vivre la cape (meme calcul que Human.luau). speed : vent de face (0 a 1) ;
+  // rise : vitesse verticale ; x : position sur la largeur, elle traine quand on change de voie
+  updateCape(dt, speed, rise, x) {
+    dt = Math.max(.001, Math.min(.05, dt));
     this.wind += (speed - this.wind) * (1 - Math.exp(-dt * 5));
     this.gust = Math.max(0, this.gust - dt * .9);
     const wind = Math.min(1, this.wind + this.gust * .7), n = this.bands.length;
     this.capeTime += dt * (2.4 + 9 * wind);
-    const lift = Math.max(-.3, Math.min(.9, -rise * .018)); // se souleve quand on retombe
+    const slide = Math.max(-60, Math.min(60, (x - (this.lastX ?? x)) / dt));
+    this.lastX = x;
+    this.slide += (slide - this.slide) * (1 - Math.exp(-dt * 18));
+    const time = this.capeTime, pull = Math.abs(this.slide) / 60;
+    const lift = Math.max(-.35, Math.min(.7, -rise * .026)); // s'ouvre en grand quand on retombe
     for (let i = 0; i < n; i++) {
       const f = (i + 1) / n;
-      const wave = (.035 + .15 * wind) * f * (Math.sin(this.capeTime - f * 5) + .4 * Math.sin(this.capeTime * 1.7 - f * 9));
-      const target = (.1 + .95 * wind + lift) * (.6 + .45 * f) + wave;
-      this.bands[i] += (target - this.bands[i]) * (1 - Math.exp(-dt * (20 - 9 * f))); // le bas suit en retard
+      const wave = (.05 + .24 * wind) * f * (Math.sin(time - f * 5.5) + .35 * Math.sin(time * 1.9 - f * 10));
+      const drift = (.05 + .1 * wind) * (.3 + .7 * f) * Math.sin(time * .55 - f * 3);
+      const target = (.1 + .85 * wind + lift + .35 * pull) * (.6 + .45 * f) + wave;
+      const side = -this.slide * .017 * (.35 + .65 * f) + drift;
+      const k = 190 - 110 * f, damp = .9 * Math.sqrt(k); // ressort : le bas suit en retard et depasse un peu
+      this.bandSpeed[i] += ((target - this.bands[i]) * k - this.bandSpeed[i] * damp) * dt;
+      this.sideSpeed[i] += ((side - this.sides[i]) * k - this.sideSpeed[i] * damp * .7) * dt;
+      this.bands[i] += this.bandSpeed[i] * dt;
+      this.sides[i] += this.sideSpeed[i] * dt;
     }
   }
   blend(target, dt, rate, add = {}) {
@@ -140,7 +156,7 @@ export class Human {
         const f = (i + 1) / CAPE_BANDS, room = (at.y - .1) / long;
         angle = Math.max(angle, back * (1 - .4 * f));
         if (room < 1) angle = Math.max(angle, Math.acos(Math.max(-.5, room)));
-        const m = b['cape' + (i + 1)] = mul(move(at.x, at.y, at.z), turn(0, facing, 0), turn(-angle, 0, 0));
+        const m = b['cape' + (i + 1)] = mul(move(at.x, at.y, at.z), turn(0, facing + this.sides[i] * .8, 0), turn(0, 0, this.sides[i] * .6), turn(-angle, 0, 0));
         at.set(0, -long, 0).applyMatrix4(m);
       });
     }
