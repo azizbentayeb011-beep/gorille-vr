@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Vole le Brainrot</title>
+<meta name="claude:search" content="Jeu 3D dans le navigateur façon Roblox. On achète des brainrots rigolos sur un tapis rouge, on les pose dans sa base pour gagner des pièces, et on vole ceux des cinq bots en évitant leurs coups de batte. Carte colorée, personnages en blocs, jouable au clavier ou au doigt. Genre : tycoon, vol de base, simulateur.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@800&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;overflow:hidden;background:#59c9f2;color:#fff;color-scheme:light;font:800 16px/1.35 Nunito,system-ui,sans-serif;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+h1,h2,button,.big{font-family:"Lilita One",Nunito,sans-serif;font-weight:400}
+button{border:0;border-radius:16px;color:#fff;font-size:18px;line-height:1.1;min-height:44px;padding:10px 16px;cursor:pointer;background:#e5274e;box-shadow:inset 0 -5px 0 #0003;touch-action:manipulation}
+button:active{transform:translateY(2px)}
+button:focus-visible{outline:4px solid #fff;outline-offset:2px}
+button:disabled{background:#6d6a78;cursor:default}
+[hidden]{display:none!important}
+#hud{position:fixed;inset:0;pointer-events:none}
+#hud button{pointer-events:auto}
+.big{font-size:clamp(30px,6vw,46px);line-height:1;color:#ffe14a}
+.out{text-shadow:0 3px 0 #1b1330,2px 0 0 #1b1330,-2px 0 0 #1b1330,0 -2px 0 #1b1330,2px 2px 0 #1b1330,-2px 2px 0 #1b1330}
+#argent{position:absolute;left:16px;top:14px}
+#argent button{margin-top:10px;background:#7c33d6;font-size:16px}
+#argent button.pret{background:#e5274e}
+#droite{position:absolute;right:16px;top:14px;display:flex;flex-direction:column;align-items:flex-end;gap:8px}
+#verrou{background:#1579d1}
+#son{background:#1b1330;font-size:15px}
+#top{margin:4px 0 0;padding:8px 12px;list-style:none;background:#1b1330cc;border-radius:14px;font-size:14px;width:190px}
+#top li{display:flex;justify-content:space-between;gap:8px}
+#top li.moi{color:#ffe14a}
+#but{position:absolute;left:50%;top:16px;transform:translateX(-50%);width:max-content;max-width:min(430px,calc(100vw - 440px));text-align:center;font-size:17px;background:#1b1330d9;border-radius:14px;padding:8px 16px}
+#but:empty{display:none}
+#annonce{position:absolute;left:50%;top:27%;transform:translateX(-50%);width:min(620px,92vw);text-align:center;font:400 clamp(22px,4.4vw,36px)/1.1 "Lilita One",sans-serif;opacity:0;transition:opacity .25s}
+#actions{position:absolute;left:50%;bottom:26px;transform:translateX(-50%);display:flex;gap:10px;align-items:flex-end}
+#actions button{white-space:nowrap}
+#agir{font-size:21px;min-height:60px;padding:10px 24px;background:#159a47}
+#agir.vol{background:#e5274e}
+#agir:disabled{background:#6d6a78}
+#vendre{background:#c96a00;font-size:16px}
+#doigts{position:absolute;right:18px;bottom:24px;display:flex;gap:12px;align-items:flex-end}
+#doigts button{border-radius:50%;width:76px;height:76px;padding:0;font-size:17px}
+#saut{background:#1579d1}
+#joy{position:absolute;width:120px;height:120px;border-radius:50%;background:#1b133055;border:4px solid #fff8;transform:translate(-50%,-50%)}
+#joy i{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px;border-radius:50%;background:#fff}
+#rouge{position:absolute;inset:0;box-shadow:inset 0 0 90px 20px #ff1f3d;opacity:0;transition:opacity .3s}
+.ecran{position:fixed;inset:0;display:grid;align-content:end;padding:clamp(18px,5vw,56px);overflow:auto;background:linear-gradient(#1b133000 30%,#1b1330d9)}
+.ecran>div{width:100%;max-width:600px}
+h1{margin:0 0 10px;font-size:clamp(50px,12vw,104px);line-height:.9}
+.ecran p{margin:0 0 14px;max-width:34em;font-size:17px}
+#jouer{font-size:30px;padding:16px 46px;background:#159a47}
+#touches{margin:16px 0 0;font-size:15px}
+#touches b{display:inline-block;background:#fff;color:#1b1330;border-radius:6px;padding:0 7px}
+#rebirthEcran{align-content:center;justify-items:center;background:#1b1330bf}
+#rebirthEcran>div{background:#7c33d6;border-radius:26px;padding:26px;max-width:430px}
+h2{margin:0 0 10px;font-size:32px;line-height:1.05}
+.rang{display:flex;gap:10px;flex-wrap:wrap}
+#non{background:#1b1330}
+@media(max-width:760px){#top{display:none}#but{top:136px;max-width:90vw;font-size:15px}#actions{bottom:116px;flex-direction:column;align-items:center}#agir{font-size:18px}#droite button{font-size:15px}}
+@media(max-height:480px){#top{display:none}#but{top:10px;max-width:calc(100vw - 420px);font-size:15px}#actions{bottom:14px}h1{font-size:46px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div id="hud" hidden>
+  <div id="rouge"></div>
+  <div id="argent"><div class="big out" id="pieces">0</div><div class="out" id="gain">+0 par seconde</div><button id="rebirth">Rebirth</button></div>
+  <div id="droite"><button id="verrou">Fermer ma base</button><button id="son">Son : oui</button><ol id="top"></ol></div>
+  <div id="but" class="out"></div>
+  <div id="annonce" class="out" role="status"></div>
+  <div id="joy" hidden><i></i></div>
+  <div id="actions"><button id="agir" hidden></button><button id="vendre" hidden></button></div>
+  <div id="doigts" hidden><button id="saut">Saut</button><button id="batte">Batte</button></div>
+</div>
+<section class="ecran" id="debut"><div>
+  <h1 class="out">Vole le Brainrot</h1>
+  <p>Achète des brainrots sur le tapis rouge, pose-les dans ta base pour gagner des pièces, et vole ceux des voisins sans te faire taper !</p>
+  <div class="rang"><button id="jouer" disabled>Chargement…</button><button id="zero" hidden>Recommencer à zéro</button></div>
+  <p id="touches"></p>
+</div></section>
+<section class="ecran" id="rebirthEcran" hidden><div>
+  <h2>Faire un rebirth ?</h2><p id="rebirthTexte"></p>
+  <div class="rang"><button id="oui">Oui, rebirth !</button><button id="non">Pas maintenant</button></div>
+</div></section>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+{
+const $=i=>document.getElementById(i);
+const TACTILE=matchMedia('(pointer:coarse)').matches;
+document.body.classList.toggle('doigt',TACTILE);
+$('touches').innerHTML=TACTILE?'Pouce gauche pour marcher, pouce droit pour tourner la caméra.':
+ '<b>ZQSD</b> ou <b>flèches</b> marcher · <b>souris glissée</b> caméra · <b>clic</b> ou <b>F</b> batte · <b>E</b> acheter / voler · <b>V</b> vendre · <b>L</b> fermer la base · <b>Espace</b> sauter';
+
+// ===== Réglages du jeu =====
+const RARE={commun:['Commun','#5fd068'],rare:['Rare','#45b4ff'],epique:['Épique','#d274ff'],legendaire:['Légendaire','#ffb629'],secret:['Secret','#ff4163']};
+// chance = poids du tirage sur le tapis ; gain = pièces par seconde
+const TYPES=[
+ {nom:'Patapouf',r:'commun',prix:50,gain:3,chance:30},
+ {nom:'Nouilleur',r:'commun',prix:200,gain:10,chance:24},
+ {nom:'Banane Turbo',r:'rare',prix:750,gain:32,chance:16},
+ {nom:'Ananas Ninja',r:'rare',prix:2500,gain:90,chance:11},
+ {nom:'Croco Fusée',r:'epique',prix:8000,gain:260,chance:8},
+ {nom:'Cappuccino Fou',r:'epique',prix:25000,gain:750,chance:5},
+ {nom:'Requin Basket',r:'legendaire',prix:90000,gain:2400,chance:3},
+ {nom:'Gnome Boom',r:'legendaire',prix:300000,gain:7500,chance:1.6},
+ {nom:'Licorne Diesel',r:'secret',prix:1200000,gain:27000,chance:.7},
+ {nom:'Boss Fromage',r:'secret',prix:5000000,gain:100000,chance:.3}];
+const PLACES=8,VITESSE=9,LENT=.66,FERME=30,RECHARGE=45,TAPIS_V=3.4,TAPIS_L=46;
+const coutRebirth=n=>100000*5**n, mult=a=>1+.5*a.rebirths;
+function court(n){const u=['','K','M','Md','Bn'];let i=0;while(n>=1000&&i<4){n/=1000;i++}
+ return (i&&n<100?(+n.toFixed(n<10?2:1)+'').replace('.',','):Math.floor(n))+(i?' '+u[i]:'')}
+const hasard=a=>a[Math.random()*a.length|0];
+const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
+
+// ===== Scène =====
+let R;
+try{R=new THREE.WebGLRenderer({antialias:true})}catch(e){$('jouer').textContent='La 3D ne marche pas ici';throw e}
+R.setPixelRatio(Math.min(devicePixelRatio,TACTILE?1.5:2));
+R.shadowMap.enabled=true;
+document.body.prepend(R.domElement);
+const S=new THREE.Scene();S.background=new THREE.Color('#7fd6f5');S.fog=new THREE.Fog('#a9e4f7',60,170);
+const cam=new THREE.PerspectiveCamera(62,1,.1,320);
+S.add(new THREE.HemisphereLight('#ffffff','#8a9a78',.6));
+const soleil=new THREE.DirectionalLight('#fff0c9',.5);
+soleil.castShadow=true;soleil.shadow.mapSize.set(2048,2048);soleil.shadow.bias=-.0008;soleil.shadow.normalBias=.04;
+Object.assign(soleil.shadow.camera,{left:-45,right:45,top:45,bottom:-45,near:1,far:140});
+S.add(soleil,soleil.target);
+
+// Assemble plusieurs formes colorées en un seul maillage (rapide sur téléphone)
+const geo={b:new THREE.BoxGeometry(1,1,1),s:new THREE.SphereGeometry(.5,18,13),c:new THREE.CylinderGeometry(.5,.5,1,18),k:new THREE.ConeGeometry(.5,1,18),t:new THREE.TorusGeometry(.5,.13,8,18)};
+for(const k in geo)geo[k]=geo[k].toNonIndexed();
+const M4=new THREE.Matrix4(),Q=new THREE.Quaternion(),E=new THREE.Euler();
+// pièce = [forme, couleur, x,y,z, tailleX,tailleY,tailleZ, rotX,rotY,rotZ]
+function forme(pieces){
+ const p=[],n=[],c=[],col=new THREE.Color(),nm=new THREE.Matrix3();
+ for(const [f,co,x,y,z,sx,sy=sx,sz=sx,rx=0,ry=0,rz=0] of pieces){
+  M4.compose(new THREE.Vector3(x,y,z),Q.setFromEuler(E.set(rx,ry,rz)),new THREE.Vector3(sx,sy,sz));
+  const g=geo[f].clone();nm.getNormalMatrix(M4);g.attributes.position.applyMatrix4(M4);g.attributes.normal.applyNormalMatrix(nm);
+  for(const v of g.attributes.position.array)p.push(v);for(const v of g.attributes.normal.array)n.push(v);
+  col.set(co);for(let i=0;i<g.attributes.position.count;i++)c.push(col.r,col.g,col.b)}
+ const g=new THREE.BufferGeometry();
+ g.setAttribute('position',new THREE.Float32BufferAttribute(p,3));g.setAttribute('normal',new THREE.Float32BufferAttribute(n,3));g.setAttribute('color',new THREE.Float32BufferAttribute(c,3));return g}
+const MAT=new THREE.MeshLambertMaterial({vertexColors:true});
+function objet(g,recoit){const m=new THREE.Mesh(g,MAT);m.castShadow=true;m.receiveShadow=!!recoit;return m}
+
+// ===== Les 10 brainrots (ils regardent vers +z) =====
+const N='#1b1330',W='#ffffff';
+const yeux=(y,z,e=.3,t=.46)=>[['s',W,-e,y,z,t],['s',W,e,y,z,t],['s',N,-e+.06,y,z+t*.36,t*.48],['s',N,e-.03,y+.04,z+t*.36,t*.48]];
+const pieds=(c,e=.35,l=.5)=>[['b',c,-e,.14,.1,.4,.28,l+.2],['b',c,e,.14,.1,.4,.28,l+.2]];
+const jambes=(c,ch,e=.3)=>[['c',c,-e,.5,0,.2,.7,.2],['c',c,e,.5,0,.2,.7,.2],...pieds(ch,e)];
+const MODELES=[
+ [...pieds('#e88a2a'),['s','#f2a7b8',0,1.05,0,1.9,1.75,1.7],['s','#ffd7df',0,.9,.42,1.2,1.1,1],['k','#f2a7b8',-.5,1.95,0,.45,.6,.3,0,0,.3],['k','#f2a7b8',.5,1.95,0,.45,.6,.3,0,0,-.3],...yeux(1.4,.7),['s','#e06684',0,1.08,.88,.42,.3,.25],['s','#f2a7b8',-.98,1,.1,.4,.75,.4,0,0,-.4],['s','#f2a7b8',.98,1,.1,.4,.75,.4,0,0,.4]],
+ [...jambes('#f3c64f','#d8332f'),['c','#d8332f',0,1.2,0,1.35,.75,1.35],['c',W,0,1.42,0,1.4,.14,1.4],['t','#f8d873',-.2,1.68,.1,.9,.9,1.4,1.5],['t','#f3c64f',.25,1.72,-.1,.9,.9,1.4,1.4,.3],['t','#f8d873',0,1.84,0,.8,.8,1.4,1.7,.2],['s','#8a4a2c',-.45,1.9,-.2,.45],['s','#8a4a2c',.4,1.95,-.25,.42],...yeux(2.05,.35),['b',N,0,1.18,.68,.5,.1,.06],['c','#c89055',.75,2.15,-.1,.07,1.4,.07,0,0,-.35],['c','#c89055',.9,2.1,0,.07,1.4,.07,0,0,-.45]],
+ [['c',N,-.5,.3,.45,.6,.22,.6,0,0,1.57],['c',N,.5,.3,.45,.6,.22,.6,0,0,1.57],['c',N,-.5,.3,-.5,.6,.22,.6,0,0,1.57],['c',N,.5,.3,-.5,.6,.22,.6,0,0,1.57],['b','#e5274e',0,.45,0,.9,.25,1.7],['s','#ffdc3d',0,1.1,.1,.85,1.3,.85,-.15],['s','#ffdc3d',0,1.75,-.02,.78,1.2,.78,.15],['c','#7a5a22',0,2.4,.08,.2,.35,.2,.3],...yeux(1.75,.3,.22,.4),['b',N,0,1.35,.5,.4,.09,.1],['k','#ff7a1f',-.28,.6,-1.1,.36,.7,.36,-1.57],['k','#ff7a1f',.28,.6,-1.1,.36,.7,.36,-1.57]],
+ [...jambes('#2a2440','#2a2440'),['s','#f2a72e',0,1.25,0,1.3,1.6,1.3],['b','#2a2440',0,1.5,.05,1.36,.42,1.3],...yeux(1.5,.55,.24,.38),...[0,1,2,3,4,5].map(i=>['k','#3cae4b',Math.sin(i)*.25,2.3,Math.cos(i)*.25,.3,.95,.3,Math.cos(i)*.45,0,-Math.sin(i)*.45]),['b','#d5dde5',.85,1.5,.1,.1,1.5,.2,.2,0,-.5],['b','#e5274e',.62,.95,0,.3,.3,.12,0,0,-.5]],
+ [['c','#e9edf2',0,1,-.3,.95,1.9,.95,1.57],['k','#e5274e',0,1,-1.45,1.1,.5,1.1,1.57],['k','#ff9a1f',0,1,-1.85,.7,.8,.7,-1.57],['s','#4fb34f',0,1.1,.7,1.15,1,1],['b','#4fb34f',0,1,1.45,.75,.28,1.1],['b','#3c943f',0,.72,1.35,.7,.2,1],...[-.28,0,.28].map(x=>['k',W,x,.83,1.9,.14,.22,.14,3.14]),...yeux(1.6,.75,.26,.44),['b','#e5274e',-.65,.9,-.9,.7,.1,.6],['b','#e5274e',.65,.9,-.9,.7,.1,.6],...[-.45,.45].flatMap(x=>[['c','#4fb34f',x,.35,.5,.25,.6,.25],['c','#4fb34f',x,.35,-.5,.25,.6,.25]])],
+ [...jambes('#f0c9a0','#e86aa6'),['c',W,0,1.3,0,1.2,1.1,1.2],['c','#8d5632',0,1.87,0,1.08,.08,1.08],['s','#fff2dc',0,1.95,0,.95,.55,.95],['s','#fff2dc',.12,2.25,0,.5,.4,.5],['t',W,.75,1.3,0,.65,.65,1],...yeux(1.45,.52,.24,.46),['s','#c33',0,1.05,.56,.4,.28,.15],['k','#e86aa6',-.65,.95,0,.7,.45,.7],['c','#8d5632',0,1.02,0,1.24,.16,1.24]],
+ [...jambes('#5c8fc4','#e5274e',.34),['b',W,-.34,.08,.12,.44,.12,.76],['b',W,.34,.08,.12,.44,.12,.76],['s','#5c8fc4',0,1.5,0,1.25,2,1.2],['s','#eaf3fb',0,1.25,.25,.95,1.4,.85],['k','#5c8fc4',0,2.2,-.55,.25,.9,.7,-.5],['k','#5c8fc4',-.75,1.3,0,.3,.8,.5,0,0,2.2],['k','#5c8fc4',.75,1.3,0,.3,.8,.5,0,0,-2.2],...yeux(1.95,.45,.27,.4),['b',N,0,1.5,.62,.6,.2,.15],...[-.2,0,.2].map(x=>['k',W,x,1.53,.7,.15,.18,.1,3.14]),['s','#f07a24',1.15,1.1,.3,.7]],
+ [...pieds('#5b3a22'),['c','#2f6fd6',0,.85,0,1.1,1.1,1.1],['c','#5b3a22',0,.72,0,1.14,.16,1.14],['s','#f5c6a0',0,1.55,0,.95],['k',W,0,1.15,.35,.9,1.1,.5,3.14],['s','#f09a80',0,1.5,.5,.28],...yeux(1.72,.38,.2,.3),['k','#e5274e',0,2.35,-.05,1.1,1.3,1.1,-.1],['s',N,.85,1,.4,.65],['c','#c89055',.85,1.4,.4,.08,.3,.08],['s','#ffb629',.85,1.6,.4,.2]],
+ [...[-.35,.35].flatMap(x=>[['c','#f4ecff',x,.4,.5,.28,.8,.28],['c','#f4ecff',x,.4,-.5,.28,.8,.28],['c',N,x,.1,.5,.34,.2,.34],['c',N,x,.1,-.5,.34,.2,.34]]),['s','#f4ecff',0,1.15,0,1.2,1.05,1.8],['s','#f4ecff',0,1.9,.8,.8,.85,.95],['c','#f4ecff',0,1.55,.6,.55,.9,.55,.5],['k','#ffb629',0,2.6,.95,.24,.85,.24,.25],['s','#ff5fa2',0,2.2,.4,.3,.6,.5],['s','#45b4ff',0,1.8,.2,.3,.6,.5],['s','#5fd068',0,1.45,0,.3,.5,.5],...yeux(2,1.12,.24,.34),['c','#55505f',-.5,1.6,-.6,.2,1.1,.2,-.2],['c','#55505f',.5,1.6,-.6,.2,1.1,.2,-.2],['s','#8f8a99',-.5,2.3,-.75,.4],['s','#8f8a99',.5,2.35,-.75,.45]],
+ [...pieds(N,.45,.6),['c','#ffc73a',0,1.25,0,1.9,1.9,1.5],['c','#e59a1c',0,.35,0,1.94,.14,1.54],['s','#e09a1e',-.6,1.9,.45,.34,.34,.3],['s','#e09a1e',.65,.75,.5,.4,.4,.3],['s','#e09a1e',-.55,.8,.58,.3,.3,.2],...yeux(1.6,.68,.32,.46),['b',N,-.34,1.92,.85,.5,.12,.14,0,0,-.35],['b',N,.34,1.92,.85,.5,.12,.14,0,0,.35],['b',N,0,1.12,.72,.75,.14,.14],['c','#ffe14a',0,2.4,0,1.1,.3,1.1],...[0,1,2,3,4].map(i=>['k','#ffe14a',Math.sin(i*1.257)*.45,2.7,Math.cos(i*1.257)*.45,.3,.45,.3]),['s','#e5274e',0,2.42,.55,.25],['c','#ffc73a',-1.1,1.2,.1,.25,.9,.25,0,0,-.5],['c','#ffc73a',1.1,1.2,.1,.25,.9,.25,0,0,.5]]
+].map(forme);
+
+// ===== Étiquettes =====
+function etiquette(lignes,largeur=4.4){ // lignes = [texte,couleur,taille]
+ const c=document.createElement('canvas'),H=lignes.reduce((s,l)=>s+l[2]*1.15,14);c.width=512;c.height=H;
+ const x=c.getContext('2d');x.textAlign='center';x.lineJoin='round';let y=4;
+ for(const [t,co,s] of lignes){x.font=`${s}px "Lilita One",sans-serif`;y+=s;x.lineWidth=s*.24;x.strokeStyle=N;x.strokeText(t,256,y,490);x.fillStyle=co;x.fillText(t,256,y,490);y+=s*.15}
+ const tx=new THREE.CanvasTexture(c);tx.minFilter=THREE.LinearFilter;
+ const m=new THREE.SpriteMaterial({map:tx,fog:false});m.userData={w:largeur,h:largeur*H/512};return m}
+function pancarte(m){const s=new THREE.Sprite(m);s.scale.set(m.userData.w,m.userData.h,1);return s}
+let etiTapis,etiBase;
+
+// ===== Carte =====
+const COULEURS=['#ff5a4f','#2f8df0','#ffb01f','#9a4ff0','#16b8a6','#f25fa8'];
+const NOMS=['Toi','Zoupi','Kévin3000','Tralalou','Mamie Turbo','Pixou'];
+const bases=[],murs=[];
+const sol=new THREE.Mesh(new THREE.PlaneGeometry(500,500),new THREE.MeshLambertMaterial({color:'#79c94c'}));
+sol.rotation.x=-Math.PI/2;sol.receiveShadow=true;S.add(sol);
+const carte=[['b','#f6dfae',0,.02,0,31,.06,92],['b','#ffcf3d',0,.12,0,6.2,.24,92],['b','#d91f3f',0,.16,0,5,.24,92]];
+for(let z=-44;z<46;z+=4)carte.push(['b','#ecd097',-10.5,.06,z,6,.02,1.6],['b','#ecd097',10.5,.06,z+2,6,.02,1.6]);
+for(const s of[-1,1]){carte.push(['b','#7c33d6',-3.9,2.6,s*46.5,1.6,5.2,3],['b','#7c33d6',3.9,2.6,s*46.5,1.6,5.2,3],['b','#7c33d6',0,5.4,s*46.5,9.4,1.4,3.2],['b',N,0,2.4,s*47.6,6.4,4.8,.4],['s','#ffe14a',-3.9,5.9,s*46.5,1.5],['s','#ffe14a',3.9,5.9,s*46.5,1.5]);
+ murs.push([-3.9,s*46.5,1.6,3],[3.9,s*46.5,1.6,3])}
+COULEURS.forEach((co,i)=>{
+ const s=i%2?1:-1,z=[0,0,-27,-27,27,27][i],cx=s*26;
+ const b={i,s,z,cx,avant:s*17,ferme:0,recharge:0,places:[]};
+ for(const dx of[21.5,29.5])for(const dz of[-6,-2,2,6])b.places.push({x:s*dx,z:z+dz});
+ const clair='#'+new THREE.Color(co).lerp(new THREE.Color('#fff'),.72).getHexString();
+ carte.push(['b',clair,cx,.06,z,18,.14,17],['b',co,s*17.3,.1,z,.9,.14,17]);
+ for(const [x,zz,w,d] of[[s*35.3,z,.7,18],[cx,z-8.7,18.6,.7],[cx,z+8.7,18.6,.7]]){carte.push(['b',co,x,1.5,zz,w,3,d],['b',W,x,3.1,zz,w+.15,.25,d+.15]);murs.push([x,zz,w,d])}
+ for(const dz of[-8.7,8.7])carte.push(['c',W,s*17,2.1,z+dz,1,4.2,1],['s',co,s*17,4.5,z+dz,1.3]);
+ for(const p of b.places)carte.push(['c',W,p.x,.2,p.z,2.5,.25,2.5],['c',co,p.x,.26,p.z,2.1,.25,2.1]);
+ b.laser=new THREE.Group();
+ const lm=new THREE.MeshBasicMaterial({color:'#ff2348',transparent:true,opacity:.28,depthWrite:false}),lb=new THREE.MeshBasicMaterial({color:'#ff5470'});
+ const plaque=new THREE.Mesh(new THREE.BoxGeometry(.15,3.6,16.4),lm);plaque.position.y=1.9;b.laser.add(plaque);
+ for(let y=.5;y<4;y+=.75){const m=new THREE.Mesh(new THREE.BoxGeometry(.16,.13,16.6),lb);m.position.y=y;b.laser.add(m)}
+ b.laser.position.set(s*17,0,z);b.laser.visible=false;S.add(b.laser);bases.push(b)});
+S.add(objet(forme(carte),true));
+{ // décor : arbres, collines, nuages
+ const d=[];let g=7;const r=()=>(g=(g*16807)%2147483647)/2147483647;
+ for(let i=0;i<64;i++){const a=r()*6.283,q=58+r()*40,x=Math.cos(a)*q*.85,z=Math.sin(a)*q,h=2+r()*2;
+  d.push(['c','#8f5b35',x,h/2,z,.9,h,.9],['s','#3f9f45',x,h+1.4,z,4.4,4,4.4],['s','#5dbb4d',x-.7,h+2.6,z+.5,2.9,2.6,2.9])}
+ for(let i=0;i<16;i++){const a=i/16*6.283;d.push(['s',i%2?'#63b84a':'#50a84c',Math.cos(a)*135,-6,Math.sin(a)*135,70,30+r()*26,50,0,-a])}
+ S.add(objet(forme(d)));
+ const n=[];for(let i=0;i<14;i++){const a=i/14*6.283+r(),x=Math.cos(a)*120,z=Math.sin(a)*120,y=42+r()*22;for(let j=-1;j<2;j++)n.push(['s',W,x+j*6,y-(j?1:0),z+j*3,11,j?5:8,8])}
+ const nu=new THREE.Mesh(forme(n),new THREE.MeshBasicMaterial({color:'#fff',fog:false}));S.add(nu)}
+
+// ===== Personnages =====
+const membre=(c,bout,l)=>forme([['b',c,0,-l/2,0,.42,l,.46],['b',bout,0,-l+.1,.03,.46,.26,.52]]);
+const acteurs=[];
+NOMS.forEach((nom,i)=>{
+ const co=COULEURS[i],peau=['#f2c79b','#8d5a3b','#ffdcb8','#c98b5f','#f2c79b','#a56c46'][i],b=bases[i];
+ const g=new THREE.Group(),chev=['#3a2418','#1b1330','#ff7a1f','#3cc7ff','#e8e8ee','#ff5fa2'][i];
+ const corps=objet(forme([['b',co,0,1.55,0,1.1,1.15,.62],['b',W,0,1.6,.32,.5,.5,.03],['b',peau,0,2.55,0,.85,.85,.8],['b',chev,0,3,-.05,.95,.28,.92],['b',chev,0,2.65,-.38,.95,.8,.2],['b',N,-.2,2.6,.41,.13,.22,.03],['b',N,.2,2.6,.41,.13,.22,.03],['b','#a8322f',0,2.3,.41,.34,.08,.03]]));
+ g.add(corps);
+ const bras=membre(co,peau,1.1),jambe=membre('#2c3a68',N,1);
+ const m=[[-.77,2.08,bras],[.77,2.08,bras],[-.28,1,jambe],[.28,1,jambe]].map(([x,y,f])=>{const o=objet(f);o.position.set(x,y,0);g.add(o);return o});
+ const bat=objet(forme([['c','#b9793f',0,0,.95,.3,1.5,.3,1.57],['c',N,0,0,.15,.17,.6,.17,1.57]]));bat.position.set(0,-1,0);m[1].add(bat);
+ S.add(g);
+ const a={i,nom,g,m,base:b,x:b.s*14,z:b.z,y:0,vy:0,kx:0,kz:0,dx:0,dz:0,cap:-b.s*Math.PI/2,pieces:i?220:100,rebirths:0,porte:null,sonne:0,coup:0,frappe:0,pas:0,
+  plan:null,pense:Math.random()*2,volDans:40+Math.random()*50,bot:i>0};
+ g.rotation.y=a.cap;b.maitre=a;acteurs.push(a)});
+const moi=acteurs[0];
+
+// ===== Brainrots =====
+// etat : tapis, marche (vers la base), pose, vole (porté par un voleur)
+let rots=[];
+function creer(t,etat,x,z){const r={t,etat,x,z,y:0,maitre:null,place:-1,porteur:null,ph:Math.random()*6,m:objet(MODELES[t])};
+ r.eti=pancarte(etiTapis[t]);r.eti.position.y=3.9;r.m.add(r.eti);S.add(r.m);rots.push(r);return r}
+function detruire(r){if(r.porteur)r.porteur.porte=null;S.remove(r.m);rots=rots.filter(o=>o!==r)}
+const de=a=>rots.filter(r=>r.maitre===a);
+function placeLibre(a){const pris=de(a).map(r=>r.place);for(let i=0;i<PLACES;i++)if(!pris.includes(i))return i;return -1}
+const gains=a=>rots.reduce((s,r)=>s+(r.maitre===a&&r.etat==='pose'?TYPES[r.t].gain:0),0)*mult(a);
+function poser(r){const p=r.maitre.base.places[r.place];r.etat='pose';r.porteur=null;r.x=p.x;r.z=p.z;r.y=.35;r.eti.material=etiBase[r.t];r.eti.scale.set(3.4,3.4*etiBase[r.t].userData.h/etiBase[r.t].userData.w,1)}
+function attribuer(a,t){const r=creer(t,'pose',0,0);r.maitre=a;r.place=placeLibre(a);poser(r)}
+const placesPour=a=>PLACES-de(a).length-(a.porte?1:0);
+function acheter(a,r){const T=TYPES[r.t];if(r.etat!=='tapis'||a.pieces<T.prix||placesPour(a)<1)return false;
+ a.pieces-=T.prix;r.maitre=a;r.place=placeLibre(a);r.etat='marche';
+ if(a===moi){bruit('achat');annonce(T.nom+' va dans ta base !',RARE[T.r][1]);sauver()}
+ else if(T.r==='secret'||T.r==='legendaire')annonce(a.nom+' a acheté '+T.nom,RARE[T.r][1]);return true}
+function vendre(a,r){if(r.maitre!==a||r.etat!=='pose')return;a.pieces+=TYPES[r.t].prix/2;detruire(r);if(a===moi){bruit('achat');sauver()}}
+function voler(a,r){if(r.etat!=='pose'||r.maitre===a||a.porte||a.sonne>0||r.maitre.base.ferme>0||placesPour(a)<1)return false;
+ r.etat='vole';r.porteur=a;a.porte=r;
+ if(a===moi){bruit('vol');annonce('Cours jusqu’à ta base !','#ffe14a')}
+ if(r.maitre===moi){bruit('alarme');annonce(a.nom+' te vole '+TYPES[r.t].nom+' !','#ff6a80')}return true}
+function lacher(a){const r=a.porte;if(!r)return;a.porte=null;poser(r);
+ if(a===moi)annonce('Raté ! Il est retourné chez '+r.maitre.nom,'#ff6a80');
+ else if(r.maitre===moi){bruit('achat');annonce('Sauvé ! '+TYPES[r.t].nom+' est revenu','#7dff9a')}}
+function livrer(a){const r=a.porte,v=r.maitre;a.porte=null;const p=placeLibre(a);
+ r.maitre=a;r.place=p;poser(r);
+ if(a===moi){bruit('gagne');annonce('Volé ! '+TYPES[r.t].nom+' est à toi','#7dff9a')}
+ if(v===moi)annonce(a.nom+' a gardé ton '+TYPES[r.t].nom+'… Va le reprendre !','#ff6a80');
+ if(a===moi||v===moi)sauver()}
+function fermer(b){if(b.ferme>0||b.recharge>0)return;b.ferme=FERME;b.recharge=FERME+RECHARGE;
+ for(const a of acteurs)if(a!==b.maitre&&dansBase(a)===b){lacher(a);a.x=b.s*15}
+ if(b.maitre===moi){bruit('ferme');annonce('Base fermée pendant 30 secondes','#8fd3ff')}}
+function dansBase(p){for(const b of bases)if(Math.abs(p.z-b.z)<8.6&&p.x*b.s>17&&p.x*b.s<35.3)return b;return null}
+function taper(a){if(a.frappe>0||a.sonne>0||a.porte)return;a.frappe=.75;a.coup=.3;if(a===moi)bruit('swing');
+ for(const o of acteurs){if(o===a)continue;const d=dist(a,o);if(d>3.6||Math.abs(a.y-o.y)>2.5)continue;
+  const dx=(o.x-a.x)/(d||1),dz=(o.z-a.z)/(d||1);if(d>1.4&&dx*Math.sin(a.cap)+dz*Math.cos(a.cap)<.2)continue;
+  if(o.sonne>0)continue;o.sonne=1.3;o.kx=dx*17;o.kz=dz*17;o.vy=6;if(dist(o,moi)<25)bruit('paf');if(o===moi)rougir();lacher(o)}}
+
+// ===== Tapis =====
+const somme=TYPES.reduce((s,t)=>s+t.chance,0);
+function tirer(){let x=Math.random()*somme;for(let i=0;i<TYPES.length;i++)if((x-=TYPES[i].chance)<0)return i;return 0}
+let prochain=0;
+function apparaitre(z=-TAPIS_L){const t=tirer(),r=creer(t,'tapis',0,z),T=TYPES[t];
+ if(T.r==='secret'&&joue){bruit('secret');annonce('SECRET sur le tapis : '+T.nom+' !',RARE.secret[1])}return r}
+
+// ===== Bots =====
+function aller(a,tx,tz,v=7.6){ // passe par l'entrée des bases au lieu de foncer dans les murs
+ const ici=dansBase(a),la=dansBase({x:tx,z:tz});
+ if(ici!==la){if(ici){tx=ici.s*14.5;tz=a.z}else if(la&&(Math.abs(a.z-la.z)>6.5||a.x*la.s<0)){tx=la.s*14;tz=Math.max(la.z-6,Math.min(la.z+6,a.z))}}
+ const d=Math.hypot(tx-a.x,tz-a.z);if(d<.5){a.dx=a.dz=0;return}a.dx=(tx-a.x)/d*v;a.dz=(tz-a.z)/d*v}
+function cerveau(a,dt){
+ a.volDans-=dt;a.dx=a.dz=0;if(a.sonne>0)return;
+ if(a.porte){aller(a,a.base.s*25,a.base.z);return}
+ const voleur=acteurs.find(o=>o.porte&&o.porte.maitre===a);
+ if(voleur){aller(a,voleur.x,voleur.z,7.9);if(dist(a,voleur)<3)taper(a);return}
+ if((a.pense-=dt)<0||!a.plan){a.pense=1.5+Math.random()*2;a.plan={quoi:'rien',x:a.base.s*(10+Math.random()*12),z:a.base.z+Math.random()*10-5};
+  if(a.volDans<0&&placesPour(a)>0){
+   const dejaVise=acteurs.some(o=>o!==a&&(o.porte&&o.porte.maitre===moi||o.plan&&o.plan.r&&o.plan.r.etat==='pose'&&o.plan.r.maitre===moi));
+   const c=rots.filter(r=>r.etat==='pose'&&r.maitre!==a&&!r.maitre.base.ferme&&!(r.maitre===moi&&(dejaVise||tempsJeu<75)));
+   if(c.length){a.plan={quoi:'vol',r:hasard(c)};a.pense=14;a.volDans=45+Math.random()*50}}
+  if(a.plan.quoi==='rien'){
+   if(placesPour(a)<1){const pire=de(a).filter(r=>r.etat==='pose').sort((p,q)=>p.t-q.t)[0];if(pire&&a.pieces>TYPES[Math.min(9,pire.t+1)].prix*1.3)vendre(a,pire)}
+   const c=rots.filter(r=>r.etat==='tapis'&&TYPES[r.t].prix<=a.pieces&&r.z<30&&dist(r,moi)>5).sort((p,q)=>q.t-p.t)[0];
+   if(c&&Math.random()<.6){a.plan={quoi:'achat',r:c};a.pense=8}}
+  if(!a.base.recharge&&de(a).length>3&&Math.random()<.12)fermer(a.base)}
+ const p=a.plan,r=p.r;
+ if(p.quoi==='rien'){aller(a,p.x,p.z,4.5);return}
+ if(p.quoi==='vol'){if(r.etat!=='pose'||r.maitre===a||r.maitre.base.ferme>0){a.plan=null;return}aller(a,r.x,r.z);if(dist(a,r)<2.4){voler(a,r);a.plan=null}return}
+ if(r.etat!=='tapis'){a.plan=null;return}aller(a,a.base.s*2.8,r.z+2);if(dist(a,r)<4){acheter(a,r);a.plan=null}}
+
+// ===== Commandes =====
+const touches={};let camA=Math.PI/2,camH=.5,joue=false,tempsJeu=0,joy=null,joyId=null,vue=null;
+const LOIN=()=>innerWidth<innerHeight?14:11.5;
+addEventListener('keydown',e=>{if(!joue)return;if(/^(Arrow|Space)/.test(e.code))e.preventDefault();if(e.repeat)return;touches[e.code]=1;
+ if(e.code==='Space')sauter();if(e.code==='KeyE')agir();if(e.code==='KeyF')taper(moi);if(e.code==='KeyL')fermer(moi.base);if(e.code==='KeyV')vendreProche()});
+addEventListener('keyup',e=>{delete touches[e.code]});
+addEventListener('blur',()=>{for(const k in touches)delete touches[k];finJoy();vue=null});
+const C=R.domElement;
+C.addEventListener('pointerdown',e=>{if(!joue)return;
+ if(e.pointerType!=='mouse'&&e.clientX<innerWidth*.45&&joyId===null){joyId=e.pointerId;joy={x0:e.clientX,y0:e.clientY,x:0,y:0};const j=$('joy');j.hidden=false;j.style.left=e.clientX+'px';j.style.top=e.clientY+'px';j.firstChild.style.transform=''}
+ else if(!vue)vue={id:e.pointerId,x:e.clientX,y:e.clientY,total:0,souris:e.pointerType==='mouse'};
+ try{C.setPointerCapture(e.pointerId)}catch(_){}});
+C.addEventListener('pointermove',e=>{
+ if(e.pointerId===joyId&&joy){let x=e.clientX-joy.x0,y=e.clientY-joy.y0;const d=Math.hypot(x,y),k=Math.min(1,48/(d||1));x*=k;y*=k;joy.x=x/48;joy.y=y/48;$('joy').firstChild.style.transform=`translate(${x}px,${y}px)`}
+ else if(vue&&e.pointerId===vue.id){const x=e.clientX-vue.x,y=e.clientY-vue.y;vue.x=e.clientX;vue.y=e.clientY;vue.total+=Math.abs(x)+Math.abs(y);camA-=x*.006;camH=Math.max(.12,Math.min(1.25,camH+y*.004))}});
+function finJoy(){joy=null;joyId=null;$('joy').hidden=true}
+for(const t of['pointerup','pointercancel'])C.addEventListener(t,e=>{if(e.pointerId===joyId)finJoy();else if(vue&&e.pointerId===vue.id){if(vue.souris&&vue.total<6&&t==='pointerup')taper(moi);vue=null}});
+C.addEventListener('contextmenu',e=>e.preventDefault());
+function sauter(){if(moi.y<=hauteur(moi)+.02&&moi.sonne<=0){moi.vy=10;bruit('saut')}}
+const proche=(f,d)=>{let m=null;for(const r of rots)if(f(r)){const q=dist(r,moi);if(q<d){d=q;m=r}}return m};
+function cible(){ // ce que fait le gros bouton
+ if(moi.porte||moi.sonne>0)return null;const b=dansBase(moi);
+ if(b&&b.maitre!==moi){const r=proche(r=>r.etat==='pose'&&r.maitre===b.maitre,3.6);return r&&{r,quoi:'vol'}}
+ if(b)return null;const r=proche(r=>r.etat==='tapis',5);return r&&{r,quoi:'achat'}}
+const aVendre=()=>dansBase(moi)===moi.base&&!moi.porte?proche(r=>r.etat==='pose'&&r.maitre===moi,2.6):null;
+function agir(){const c=cible();if(!c)return;if(c.quoi==='vol'?!voler(moi,c.r):!acheter(moi,c.r)){bruit('non');if(placesPour(moi)<1)annonce('Base pleine ! Vends un brainrot','#ffb629')}}
+function vendreProche(){const r=aVendre();if(r)vendre(moi,r)}
+const clic=(i,f)=>$(i).addEventListener('click',e=>{f();e.currentTarget.blur()});
+clic('agir',agir);clic('vendre',vendreProche);clic('verrou',()=>fermer(moi.base));
+for(const [i,f] of[['saut',sauter],['batte',()=>taper(moi)]])$(i).addEventListener('pointerdown',e=>{e.preventDefault();f()});
+clic('rebirth',()=>{const p=coutRebirth(moi.rebirths);if(moi.pieces<p){bruit('non');annonce('Il te faut '+court(p)+' pièces','#ffb629');return}
+ $('rebirthTexte').textContent='Tu perds tes pièces et tous tes brainrots, mais tu gagnes x'+(mult(moi)+.5).toLocaleString('fr')+' pour toujours.';$('rebirthEcran').hidden=false});
+clic('non',()=>{$('rebirthEcran').hidden=true});
+clic('oui',()=>{$('rebirthEcran').hidden=true;const p=coutRebirth(moi.rebirths);if(moi.pieces<p)return;
+ for(const r of de(moi))detruire(r);moi.rebirths++;moi.pieces=100;bruit('secret');annonce('REBIRTH ! Gains x'+mult(moi).toLocaleString('fr'),'#e3a8ff');sauver()});
+
+// ===== Sons =====
+let AC=null,muet=false;
+function note(f,f2,t,d,type='square',v=.06){const o=AC.createOscillator(),g=AC.createGain(),q=AC.currentTime+t;o.type=type;o.frequency.setValueAtTime(f,q);o.frequency.exponentialRampToValueAtTime(f2,q+d);g.gain.setValueAtTime(v,q);g.gain.exponentialRampToValueAtTime(.001,q+d);o.connect(g).connect(AC.destination);o.start(q);o.stop(q+d)}
+const SONS={achat:[[660,660,0,.08],[990,990,.08,.16]],vol:[[300,900,0,.25]],gagne:[[523,523,0,.1],[659,659,.1,.1],[784,784,.2,.1],[1047,1047,.3,.3]],alarme:[[880,440,0,.25,'sawtooth'],[880,440,.28,.25,'sawtooth']],paf:[[220,50,0,.2,'sawtooth',.14]],swing:[[500,180,0,.12,'triangle',.08]],saut:[[260,520,0,.14,'triangle',.08]],non:[[180,120,0,.18]],ferme:[[400,120,0,.35,'sawtooth']],secret:[[440,880,0,.2],[554,1108,.15,.2],[659,1318,.3,.5]]};
+function bruit(n){if(AC&&!muet)for(const s of SONS[n])note(...s)}
+clic('son',()=>{muet=!muet;$('son').textContent='Son : '+(muet?'non':'oui')});
+
+// ===== Affichage =====
+let finAnnonce=0;
+function annonce(t,c){if(!joue)return;const a=$('annonce');a.textContent=t;a.style.color=c;a.style.opacity=1;finAnnonce=performance.now()+2600}
+function rougir(){$('rouge').style.opacity=1;setTimeout(()=>{$('rouge').style.opacity=0},250)}
+const met=(e,t)=>{if(e.textContent!==t)e.textContent=t};
+function hud(){
+ met($('pieces'),court(moi.pieces));const g=gains(moi);met($('gain'),'+'+court(g)+' par seconde'+(moi.rebirths?' (x'+mult(moi).toLocaleString('fr')+')':''));
+ const p=coutRebirth(moi.rebirths);met($('rebirth'),moi.pieces>=p?'Rebirth prêt !':'Rebirth : '+court(p));$('rebirth').className=moi.pieces>=p?'pret':'';
+ const b=moi.base,v=$('verrou');met(v,b.ferme>0?'Base fermée : '+Math.ceil(b.ferme)+' s':b.recharge>0?'Verrou dans '+Math.ceil(b.recharge)+' s':'Fermer ma base');v.disabled=b.recharge>0;
+ const c=cible(),a=$('agir');a.hidden=!c;if(c){const T=TYPES[c.r.t];a.className=c.quoi==='vol'?'vol':'';a.disabled=c.quoi==='achat'&&moi.pieces<T.prix;met(a,c.quoi==='vol'?'Voler '+T.nom:'Acheter '+T.nom+' : '+court(T.prix))}
+ const w=aVendre();$('vendre').hidden=!w;if(w)met($('vendre'),'Vendre '+TYPES[w.t].nom+' : +'+court(TYPES[w.t].prix/2));
+ const n=de(moi).length,vole=rots.find(r=>r.etat==='vole'&&r.maitre===moi);
+ met($('but'),moi.porte?'Ramène '+TYPES[moi.porte.t].nom+' dans ta base rouge !':vole?'Tape '+vole.porteur.nom+' avec ta batte !':n<1?'Va au tapis rouge et achète un brainrot':n<3?'Achète d’autres brainrots pour gagner plus':moi.pieces>=p?'Tu peux faire un rebirth !':n>=PLACES?'Base pleine : vends les petits pour en prendre de meilleurs':tempsJeu<150?'Entre dans une autre base et vole un brainrot':'');
+ if(performance.now()>finAnnonce)$('annonce').style.opacity=0;
+ const l=acteurs.map(a=>[a,gains(a)]).sort((p,q)=>q[1]-p[1]);
+ $('top').innerHTML=l.map(([a,q])=>`<li class="${a===moi?'moi':''}"><span>${a.nom}</span><span>${court(q)}/s</span></li>`).join('')}
+
+// ===== Sauvegarde (dans ce navigateur) =====
+const CLE='vole-le-brainrot-v1';
+function sauver(){if(!joue)return;try{localStorage.setItem(CLE,JSON.stringify({pieces:moi.pieces,rebirths:moi.rebirths,rots:de(moi).map(r=>r.t)}))}catch(_){}}
+function lire(){try{const s=JSON.parse(localStorage.getItem(CLE));return s&&Array.isArray(s.rots)&&isFinite(s.pieces)?s:null}catch(_){return null}}
+addEventListener('pagehide',sauver);document.addEventListener('visibilitychange',()=>{if(document.hidden)sauver()});
+
+// ===== Physique =====
+const hauteur=a=>Math.abs(a.x)<3&&Math.abs(a.z)<46?.28:dansBase(a)?.13:.05;
+function bouger(a,dt){
+ const v=a.porte?LENT:1;a.sonne=Math.max(0,a.sonne-dt);a.frappe=Math.max(0,a.frappe-dt);a.coup=Math.max(0,a.coup-dt);
+ const mx=a.sonne>0?0:a.dx*v,mz=a.sonne>0?0:a.dz*v,ax=a.x;
+ a.x+=(mx+a.kx)*dt;a.z+=(mz+a.kz)*dt;const f=Math.exp(-5*dt);a.kx*=f;a.kz*=f;
+ for(const [x,z,w,d] of murs)repousse(a,x,z,w/2+.5,d/2+.5);
+ for(const b of bases)if(b.ferme>0&&b.maitre!==a&&Math.abs(a.z-b.z)<8.9){const av=ax*b.s,ap=a.x*b.s;if(ap>16.3&&av<17.5)a.x=b.s*16.3}
+ a.x=Math.max(-46,Math.min(46,a.x));a.z=Math.max(-52,Math.min(52,a.z));
+ a.vy-=26*dt;a.y+=a.vy*dt;const h=hauteur(a);if(a.y<h){a.y=h;a.vy=0}
+ const vit=Math.hypot(mx,mz);if(vit>.3){const c=Math.atan2(mx,mz);let d=(c-a.cap+Math.PI*3)%(Math.PI*2)-Math.PI;if(d<-Math.PI)d+=Math.PI*2;a.cap+=d*Math.min(1,dt*13);a.pas+=vit*dt*1.35}
+ const s=vit>.3?Math.sin(a.pas)*.85:0,g=a.g;g.position.set(a.x,a.y,a.z);g.rotation.set(a.sonne>0?-1.1*Math.min(1,a.sonne*3):0,a.cap,0,'YXZ');
+ a.m[2].rotation.x=s;a.m[3].rotation.x=-s;a.m[0].rotation.x=a.porte?-2.9:-s;a.m[1].rotation.x=a.porte?-2.9:a.coup>0?-2.7+(.3-a.coup)*8:s*.6-.25;
+ if(a.porte&&dansBase(a)===a.base)livrer(a)}
+function repousse(a,x,z,w,d){const dx=a.x-x,dz=a.z-z,px=w-Math.abs(dx),pz=d-Math.abs(dz);if(px<=0||pz<=0)return;if(px<pz)a.x+=dx<0?-px:px;else a.z+=dz<0?-pz:pz}
+function majRot(r,dt,t){
+ if(r.etat==='tapis'){r.z+=TAPIS_V*dt;r.y=.3;r.cap=0;if(r.z>TAPIS_L){detruire(r);return}}
+ else if(r.etat==='marche'){const p=r.maitre.base.places[r.place],s=r.maitre.base.s;let tx=p.x,tz=p.z;if(r.x*s<16&&Math.abs(r.z-r.maitre.base.z)>7){tx=s*13;tz=r.maitre.base.z+Math.max(-6,Math.min(6,r.z-r.maitre.base.z))}
+  const dx=tx-r.x,dz=tz-r.z,d=Math.hypot(dx,dz);r.cap=Math.atan2(dx,dz);r.y=.13;if(Math.hypot(p.x-r.x,p.z-r.z)<.3)poser(r);else{const q=Math.min(d,8*dt)/(d||1);r.x+=dx*q;r.z+=dz*q}}
+ else if(r.etat==='vole'){const a=r.porteur;r.x=a.x;r.z=a.z;r.y=a.y+3.15;r.cap=a.cap}
+ else r.cap=-r.maitre.base.s*Math.PI/2;
+ const marche=r.etat==='marche'||r.etat==='tapis',q=t*(marche?9:3)+r.ph;
+ r.m.position.set(r.x,r.y+Math.abs(Math.sin(q))*(marche?.22:.08),r.z);r.m.rotation.set(0,r.cap,Math.sin(q)*(marche?.1:.03));
+ r.eti.visible=dist(r,cam.position)<(r.etat==='tapis'?34:25)&&r.etat!=='vole'}
+
+// ===== Boucle =====
+let avant=0,hudT=0,sauveT=0;
+function tour(ms){requestAnimationFrame(tour);const dt=Math.min(.05,(ms-avant)/1000||0);avant=ms;pas(dt,ms/1000);R.render(S,cam)}
+function pas(dt,t){
+ if(joue){tempsJeu+=dt;
+  let ix=(touches.KeyD||touches.ArrowRight?1:0)-(touches.KeyA||touches.ArrowLeft?1:0),iz=(touches.KeyW||touches.ArrowUp?1:0)-(touches.KeyS||touches.ArrowDown?1:0);
+  if(joy){ix=joy.x;iz=-joy.y}const n=Math.hypot(ix,iz),k=n>1?1/n:1,s=Math.sin(camA),c=Math.cos(camA);
+  moi.dx=(c*ix-s*iz)*k*VITESSE;moi.dz=(-s*ix-c*iz)*k*VITESSE}
+ for(const a of acteurs){if(a.bot)cerveau(a,dt);a.pieces+=(a.bot||joue?gains(a):0)*dt;bouger(a,dt)}
+ if(!de(moi).length&&moi.pieces<50)moi.pieces=50; // jamais bloqué à zéro
+ for(const b of bases){b.ferme=Math.max(0,b.ferme-dt);b.recharge=Math.max(0,b.recharge-dt);b.laser.visible=b.ferme>0}
+ if((prochain-=dt)<0){prochain=2.3;apparaitre()}
+ for(const r of rots.slice())majRot(r,dt,t);
+ if(joue){const d=LOIN(),h=Math.cos(camH)*d;cam.position.set(moi.x+Math.sin(camA)*h,moi.y+2+Math.sin(camH)*d,moi.z+Math.cos(camA)*h);cam.lookAt(moi.x,moi.y+2.9,moi.z);
+  if((hudT-=dt)<0){hudT=.1;hud()}if((sauveT-=dt)<0){sauveT=10;sauver()}}
+ else{cam.position.set(-11,5.5,16);cam.lookAt(1,innerWidth<innerHeight?-1:.2,-2)}
+ const o=joue?moi:{x:0,z:0};soleil.target.position.set(o.x,0,o.z);soleil.position.set(o.x-28,50,o.z+26)}
+function taille(){R.setSize(innerWidth,innerHeight,false);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()}
+addEventListener('resize',taille);taille();
+
+function commencer(neuf){
+ const s=neuf?null:lire();if(s){moi.pieces=+s.pieces;moi.rebirths=s.rebirths|0;for(const t of s.rots.slice(0,PLACES))if(TYPES[t])attribuer(moi,t)}
+ try{AC=new (window.AudioContext||window.webkitAudioContext)()}catch(_){}
+ moi.x=-11;moi.z=0;camA=-Math.PI/2;moi.cap=Math.PI/2;joue=true;$('debut').hidden=true;$('hud').hidden=false;$('doigts').hidden=!TACTILE;hud();sauver()}
+function pret(){
+ etiTapis=TYPES.map(T=>etiquette([[T.nom,W,62],[RARE[T.r][0],RARE[T.r][1],50],[court(T.prix)+' pièces','#ffe14a',54]]));
+ etiBase=TYPES.map(T=>etiquette([[T.nom,W,60],['+'+court(T.gain)+'/s','#8dff9f',54]]));
+ for(const a of acteurs){const p=pancarte(etiquette([[a.bot?'Base de '+a.nom:'Ta base',a.bot?W:'#ffe14a',76]],a.bot?7:8));p.position.set(a.base.s*18,7,a.base.z);S.add(p);
+  if(a.bot){const q=pancarte(etiquette([[a.nom,W,60]],2.8));q.position.y=3.7;a.g.add(q);attribuer(a,tirer()%3);attribuer(a,Math.random()*2|0);if(a.i%2)attribuer(a,2)}}
+ for(let z=-38;z<44;z+=8)apparaitre(z);
+ const j=$('jouer'),s=lire();j.disabled=false;j.textContent=s?'Continuer':'Jouer';$('zero').hidden=!s;
+ j.onclick=()=>commencer(false);$('zero').onclick=()=>commencer(true);requestAnimationFrame(tour)}
+Promise.race([document.fonts?document.fonts.load('40px "Lilita One"'):0,new Promise(r=>setTimeout(r,2500))]).then(pret,pret);
+window.jeu={moi,acteurs,bases,pas,TYPES,acheter,voler,fermer,taper,de,gains,dansBase,creer,lire,get rots(){return rots},get joue(){return joue},camera:a=>{camA=a}}; // pour les tests
+}
+</script>
+</body>
+</html>

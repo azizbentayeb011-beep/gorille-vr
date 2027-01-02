@@ -6,6 +6,12 @@ qui rapportent tout seuls, et tu fais des **rebirth** pour tout gagner plus vite
 10 brainrots : Patapouf, Nouilleur, Banane Turbo, Croco Fusee, Cappuccino Fou,
 Requin Basket, Ananas Ninja, Gnome Boom, Licorne Diesel, Boss Fromage.
 
+## Essayer sans Roblox
+
+`essai/index.html` est un autre jeu, **Vole le Brainrot** : une version en 3D qui se
+joue dans le navigateur (PC et telephone), contre 5 bots. On achete des brainrots sur
+le tapis, on les pose dans sa base, et on vole ceux des autres.
+
 ## Ce qu'il te faut
 
 Un **PC ou un Mac** avec **Roblox Studio** (gratuit, sur https://create.roblox.com).
