@@ -575,10 +575,10 @@ async function start() {
   let shownTime = '';
   function updateHud(dt) {
     const h = Math.floor(sim.clean * 100), text = clock(h);
-    if (text !== shownTime) $('chrono').lastElementChild.textContent = shownTime = text;
+    if (text !== shownTime) $('chrono').firstElementChild.textContent = shownTime = text;
     $('chrono').classList.toggle('stop', sim.stopped || sim.dead);
     const best = bestOf(save.mode);
-    $('chrono').style.color = best && h > best ? '#ffd02c' : '#fff';
+    $('chrono').classList.toggle('bat', best > 0 && h > best);
     // bords rouges apres un premier choc : un flash, puis ils restent pour prevenir
     $('danger').style.opacity = sim.warned === null ? 0 : .34 + .66 * Math.max(0, 1 - (sim.time - sim.warned) / .9);
     wordLeft -= dt;
@@ -654,7 +654,10 @@ async function start() {
     $('raison').textContent = sim.deathReason === 'lava' ? 'Dans la lave' : 'Terminé';
     $('temps').textContent = clock(h);
     $('gain').textContent = '+' + number(won);
-    $('detail').textContent = h > best ? 'Nouveau record !' : 'Record : ' + clock(best);
+    $('fin-mode').textContent = modeOf(save.mode).name;
+    $('detail').textContent = clock(Math.max(h, best));
+    $('mot-record').textContent = h > best ? 'Nouveau record !' : 'Record';
+    $('case-record').classList.toggle('neuf', h > best);
     show('fin');
   }
   const pause = () => { if (mode === 'run' && !sim.dead) { mode = 'pause'; show('pausee'); } };

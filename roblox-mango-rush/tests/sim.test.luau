@@ -37,20 +37,40 @@ local function test(name, fn)
     print("ok  " .. name)
 end
 
-test("la barriere basse tue, sauf si on saute", function()
-    local s = empty(newSim(1)); s:addObstacle("low", 0, 45, Config.BARRIER_LENGTH, 0, Config.LOW_TOP)
-    run(s, 2); assert(s.dead)
-    s = empty(newSim(1)); s:addObstacle("low", 0, 45, Config.BARRIER_LENGTH, 0, Config.LOW_TOP)
-    run(s, 0.75); s:jump(); run(s, 1); assert(not s.dead)
+local function missed(s) return s.dead or s.bumped ~= nil end
+
+test("la barriere basse cogne, sauf si on saute", function()
+    for _, mode in { "rien", "glisse", "saut" } do
+        local s = empty(newSim(1)); s:addObstacle("low", 0, 45, Config.BARRIER_LENGTH, 0, Config.LOW_TOP)
+        run(s, 0.75)
+        if mode == "saut" then s:jump() elseif mode == "glisse" then s:slide() end
+        run(s, 1); assert(missed(s) == (mode ~= "saut"), mode)
+    end
 end)
 
-test("la barriere haute tue, sauf si on glisse ou si on saute", function()
+test("la barriere haute cogne, sauf si on glisse ou si on saute", function()
     for _, mode in { "rien", "saut", "glisse" } do
         local s = empty(newSim(1)); s:addObstacle("high", 0, 45, Config.BARRIER_LENGTH, Config.HIGH_BOTTOM, Config.HIGH_TOP)
         run(s, 0.75)
         if mode == "saut" then s:jump() elseif mode == "glisse" then s:slide() end
-        run(s, 1); assert(s.dead == (mode == "rien"), mode)
+        run(s, 1); assert(missed(s) == (mode == "rien"), mode)
     end
+end)
+
+test("rater une barriere : un choc et on continue, au deuxieme on perd", function()
+    for _, kind in { "low", "high" } do
+        for _, base in { 0, 11 } do
+            local s = empty(newSim(1))
+            if base > 0 then s:addPlatform(0, -10, 6); s.y = 11 end
+            local function add(z) s:addObstacle(kind, 0, z, Config.BARRIER_LENGTH, if kind == "low" then base else base + Config.HIGH_BOTTOM, base + (if kind == "low" then Config.LOW_TOP else Config.HIGH_TOP), { base = base }) end
+            add(45); run(s, 2)
+            assert(not s.dead and not s.stopped and s.bumped and s.warned and s.lane == 0 and s.y == base and s.passing == nil and s.grounded)
+            add(s.z + 30); run(s, 1); assert(s.dead and s.deathReason == "crash")
+        end
+    end
+    -- un train de cote puis une barriere : ca fait deux
+    local s = empty(newSim(1)); s:addObstacle("train", 1, 20, 100, 0, 11); run(s, 1); s:move(1); run(s, 1.5); assert(not s.dead and s.bumped)
+    s:addObstacle("low", 0, s.z + 30, 1.4, 0, 3.5); run(s, 1); assert(s.dead)
 end)
 
 test("on se pose sur une barriere, et on peut en resauter sur un train", function()
@@ -81,7 +101,7 @@ test("toutes les barrieres se sautent, a toutes les vitesses", function()
             run(s, 0.1)
             s:addObstacle(kind, 0, s.z + s.speed * 0.3, Config.BARRIER_LENGTH, if kind == "low" then 0 else Config.HIGH_BOTTOM, top)
             s:jump(); run(s, 1.2)
-            assert(not s.dead and s.y == 0, kind .. " " .. age)
+            assert(not missed(s) and s.y == 0, kind .. " " .. age)
         end
     end
 end)
@@ -95,7 +115,7 @@ test("sauter une barriere est facile : il y a de la marge", function()
                 local s = empty(newSim(1)); s.cfg = setmetatable({ ACCEL = 0, START_SPEED = speed, MAX_SPEED = speed }, { __index = Config }); s.cruise, s.speed = speed, speed
                 s:addObstacle(kind, 0, early / 60 * speed, Config.BARRIER_LENGTH, if kind == "low" then 0 else Config.HIGH_BOTTOM, if kind == "low" then Config.LOW_TOP else Config.HIGH_TOP)
                 s:jump(); run(s, 1.5)
-                good += if s.dead then 0 else 1
+                good += if missed(s) then 0 else 1
             end
             print(("  %s a %d : %.2f s de marge"):format(kind, speed, good / 60))
             assert(good / 60 >= (if kind == "low" then 0.6 else 0.45))
@@ -121,19 +141,13 @@ test("cogner un train de cote : une fois on continue, deux fois on perd", functi
     assert(not s.dead and not s.bumped)
 end)
 
-test("cogner un train de face : une fois on se deporte, deux fois on perd", function()
+test("un train en pleine face : perdu tout de suite, au sol comme en l'air", function()
     for lane = -1, 1 do
         local s = empty(newSim(1)); s.lane, s.x = lane, lane * Config.LANE_WIDTH
         s:addObstacle("train", lane, 45, 80, 0, 11); run(s, 2)
-        assert(not s.dead and s.bumped and s.lane ~= lane and s.passing == nil and math.abs(s.x - s.lane * Config.LANE_WIDTH) < 0.01)
-        s:addObstacle("train", s.lane, s.z + 30, 80, 0, 11); run(s, 1.5); assert(s.dead)
+        assert(s.dead and s.deathReason == "crash" and not s.bumped)
+        s = empty(newSim(1)); s:addObstacle("train", 0, 45, 80, 0, 11); run(s, 0.7); s:jump(); run(s, 1); assert(s.dead)
     end
-    -- couloirs voisins pris : il rebondit sur le toit
-    local s = empty(newSim(1)); for lane = -1, 1 do s:addObstacle("train", lane, 45, 200, 0, 11) end
-    run(s, 2); assert(not s.dead and s.y == 11 and s.lane == 0)
-    -- jamais deporte dans une barriere ni dans un autre train
-    s = empty(newSim(1)); s:addObstacle("train", 0, 45, 80, 0, 11); s:addObstacle("low", 1, 50, 1.4, 0, 3.5)
-    run(s, 2); assert(not s.dead and s.lane == -1)
 end)
 
 test("un train mobile rencontre le joueur a z et s'avance", function()
@@ -149,7 +163,7 @@ test("toucher une piece arrete le minuteur mais la course continue", function()
     local t, z = s.clean, s.z
     s:addPickup("coin", 0, s.z + 30, 2.5); run(s, 2)
     assert(s.clean == t and s.z > z and not s.dead, "deuxieme piece")
-    s:addObstacle("low", 0, s.z + 20, 1.4, 0, 3.5); run(s, 2)
+    s:addObstacle("train", 0, s.z + 20, 40, 0, 11); run(s, 2)
     assert(s.dead and s.clean == t)
 end)
 
@@ -211,7 +225,7 @@ for _, delay in { 0, 0.3 } do
         local died = 0
         for seed = 1, 100 do
             local s = playBot(seed, 300, delay)
-            if s.dead or s.stopped then
+            if missed(s) or s.stopped then
                 died += 1
                 print(("  graine %d : mort a z=%.0f t=%.0f couloir=%d y=%.1f (%s)"):format(seed, s.z, s.time, s.lane, s.y, s.deathReason or "piece"))
             end
@@ -225,7 +239,7 @@ for i = 2, #Config.MODES do
     test(`mode {mode.Name} : 60 pistes de 3 minutes, toujours un passage`, function()
         for seed = 1, 60 do
             local s = playBot(seed, 180, 0.25, mode)
-            assert(not s.dead and not s.stopped, ("graine %d z=%.0f t=%.0f %s"):format(seed, s.z, s.time, if s.dead then "mort" else "piece"))
+            assert(not missed(s) and not s.stopped, ("graine %d z=%.0f t=%.0f %s"):format(seed, s.z, s.time, if s.dead then "mort" else "piece"))
         end
     end)
 end
@@ -323,7 +337,7 @@ test("toits des trains : des pieces et des barrieres, toutes evitables", functio
                     end
                 end
                 s:step(1 / 60); s:drainEvents()
-                assert(not s.dead and not s.stopped, ("graine %d vitesse %d z=%.0f y=%.1f"):format(seed, speed, s.z, s.y))
+                assert(not missed(s) and not s.stopped, ("graine %d vitesse %d z=%.0f y=%.1f"):format(seed, speed, s.z, s.y))
             end
         end
     end
@@ -340,14 +354,14 @@ test("barriere sur un train : il faut le bon geste, et cogner de cote repousse",
             run(s, 0.8)
             if mode == "saut" then s:jump() elseif mode == "glisse" then s:slide() end
             -- comme au sol : toutes se sautent, la haute se glisse aussi
-            run(s, 1); assert(s.dead == (mode == "rien" or (kind == "low" and mode == "glisse")), kind .. " " .. mode)
+            run(s, 1); assert(missed(s) == (mode == "rien" or (kind == "low" and mode == "glisse")), kind .. " " .. mode)
         end
     end
     local s = empty(newSim(1)); s:addPlatform(0, -10, 6); s:addPlatform(1, -10, 6); s.y = 11
     s:addBarrier(1, 20, 11).len = 60; run(s, 0.7); s:move(1); run(s, 0.5)
     assert(not s.dead and s.lane == 0 and s.y == 11)
     -- au sol, a cote d'un train, la barriere du toit ne gene pas
-    s = empty(newSim(1)); s:addBarrier(0, 45, 11); run(s, 2); assert(not s.dead)
+    s = empty(newSim(1)); s:addBarrier(0, 45, 11); run(s, 2); assert(not missed(s))
 end)
 
 test("sol en lave : des barrieres rouges sur les trains du chemin", function()

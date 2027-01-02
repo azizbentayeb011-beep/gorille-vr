@@ -90,18 +90,6 @@ local function coin(parent, size, pos)
     return c
 end
 
--- Compteur arrondi : piece ou symbole a gauche, nombre a droite
-local function counter(parent, size, pos, anchor, symbol)
-    local f = card(parent, size, pos, anchor, WELL, 22)
-    local icon
-    if symbol then
-        icon = label(f, symbol, 26, UDim2.fromOffset(44, size.Y.Offset), UDim2.fromOffset(2, 0))
-    else
-        icon = coin(f, 38, UDim2.new(0, 22, 0.5, 0))
-    end
-    return label(f, "0", 27, UDim2.new(1, -62, 1, 0), UDim2.fromOffset(48, 0), YELLOW), icon
-end
-
 -- Gros bouton en relief : il s'enfonce quand on appuie
 local function button(parent, text, textSize, size, pos, color, onClick)
     local hit = make("TextButton", {
@@ -188,6 +176,7 @@ function Hud.new(playerGui, config, actions)
         self:placeBoard(size.Y > size.X, size)
         self:placeWardrobes(size.Y > size.X, size)
         self:placeAdmin(size.Y > size.X, size)
+        self:placeOver(size.Y > size.X, size)
         self:drawItems()
     end
     self.resize = resize
@@ -257,6 +246,11 @@ local function plain(parent, text, size, box, pos, color, bold, align, onClick)
 end
 
 -- ===== Pendant la course =====
+local SOFT, LIGHT = C(196, 198, 212), C(244, 245, 250)
+local DIM, LINE, MINE, INK = C(174, 180, 196), C(23, 26, 34), C(52, 59, 75), C(10, 11, 15)
+local ACCENT = C(236, 50, 44)
+local DARK = C(15, 17, 24)
+
 function Hud:buildRun()
     local root = frame(self.gui, UDim2.fromScale(1, 1), UDim2.new())
     self.screens.run = root
@@ -284,19 +278,19 @@ function Hud:buildRun()
     -- minuteur, tout en haut a gauche
     local top, timerPop = self:scaled(frame(root, UDim2.fromOffset(270, 134), UDim2.fromOffset(18, 18)))
     self.timerPop = timerPop
-    self.timerBox = card(top, UDim2.fromOffset(270, 76), UDim2.new(), nil, PANEL, 22, 5)
-    gradient(self.timerBox, WHITE, C(206, 196, 236))
-    gloss(self.timerBox, 14)
-    label(self.timerBox, "⏱️", 38, UDim2.fromOffset(60, 76), UDim2.fromOffset(4, 0))
+    self.timerBox = frame(top, UDim2.fromOffset(230, 98), UDim2.new(), nil, DARK, 3)
+    self.timerBox.BackgroundTransparency = 0.12
+    frame(self.timerBox, UDim2.new(0, 4, 1, 0), UDim2.new(), nil, ACCENT)
     -- aligne a gauche : les chiffres ne tremblent pas
-    self.timer = label(self.timerBox, "0:00.00", 48, UDim2.new(1, -74, 1, 0), UDim2.fromOffset(68, 5), WHITE, Enum.TextXAlignment.Left)
-    self.timer.Font = BIG
-    self.target = counter(top, UDim2.fromOffset(180, 44), UDim2.fromOffset(0, 88), nil, "🏆")
+    self.timer = plain(self.timerBox, "0:00.00", 52, UDim2.new(1, -32, 0, 56), UDim2.fromOffset(18, 8), WHITE, true)
+    self.target = plain(self.timerBox, "", 20, UDim2.new(1, -32, 0, 24), UDim2.fromOffset(18, 64), DIM)
 
-    local right = self:scaled(frame(root, UDim2.fromOffset(72, 76), UDim2.new(1, -18, 0, 18), Vector2.new(1, 0)))
-    local stop = button(right, "", 30, UDim2.fromScale(1, 1), UDim2.new(), BLUE, self.actions.pause)
+    local right = self:scaled(frame(root, UDim2.fromOffset(68, 68), UDim2.new(1, -18, 0, 18), Vector2.new(1, 0)))
+    local stop = plain(right, "", 20, UDim2.fromScale(1, 1), UDim2.new(), WHITE, true, nil, self.actions.pause)
+    stop.Name, stop.BackgroundColor3, stop.BackgroundTransparency, stop.BorderSizePixel = "Pause", DARK, 0.12, 0
+    round(stop, 3)
     for side = -1, 1, 2 do
-        card(stop.face, UDim2.fromOffset(11, 32), UDim2.new(0.5, side * 11, 0.5, 0), Vector2.new(0.5, 0.5), WHITE, 4, 3)
+        frame(stop, UDim2.fromOffset(8, 28), UDim2.new(0.5, side * 8, 0.5, 0), Vector2.new(0.5, 0.5), LIGHT)
     end
 
     self.toastLabel, self.toastPop = self:scaled(frame(root, UDim2.fromOffset(540, 60), UDim2.fromScale(0.5, 0.26), Vector2.new(0.5, 0.5)))
@@ -317,11 +311,12 @@ function Hud:updateRun(dt, sim)
     local stopped = sim.stopped or sim.dead
     -- rouge et fige apres une piece, jaune quand le record est battu
     if stopped and not self.stopped then
-        bounce(self.timerPop, 1.25)
+        bounce(self.timerPop, 1.15)
     end
     self.stopped = stopped
-    self.timerBox.BackgroundColor3 = if stopped then RED else PANEL
-    self.timer.TextColor3 = if self.bestTime > 0 and hundredths > self.bestTime then YELLOW else WHITE
+    self.timerBox.BackgroundColor3 = if stopped then ACCENT else DARK
+    self.target.TextColor3 = if stopped then WHITE else DIM
+    self.timer.TextColor3 = if self.bestTime > 0 and hundredths > self.bestTime and not stopped then C(255, 194, 58) else WHITE
     -- un flash, puis les bords restent rouges pour prevenir
     local strong = if sim.warned then 0.34 + 0.66 * math.max(0, 1 - (sim.time - sim.warned) / 0.9) else 0
     for _, side in self.danger do
@@ -336,9 +331,6 @@ function Hud:updateRun(dt, sim)
 end
 
 -- ===== Menus =====
-local SOFT, LIGHT = C(196, 198, 212), C(244, 245, 250)
-local DIM, LINE, MINE, INK = C(174, 180, 196), C(23, 26, 34), C(52, 59, 75), C(10, 11, 15)
-local ACCENT = C(236, 50, 44)
 
 -- Accueil : la ville de nuit derriere, du texte simple devant
 function Hud:buildMenu()
@@ -428,7 +420,7 @@ function Hud:drawRecord()
     self.bestTime = best
     local text = if best > 0 then self.cfg.formatTime(best) else "-"
     self.modeInfo.Text = self.cfg.mode(self.modeId).Info .. (if best > 0 then "  ·  Record " .. text else "")
-    self.target.Text = text
+    self.target.Text = "Record  " .. text
 end
 
 -- Telephone droit : liste en bas, grand bouton sur toute la largeur. Sinon : liste a gauche, bouton a droite.
@@ -1085,15 +1077,40 @@ function Hud:drawBoard()
     self.boardMe.score.Text = if mine then self.cfg.formatTime(mine.score) else "–"
 end
 
+-- Fin de partie : meme style que la boutique
 function Hud:buildOver()
-    local f, heading = self:panel("over", "Attrapé !", 350, RED)
-    self.overTitle = heading
-    self.overScore = label(f, "", 74, UDim2.new(1, 0, 0, 76), UDim2.fromOffset(0, 57), YELLOW)
-    self.overScore.Font = BIG
-    self.overInfo = counter(f, UDim2.fromOffset(190, 44), UDim2.new(0.5, 0, 0, 138), Vector2.new(0.5, 0))
-    self.overRecord = label(f, "", 27, UDim2.new(1, 0, 0, 34), UDim2.fromOffset(0, 196))
-    button(f, "Rejouer", 38, UDim2.fromOffset(276, 84), UDim2.fromOffset(20, 246), GREEN, self.actions.play)
-    button(f, "Menu", 31, UDim2.fromOffset(168, 84), UDim2.fromOffset(312, 246), BLUE, self.actions.menu)
+    local root = frame(self.gui, UDim2.fromScale(1, 1), UDim2.new())
+    self.screens.over = root
+    local shadow = make("UIGradient", {}, frame(root, UDim2.new(1, 0, 1, 120), UDim2.fromOffset(0, -120), nil, C(7, 8, 12)))
+    local f = self:scaled(frame(root, UDim2.fromOffset(420, 400), UDim2.new()))
+    self.overTitle = plain(f, "Terminé", 44, UDim2.new(1, 0, 0, 48), UDim2.new(), WHITE, true)
+    frame(f, UDim2.fromOffset(24, 3), UDim2.fromOffset(0, 65), nil, ACCENT)
+    self.overMode = plain(f, "", 22, UDim2.new(1, -38, 0, 30), UDim2.fromOffset(38, 51), DIM)
+    self.overScore = plain(f, "", 106, UDim2.new(1, 0, 0, 120), UDim2.fromOffset(0, 84), WHITE, true)
+    local tiles = {}
+    for i, name in { "Pièces gagnées", "Record" } do
+        local tile = frame(f, UDim2.new(0.5, -5, 0, 86), UDim2.new(0.5 * (i - 1), 5 * (i - 1), 0, 214), nil, LINE, 3)
+        local line = frame(tile, UDim2.new(1, 0, 0, 3), UDim2.new(0, 0, 1, -3), nil, if i == 1 then C(255, 168, 30) else C(44, 156, 255))
+        tiles[i] = { title = plain(tile, name, 19, UDim2.new(1, -28, 0, 24), UDim2.fromOffset(14, 9), DIM), line = line, edge = make("UIStroke", { Thickness = 2, Color = LIGHT, Enabled = false }, tile) }
+        tiles[i].value = plain(tile, "", 34, UDim2.new(1, -28, 0, 42), UDim2.fromOffset(if i == 1 then 46 else 14, 34), LIGHT, true)
+        if i == 1 then
+            coin(tile, 24, UDim2.fromOffset(26, 56))
+        end
+    end
+    self.overInfo, self.overBest = tiles[1].value, tiles[2]
+    flat(f, "Rejouer", 28, UDim2.fromOffset(260, 64), UDim2.fromOffset(0, 324), LIGHT, INK, self.actions.play)
+    flat(f, "Menu", 28, UDim2.fromOffset(150, 64), UDim2.fromOffset(270, 324), TILE, LIGHT, self.actions.menu)
+    self.overParts = { frame = f, shadow = shadow }
+end
+
+-- A gauche sur un ordinateur, en bas sur un telephone
+function Hud:placeOver(tall, size)
+    local f, shadow = self.overParts.frame, self.overParts.shadow
+    local N = NumberSequenceKeypoint.new
+    shadow.Rotation = if tall then 90 else 0
+    shadow.Transparency = NumberSequence.new(if tall then { N(0, 0.75), N(0.35, 0.75), N(0.64, 0.04), N(1, 0.04) } else { N(0, 0.04), N(0.3, 0.04), N(0.62, 0.6), N(1, 0.75) })
+    f.AnchorPoint = if tall then Vector2.new(0.5, 1) else Vector2.new(0, 0.5)
+    f.Position = if tall then UDim2.new(0.5, 0, 1, -24) else UDim2.new(0, math.max(30, size.X * 0.06), 0.5, 0)
 end
 
 function Hud:buildPause()
@@ -1146,7 +1163,9 @@ function Hud:showOver(sim)
     self.overTitle.Text = if sim.deathReason == "lava" then "Dans la lave" else "Terminé"
     self.overScore.Text = self.cfg.formatTime(hundredths)
     self.overInfo.Text = "+" .. Hud.format(hundredths * self.cfg.COINS_PER_SECOND // 100)
-    self.overRecord.Text = ""
+    self.overMode.Text = self.cfg.mode(self.modeId).Name
+    self.overBest.value.Text = "" -- rempli par setRecord, quand le serveur a repondu
+    self.overBest.title.Text, self.overBest.edge.Enabled = "Record", false
     self:show("over")
 end
 
@@ -1158,7 +1177,11 @@ function Hud:lightKey(name, on)
 end
 
 function Hud:setRecord(isRecord, best)
-    self.overRecord.Text = if isRecord then "Nouveau record !" else "Record : " .. self.cfg.formatTime(best)
+    self.overBest.value.Text = self.cfg.formatTime(best)
+    self.overBest.title.Text = if isRecord then "Nouveau record !" else "Record"
+    self.overBest.title.TextColor3 = if isRecord then WHITE else DIM
+    self.overBest.line.BackgroundColor3 = if isRecord then ACCENT else C(44, 156, 255)
+    self.overBest.edge.Enabled = isRecord
 end
 
 function Hud:setState(data)
