@@ -22,9 +22,8 @@ local Intro = require(script:WaitForChild("Intro"))
 local player = Players.LocalPlayer
 local remotes = ReplicatedStorage:WaitForChild("CoinRemotes")
 
-local mode = "menu" -- "menu", "intro", "run", "pause", "over"
+local mode = "menu" -- "menu" (aussi pendant le chargement), "intro", "run", "pause", "over"
 local intro -- le film en cours, seulement la toute premiere fois
-local introSeen = false
 local state = { Coins = 0, BestTime = 0, Boards = 0, Levels = { repel = 0, sneakers = 0, slow = 0, jet = 0 } }
 local hud
 
@@ -115,12 +114,32 @@ local function begin()
     remotes.StartRun:FireServer()
 end
 
+-- Le film : la toute premiere fois qu'on entre dans le jeu, avant le menu
+local function startIntro()
+    sim = newSim()
+    world:reset(sim)
+    intro = Intro.new(sim)
+    world.intro = intro
+    runner.moves.jumps = 2 -- le prochain saut est un salto
+    mode = "intro"
+    hud.introTitle.Visible = false
+    hud:show("intro")
+end
+
+local function goMenu()
+    sim = newSim()
+    world:reset(sim)
+    mode = "menu"
+    hud:show("menu")
+end
+
 local function endIntro()
     if intro then
-        intro, introSeen = nil, true
+        intro = nil
         hud.flash.BackgroundTransparency = 0.1
         hud.flash.Visible = true
-        begin()
+        remotes.IntroSeen:FireServer()
+        goMenu()
     end
 end
 
@@ -144,18 +163,7 @@ function play()
     if mode == "run" or mode == "pause" or mode == "intro" then
         return
     end
-    if introSeen or state.Intro ~= false then -- tant que la sauvegarde n'est pas lue, pas de film
-        begin()
-        return
-    end
-    sim = newSim()
-    world:reset(sim)
-    intro = Intro.new(sim)
-    world.intro = intro
-    runner.moves.jumps = 2 -- le prochain saut est un salto
-    mode = "intro"
-    hud.introTitle.Visible = false
-    hud:show("intro")
+    begin()
 end
 
 local function finish()
@@ -166,13 +174,6 @@ local function finish()
     if data then
         hud:setRecord(isRecord, data.BestTime)
     end
-end
-
-local function goMenu()
-    sim = newSim()
-    world:reset(sim)
-    mode = "menu"
-    hud:show("menu")
 end
 
 local function pause()
@@ -225,7 +226,8 @@ hud = Hud.new(player:WaitForChild("PlayerGui"), Config, {
     end,
 })
 hud:setState(state)
-hud:show("menu")
+hud:show("") -- rien avant de savoir s'il faut montrer le film
+local loading = true
 
 -- ===== Commandes =====
 local function command(name)
@@ -266,6 +268,9 @@ UserInputService.InputBegan:Connect(function(input, processed)
         return
     end
     if processed then
+        return
+    end
+    if loading then
         return
     end
     if input.KeyCode == K.R or input.KeyCode == K.ButtonY then
@@ -460,8 +465,9 @@ RunService:BindToRenderStep("CoinRunner", Enum.RenderPriority.Camera.Value + 1, 
     end
     sounds.steps.PlaybackSpeed = 1.5 + sim.speed / 110
     updateCamera(dt)
+    hud:animate(dt)
     if intro then
-        hud:updateIntro(dt, intro)
+        hud:updateIntro(intro)
     else
         hud:updateRun(if mode == "run" then dt else 0, sim)
     end
@@ -490,4 +496,17 @@ if baseplate then
     baseplate:Destroy()
 end
 
-setState(remotes.GetState:InvokeServer())
+local loaded = pcall(function()
+    setState(remotes.GetState:InvokeServer())
+end)
+if loaded and state.Intro == false then
+    -- attend que le personnage soit construit (10 secondes au plus)
+    local limit = os.clock() + 10
+    while not runner.human.ready and os.clock() < limit do
+        task.wait()
+    end
+    startIntro()
+else
+    hud:show("menu")
+end
+loading = false

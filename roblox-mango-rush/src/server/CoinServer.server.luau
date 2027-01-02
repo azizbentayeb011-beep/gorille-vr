@@ -34,6 +34,7 @@ local endRun = remote("RemoteFunction", "EndRun")
 local getBoard = remote("RemoteFunction", "GetLeaderboard")
 local startRun = remote("RemoteEvent", "StartRun")
 local useBoard = remote("RemoteEvent", "UseBoard")
+local introSeen = remote("RemoteEvent", "IntroSeen")
 
 -- ===== Donnees =====
 local profiles = {} -- [player] = { data, canSave, dirty, runStart, busy }
@@ -200,10 +201,14 @@ startRun.OnServerEvent:Connect(function(player)
     local profile = profiles[player]
     if profile then
         profile.runStart = os.clock()
-        if not profile.data.Intro then -- le film d'introduction est passe
-            profile.data.Intro = true
-            profile.dirty = true
-        end
+    end
+end)
+
+introSeen.OnServerEvent:Connect(function(player)
+    local profile = profiles[player]
+    if profile and not profile.data.Intro then -- le film d'introduction est passe
+        profile.data.Intro = true
+        profile.dirty = true
     end
 end)
 

@@ -96,6 +96,7 @@ function Human.new(look, parent)
             end
             task.wait() -- etale le travail sur plusieurs images
         end
+        self.ready = true
         -- yeux
         for side = -1, 1, 2 do
             for _, eye in {

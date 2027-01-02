@@ -13,7 +13,7 @@ const phone = matchMedia('(pointer:coarse)').matches;
 
 // ===== Sauvegarde (dans ce navigateur seulement) =====
 const KEY = 'coin-runner-v1';
-const save = { coins: 0, boards: Config.START_BOARDS, levels: { repel: 0, sneakers: 0, slow: 0, jet: 0 }, times: [], pseudo: '', intro: false };
+const save = { coins: 0, boards: Config.START_BOARDS, levels: { repel: 0, sneakers: 0, slow: 0, jet: 0 }, times: [], pseudo: '', film: false };
 try {
   const old = JSON.parse(localStorage.getItem(KEY) ?? '{}');
   Object.assign(save, old, { levels: { ...save.levels, ...old.levels } });
@@ -25,7 +25,7 @@ const clock = h => `${Math.floor(h / 6000)}:${String(Math.floor(h / 100) % 60).p
 // ===== Sons =====
 let audio;
 function sound(from, to, time, type = 'square', volume = .08) {
-  if (!audio) return;
+  if (audio?.state !== 'running') return;
   const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime;
   o.type = type;
   o.frequency.setValueAtTime(from, t);
@@ -49,7 +49,7 @@ async function decodeSamples() {
 }
 // Joue un enregistrement : jamais deux fois le meme de suite, hauteur et force un peu differentes
 function sample(name, volume = 1, rate = 1, side = 0) {
-  if (!audio) return;
+  if (audio?.state !== 'running') return;
   let file = name;
   if (SAMPLES[name]) {
     let n = Math.floor(Math.random() * SAMPLES[name]);
@@ -308,14 +308,19 @@ async function start() {
   // ===== Deroulement =====
   function play() {
     if (mode === 'run' || mode === 'pause' || mode === 'intro') return;
+    unlockSound();
+    document.activeElement?.blur();
+    begin();
+  }
+  // Le navigateur n'autorise le son qu'apres un premier clic ou une touche
+  function unlockSound() {
+    if (audio?.state === 'running') return;
     try {
       if (navigator.audioSession) navigator.audioSession.type = 'playback'; // iPhone : du son meme en mode silencieux
       audio ??= new AudioContext(); audio.resume(); decodeSamples();
     } catch { /* sans son */ }
-    document.activeElement?.blur();
-    if (save.intro) begin(); else startIntro();
   }
-  // Le film : seulement la toute premiere fois
+  // Le film : la toute premiere fois qu'on entre dans le jeu, avant le menu
   function startIntro() {
     newSim();
     intro = new Intro(sim);
@@ -323,15 +328,16 @@ async function start() {
     mode = 'intro';
     $('grand-titre').hidden = true;
     show('intro');
+    unlockSound(); // marche tout de suite si le navigateur est d'accord
   }
   function endIntro() {
     if (!intro) return;
     intro = null;
-    save.intro = true;
+    save.film = true;
     store();
     $('eclair').hidden = false;
     setTimeout(() => { $('eclair').hidden = true; }, 500);
-    begin();
+    show('menu');
   }
   function begin() {
     newSim();
@@ -384,6 +390,9 @@ async function start() {
 
   // les touches suivent leur place : WASD = ZQSD sur un clavier AZERTY
   const KEYS = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'jump', KeyW: 'jump', Space: 'jump', ArrowDown: 'slide', KeyS: 'slide', KeyE: 'board' };
+  addEventListener('pointerdown', unlockSound, true);
+  addEventListener('pointerup', unlockSound, true);
+  addEventListener('keydown', unlockSound, true);
   addEventListener('keydown', e => {
     if (e.target.tagName === 'INPUT') { if (e.key === 'Enter') e.target.blur(); return; }
     if (e.code === 'KeyR' && !e.ctrlKey && !e.metaKey && !e.altKey) { if (!e.repeat) restart(); return; }
@@ -577,6 +586,7 @@ async function start() {
       intro.update(dt);
       for (const s of intro.sounds.splice(0)) introSounds[s]();
       if ($('legende').textContent !== intro.text) $('legende').textContent = intro.text;
+      $('son').hidden = audio?.state === 'running';
       if (intro.title) $('grand-titre').hidden = false;
       if (intro.done) endIntro();
     }
@@ -588,10 +598,11 @@ async function start() {
     if (mode !== 'menu' && !intro) updateHud(mode === 'run' ? dt : 0);
     renderer.render(scene, camera);
   }
-  show('menu');
+  newSim();
   // prepare les trains a l'avance pour eviter les a-coups
   for (const key in data.objs) { baked[key] = kit.bake(data.objs[key]); await new Promise(r => setTimeout(r)); }
   progress(97);
+  if (save.film) show('menu'); else startIntro();
   renderer.compile(scene, camera);
   $('charge').hidden = true;
   renderer.setAnimationLoop(frame);

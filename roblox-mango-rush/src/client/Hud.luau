@@ -200,6 +200,10 @@ end
 function Hud:animate(dt)
     dt = math.min(dt, 1 / 30)
     self.clock += dt
+    if self.flash.Visible then
+        self.flash.BackgroundTransparency += dt * 2
+        self.flash.Visible = self.flash.BackgroundTransparency < 1
+    end
     for _, item in self.scales do
         if item.pop ~= 1 or item.speed ~= 0 then
             item.speed += ((1 - item.pop) * 420 - item.speed * 22) * dt
@@ -284,7 +288,6 @@ function Hud:say(text, seconds)
 end
 
 function Hud:updateRun(dt, sim)
-    self:animate(dt)
     local hundredths = math.floor(sim.clean * 100)
     self.timer.Text = self.cfg.formatTime(hundredths)
     local stopped = sim.stopped or sim.dead
@@ -302,10 +305,6 @@ function Hud:updateRun(dt, sim)
         local total = if id == "board" then bar.total else sim.durations[id]
         bar.row.Visible = left > 0
         bar.fill.Size = UDim2.fromScale(math.clamp(left / total, 0, 1), 1)
-    end
-    if self.flash.Visible then
-        self.flash.BackgroundTransparency += dt * 2
-        self.flash.Visible = self.flash.BackgroundTransparency < 1
     end
     self.toastLeft -= dt
     self.toast.Visible = self.toastLeft > 0
@@ -426,8 +425,7 @@ function Hud:buildIntro()
     self.flash.Visible = false
 end
 
-function Hud:updateIntro(dt, film)
-    self:animate(dt)
+function Hud:updateIntro(film)
     self.introText.Text = film.text
     if film.title and not self.introTitle.Visible then
         bounce(self.introPop, 2)
