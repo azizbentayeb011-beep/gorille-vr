@@ -3,9 +3,9 @@ const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 
 export const Config = {
   LANE_WIDTH: 9, VIEW: 450, START_SPEED: 45, MAX_SPEED: 110, ACCEL: 0.4,
-  LANE_CHANGE_SPEED: 64, GRAVITY: 122, JUMP: 43, SUPER_JUMP: 59, ROLL_TIME: 0.6, JET_HEIGHT: 28,
+  LANE_CHANGE_SPEED: 64, GRAVITY: 122, JUMP: 43, ROLL_TIME: 0.6,
   TRAIN_HEIGHT: 11, CAR_LENGTH: 40, RAMP_LENGTH: 16, LOW_TOP: 3.5, HIGH_BOTTOM: 3.2, HIGH_TOP: 6, BARRIER_LENGTH: 5,
-  BOARD_TIME: 30, BOARD_PRICE: 300, START_BOARDS: 3, MAX_LEVEL: 5, SLOW_FACTOR: 0.65, COINS_PER_SECOND: 5,
+  BOARD_TIME: 30, BOARD_PRICE: 300, START_BOARDS: 3, COINS_PER_SECOND: 5,
   // accessoires de la boutique (memes listes que Config.luau)
   CAPES: [
     { id: 'createur', name: 'Cape Creator', price: 0, creator: true, colors: ['#18141e', '#ffc43c'] },
@@ -29,12 +29,6 @@ export const Config = {
     { id: 'or', name: 'Tout en or', price: 3000, colors: ['#ffd65a', '#be7c14'] },
   ],
   rarity: i => i.creator ? ['Unique', '#ff4c8c'] : i.gift ? ['Vidéaste', '#22c24a'] : i.price >= 1800 ? ['Légendaire', '#ffa81e'] : i.price >= 900 ? ['Épique', '#b04cff'] : i.price >= 400 ? ['Rare', '#2c9cff'] : ['Commun', '#8c94ac'],
-  POWERS: [
-    { id: 'repel', name: 'Anti-aimant', icon: '🧲', desc: 'Repousse les pièces', base: 8, perLevel: 2, price: 250 },
-    { id: 'sneakers', name: 'Super baskets', icon: '👟', desc: 'Saute jusque sur les trains', base: 8, perLevel: 2, price: 250 },
-    { id: 'slow', name: 'Ralenti', icon: '🐌', desc: 'La course ralentit', base: 6, perLevel: 1, price: 250 },
-    { id: 'jet', name: 'Jetpack', icon: '🚀', desc: 'Vole au-dessus des trains', base: 6, perLevel: 1, price: 400 },
-  ],
 };
 
 const STEP = 1 / 120, STEP_UP = 2, PLAYER_HALF = 1.05, STAND_HEIGHT = 4.2, ROLL_HEIGHT = 2;
@@ -50,16 +44,15 @@ function surfaceOf(o, near, z) {
 const stepOf = o => o.kind === 'train' || o.kind === 'ramp' ? STEP_UP : 1;
 
 export class Sim {
-  constructor(config, { rng, durations, boards = 0 }) {
+  constructor(config, { rng, boards = 0 }) {
     Object.assign(this, {
-      cfg: config, rng, durations, boards,
+      cfg: config, rng, boards,
       lastX: 0, lastY: 0, lastZ: 0, viewX: 0, viewY: 0, viewZ: 0,
       time: 0, clean: 0, stopped: false, z: 0, cruise: config.START_SPEED, speed: config.START_SPEED,
       lane: 0, x: 0, y: 0, vy: 0, grounded: true, sinceGround: 0, jumpBuffer: 0,
       roll: 0, invuln: 0, stumble: 0, board: 0,
-      powers: { repel: 0, sneakers: 0, slow: 0, jet: 0 },
       dead: false, obstacles: [], pickups: [], events: [], nextId: 0, accumulator: 0,
-      path: 0, pathLog: [], busy: { '-1': 0, 0: 0, 1: 0 }, rowZ: 0, nextRow: 150, nextPower: 350,
+      path: 0, pathLog: [], busy: { '-1': 0, 0: 0, 1: 0 }, rowZ: 0, nextRow: 150,
     });
     this.generate();
   }
@@ -73,8 +66,8 @@ export class Sim {
     this.emit('spawn', o);
     return o;
   }
-  addPickup(kind, lane, z, y, power) {
-    const p = { id: ++this.nextId, kind, lane, z, y, power, push: 0 };
+  addPickup(kind, lane, z, y) {
+    const p = { id: ++this.nextId, kind, lane, z, y };
     this.pickups.push(p);
     this.emit('spawn', p);
   }
@@ -150,11 +143,6 @@ export class Sim {
         for (let d = Math.max(start, busy[lane] + this.cruise * 0.55); d <= z - 9; d += 6) this.addPickup('coin', lane, d, 2.5);
       }
     }
-    if (z >= this.nextPower) {
-      const powers = this.cfg.POWERS;
-      this.addPickup('power', path, (prev + z) / 2, 3, powers[Math.floor(rng() * powers.length)].id);
-      this.nextPower = z + 500 + rng() * 400;
-    }
     this.rowZ = z;
     this.nextRow = z + Math.max(55, this.cruise * 1.05);
   }
@@ -164,7 +152,7 @@ export class Sim {
   move(dir) { if (!this.dead) this.lane = clamp(this.lane + dir, -1, 1); }
   jump() { this.jumpBuffer = 0.15; }
   slide() {
-    if (this.dead || this.powers.jet > 0) return;
+    if (this.dead) return;
     this.roll = this.cfg.ROLL_TIME;
     this.jumpBuffer = 0;
     if (!this.grounded) this.vy = Math.min(this.vy, -90);
@@ -239,23 +227,12 @@ export class Sim {
       if (blocked) { this.hit(o, prevZ >= this.nearOf(o, prevZ)); return; }
     }
   }
-  checkPickups(prevZ, dt) {
+  checkPickups(prevZ) {
     const height = this.roll > 0 ? ROLL_HEIGHT : STAND_HEIGHT;
     let touched;
     for (let i = this.pickups.length - 1; i >= 0; i--) {
       const p = this.pickups[i], side = Math.abs(p.lane * this.cfg.LANE_WIDTH - this.x);
-      if (p.push > 0) {
-        p.push += dt * 4;
-        if (p.push >= 1) this.removePickup(i);
-      } else if (p.z < this.z - 15) this.removePickup(i);
-      else if (p.kind === 'power') {
-        if (p.z >= prevZ - 2.5 && p.z <= this.z + 2.5 && side < 3.2 && Math.abs(p.y - this.y - 2.5) < 3.8) {
-          this.removePickup(i);
-          this.powers[p.power] = this.durations[p.power];
-          this.emit('power', p);
-          if (p.power === 'jet') { this.roll = 0; this.grounded = false; }
-        }
-      } else if (this.powers.repel > 0 && p.z < this.z + 45 && p.z > this.z) p.push = dt;
+      if (p.z < this.z - 15) this.removePickup(i);
       else if (p.z >= prevZ - COIN_RADIUS && p.z <= this.z + COIN_RADIUS && side < PLAYER_HALF + COIN_RADIUS
         && this.y < p.y + COIN_RADIUS && this.y + height > p.y - COIN_RADIUS) {
         this.removePickup(i);
@@ -270,11 +247,11 @@ export class Sim {
     }
   }
   tick(dt) {
-    const c = this.cfg, P = this.powers;
+    const c = this.cfg;
     this.time += dt;
     if (!this.stopped) this.clean += dt; // minuteur : temps sans toucher une piece
     this.cruise = Math.min(c.MAX_SPEED, c.START_SPEED + this.time * c.ACCEL);
-    this.speed = this.cruise * (P.slow > 0 ? c.SLOW_FACTOR : 1);
+    this.speed = this.cruise;
     const prevZ = this.z;
     this.z += this.speed * dt;
     const maxMove = c.LANE_CHANGE_SPEED * (0.7 + 0.5 * this.speed / c.MAX_SPEED) * dt;
@@ -284,29 +261,20 @@ export class Sim {
       this.board = Math.max(0, this.board - dt);
       if (this.board === 0) this.emit('boardEnd');
     }
-    const flying = P.jet > 0;
-    for (const k in P) P[k] = Math.max(0, P[k] - dt);
-    if (flying) {
-      this.vy = 0;
-      this.y += (c.JET_HEIGHT - this.y) * Math.min(1, dt * 5);
-      this.grounded = false; this.sinceGround = 1;
-      if (P.jet <= 0) this.invuln = 2.5;
-    } else {
-      this.vy -= c.GRAVITY * dt;
-      this.y += this.vy * dt;
-      const floor = this.floor();
-      if (this.y <= floor && this.vy <= 0) {
-        if (!this.grounded) this.emit('land');
-        this.y = floor; this.vy = 0; this.grounded = true; this.sinceGround = 0;
-      } else { this.grounded = false; this.sinceGround += dt; }
-      if (this.jumpBuffer > 0 && this.sinceGround < 0.08) {
-        this.vy = P.sneakers > 0 ? c.SUPER_JUMP : c.JUMP;
-        this.jumpBuffer = 0; this.roll = 0; this.grounded = false; this.sinceGround = 1;
-        this.emit('jump');
-      }
-      this.checkObstacles(prevZ);
+    this.vy -= c.GRAVITY * dt;
+    this.y += this.vy * dt;
+    const floor = this.floor();
+    if (this.y <= floor && this.vy <= 0) {
+      if (!this.grounded) this.emit('land');
+      this.y = floor; this.vy = 0; this.grounded = true; this.sinceGround = 0;
+    } else { this.grounded = false; this.sinceGround += dt; }
+    if (this.jumpBuffer > 0 && this.sinceGround < 0.08) {
+      this.vy = c.JUMP;
+      this.jumpBuffer = 0; this.roll = 0; this.grounded = false; this.sinceGround = 1;
+      this.emit('jump');
     }
-    if (!this.dead) this.checkPickups(prevZ, dt);
+    this.checkObstacles(prevZ);
+    if (!this.dead) this.checkPickups(prevZ);
   }
   step(dt) {
     this.accumulator += Math.min(dt, 0.25);

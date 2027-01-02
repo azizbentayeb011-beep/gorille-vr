@@ -146,7 +146,7 @@ function Human:swap(slot, makePieces, scaleOf, after)
         for _, item in list do
             item.part.Parent = self.folder
         end
-        self.faded, self.capeHidden = nil, nil
+        self.faded = nil
         if slot == "body" then
             self.ready = true
         end
@@ -275,15 +275,6 @@ function POSES.skate(t)
     })
 end
 
-function POSES.fly(t)
-    local sway = math.sin(t * 2.4)
-    local kick = math.sin(t * 7)
-    return with({
-        pitch = -0.85 + 0.05 * sway, roll = 0.06 * sway, spine = 0.2, nod = 0.55, hipL = 0.02 + 0.22 * kick, kneeL = 0.4 - 0.2 * kick, ankleL = -0.6, hipR = 0.02 - 0.22 * kick, kneeR = 0.4 + 0.2 * kick, ankleR = -0.6,
-        armL = -0.4, outL = 0.75 + 0.12 * sway, elbowL = 0.25, armR = -0.4, outR = 0.75 - 0.12 * sway, elbowR = 0.25,
-    })
-end
-
 POSES.grab = with({ pitch = -0.05, yaw = -0.35, spine = -0.3, nod = 0.1, hipL = 1.75, kneeL = 1.9, ankleL = -0.3, hipR = 0.55, kneeR = 1.5, ankleR = -0.5, apart = 0.2, armL = 0.75, elbowL = 0.25, outL = 0.25, armR = 0.4, elbowR = 0.35, outR = 2.1 })
 POSES.spin = with({ pitch = -0.04, spine = -0.06, hipL = 0.9, kneeL = 1.5, ankleL = -0.5, hipR = -0.1, kneeR = 0.45, ankleR = -0.6, armL = 0.9, elbowL = 1.7, outL = 0.25, armR = 0.7, elbowR = 1.7, outR = 0.25, look = 0.3 })
 POSES.flip = with({ pitch = -0.1, spine = -0.6, nod = -0.4, hipL = 1.95, kneeL = 2.1, ankleL = -0.3, hipR = 1.8, kneeR = 2.15, ankleR = -0.3, apart = 0.12, armL = 1.15, elbowL = 0.9, outL = 0.15, armR = 1.15, elbowR = 0.9, outR = 0.15 })
@@ -370,16 +361,6 @@ function Human:setFaded(faded)
         self.faded = faded
         for _, item in self.items do
             item.part.LocalTransparencyModifier = if faded then 0.6 else 0
-        end
-        self.capeHidden = nil
-    end
-end
-
-function Human:hideCape(hidden)
-    if hidden ~= self.capeHidden then
-        self.capeHidden = hidden
-        for _, item in self.cape do
-            item.part.LocalTransparencyModifier = if hidden then 1 elseif self.faded then 0.6 else 0
         end
     end
 end

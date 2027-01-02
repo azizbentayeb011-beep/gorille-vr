@@ -1,6 +1,6 @@
 --[[
     COIN RUNNER - le coureur
-    Un humain (voir Human), son skate et son jetpack, selon l'etat de la course.
+    Un humain (voir Human) et son skate, selon l'etat de la course.
 ]]
 local Human = require(script.Parent:WaitForChild("Human"))
 local Body = require(script.Parent:WaitForChild("Body"))
@@ -15,7 +15,7 @@ local C = Color3.fromRGB
 local ORANGE, VIOLET = C(255, 106, 32), C(150, 60, 255) -- skate
 local LOOK = Looks.skins.ninja
 
-local K = LOOK.scale / 0.88 -- le skate et le jetpack suivent la taille du perso
+local K = LOOK.scale / 0.88 -- le skate suit la taille du perso
 
 local WHEEL = 0.3 -- rayon des roues
 local DECK = 0.37 + WHEEL -- hauteur de la planche quand les roues touchent le sol
@@ -37,13 +37,12 @@ function Runner.new(parent)
 
     -- skate : planche, grip, bouts releves, roues
     local wood, grip, steel = Color3.fromRGB(150, 104, 62), Color3.fromRGB(30, 30, 32), Color3.fromRGB(150, 154, 160)
-    self.skate, self.jet = {}, {}
+    self.skate = {}
     local function add(list, p, x, y, z, angles)
         p.Size *= K
         table.insert(list, { part = p, offset = CFrame.new(x * K, y * K, z * K) * (angles or CFrame.new()) })
         return p
     end
-    local flat = CFrame.Angles(0, 0, math.pi / 2)
     -- planche simple, remplacee par la planche galbee si Roblox accepte le maillage
     local simple = {
         add(self.skate, gadget(Vector3.new(1.15, 0.12, 2.9), grip), 0, 0, 0),
@@ -80,19 +79,7 @@ function Runner.new(parent)
                 disc.Shape = Enum.PartType.Cylinder
             end
         end
-        -- jetpack : reservoir, tuyere, flamme
-        local tank = add(self.jet, gadget(Vector3.new(2, 0.85, 0.85), Color3.fromRGB(176, 180, 184), Enum.Material.Metal), side * 0.5, 0.3, 1, flat)
-        tank.Shape = Enum.PartType.Cylinder
-        tank.Reflectance = 0.15
-        local cap = add(self.jet, gadget(Vector3.new(0.85, 0.85, 0.85), Color3.fromRGB(156, 40, 34), Enum.Material.Metal), side * 0.5, 1.3, 1)
-        cap.Shape = Enum.PartType.Ball
-        local nozzle = add(self.jet, gadget(Vector3.new(0.5, 0.6, 0.6), grip, Enum.Material.Metal), side * 0.5, -0.9, 1, flat)
-        nozzle.Shape = Enum.PartType.Cylinder
-        local fire = Instance.new("Fire")
-        fire.Size, fire.Heat = 3, -12
-        fire.Parent = nozzle
     end
-    add(self.jet, gadget(Vector3.new(1.3, 1.1, 0.3), grip, Enum.Material.Leather), 0, 0.2, 0.65)
 
     -- trainees lumineuses derriere la planche
     for side = -1, 1, 2 do
@@ -205,8 +192,7 @@ end
 -- mode : "menu", "run", "pause", "over"
 function Runner:update(dt, sim, worldZ, mode, yaw)
     local human, moves = self.human, self.moves
-    local flying = sim.powers.jet > 0
-    local boarding = sim.board > 0 and not flying
+    local boarding = sim.board > 0
     if mode ~= "pause" then
         moves:update(human, dt, sim, mode, Config.GRAVITY)
     end
@@ -222,9 +208,7 @@ function Runner:update(dt, sim, worldZ, mode, yaw)
     end
     -- hauteur du bassin imposee quand les pieds ne touchent pas le sol
     local fixed = nil
-    if flying then
-        fixed = 2.6
-    elseif sim.dead and mode ~= "menu" then
+    if sim.dead and mode ~= "menu" then
         fixed = math.max(0.42, 2.7 - (self.fallen or 0) * 7)
         self.fallen = (self.fallen or 0) + (if mode == "pause" then 0 else dt)
     elseif sim.roll > 0 and sim.grounded and not boarding then
@@ -237,7 +221,6 @@ function Runner:update(dt, sim, worldZ, mode, yaw)
         local speed = if mode == "menu" then 0.1 elseif sim.dead then 0 else math.clamp(sim.speed / 95, 0.3, 1)
         human:updateCape(dt, speed, if sim.grounded or sim.dead then 0 else sim.vy, sim.viewX)
     end
-    human:hideCape(flying) -- le jetpack prend sa place
     human:place(base * moves:spinBody(LOOK.scale), fixed, moves.float)
 
     if self.tag and human.bones.head then
@@ -256,7 +239,6 @@ function Runner:update(dt, sim, worldZ, mode, yaw)
         end
     end
     show(self.skate, boarding, ground * CFrame.new(0, DECK * K, 0) * CFrame.Angles(0, -moves.lean * 1.6, -moves.lean * 1.5 * moves.float) * moves:spinBoard())
-    show(self.jet, flying, human.bones.spine and human.bones.spine * CFrame.new(0, 0.65 * K, -0.2 * K))
 end
 
 return Runner

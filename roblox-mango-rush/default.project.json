@@ -5,6 +5,9 @@
     "ReplicatedStorage": {
       "CoinRunner": { "$path": "src/shared" }
     },
+    "ReplicatedFirst": {
+      "CoinLoading": { "$path": "src/first/Loading.client.luau" }
+    },
     "ServerScriptService": {
       "CoinServer": { "$path": "src/server/CoinServer.server.luau" }
     },

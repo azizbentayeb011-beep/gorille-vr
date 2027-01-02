@@ -1,6 +1,5 @@
 // Coin Runner, version navigateur : affichage, commandes, interface et sons.
 import * as T from 'three';
-import { Sky } from 'three/Sky';
 import { Sim, Config } from './sim.js';
 import { loadKit, surface } from './decor.js';
 import { Intro } from './intro.js';
@@ -14,10 +13,13 @@ const phone = matchMedia('(pointer:coarse)').matches;
 
 // ===== Sauvegarde (dans ce navigateur seulement) =====
 const KEY = 'coin-runner-v1';
-const save = { coins: 0, boards: Config.START_BOARDS, levels: { repel: 0, sneakers: 0, slow: 0, jet: 0 }, times: [], pseudo: '', film: false, owned: ['ninja'], skin: 'ninja', cape: null, gifts: {}, received: { coins: 0, boards: 0 } };
+const save = { coins: 0, boards: Config.START_BOARDS, times: [], pseudo: '', film: false, owned: ['ninja'], skin: 'ninja', cape: null, gifts: {}, received: { coins: 0, boards: 0 } };
 try {
   const old = JSON.parse(localStorage.getItem(KEY) ?? '{}');
-  Object.assign(save, old, { levels: { ...save.levels, ...old.levels } });
+  Object.assign(save, old);
+  // les bonus n'existent plus : ce qui a ete depense pour eux est rendu
+  for (const id in old.levels ?? {}) save.coins += (id === 'jet' ? 400 : 250) * (2 ** old.levels[id] - 1);
+  delete save.levels;
 } catch { /* premiere visite, ou stockage bloque */ }
 const store = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* tant pis */ } };
 const number = n => String(Math.floor(n)).replace(/\B(?=(\d{3})+$)/g, ' ');
@@ -73,6 +75,12 @@ function sample(name, volume = 1, rate = 1, side = 0) {
 }
 
 // ===== Chargement =====
+// Les tenues et les capes arrivent a part, seulement quand on en a besoin
+const outfits = {};
+const outfit = name => outfits[name] ??= fetch(`tenues/${name}.json`).then(r => { if (!r.ok) throw new Error(name + ' ' + r.status); return r.json(); })
+  .catch(e => { delete outfits[name]; console.warn(e); return null; }); // reseau coupe : on reessaiera
+if (save.skin !== 'ninja') outfit('skin-' + save.skin);
+if (save.cape) outfit('cape-' + save.cape);
 const progress = v => $('charge').children[1].style.setProperty('--v', v + '%');
 const fail = e => { $('charge').lastElementChild.textContent = 'Le jeu n\'a pas pu démarrer sur cet appareil. Recharge la page ou essaie un autre navigateur.'; console.error(e); };
 function units() {
@@ -81,6 +89,13 @@ function units() {
 units();
 
 async function start() {
+  const pictures = Promise.all(['g1.png', 'g2.png', 'g3.png'].map(async f => {
+    const map = await new T.TextureLoader().loadAsync(f);
+    map.wrapS = map.wrapT = T.RepeatWrapping;
+    map.anisotropy = 4;
+    return map;
+  }));
+  const fonts = Promise.allSettled(['20px Tag', '20px Titre', '20px Texte'].map(f => document.fonts.load(f)));
   const renderer = new T.WebGLRenderer({ canvas: $('vue'), antialias: !phone, powerPreference: 'high-performance' });
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = T.PCFShadowMap;
@@ -88,7 +103,7 @@ async function start() {
   renderer.toneMappingExposure = .72;
   let ratio = Math.min(devicePixelRatio, phone ? 1.5 : 1.75);
 
-  const response = await fetch('world.json');
+  const response = await (window.monde ?? fetch('world.json')); // demande des l'ouverture de la page (voir index.html)
   if (!response.ok) throw new Error('world.json ' + response.status);
   const reader = response.body.getReader(), pieces = [];
   for (let size = 0; ;) {
@@ -96,23 +111,18 @@ async function start() {
     if (done) break;
     pieces.push(value);
     size += value.length;
-    progress(Math.min(70, size / 39e5 * 70));
+    progress(Math.min(70, size / 3.7e6 * 70));
   }
   const data = JSON.parse(await new Blob(pieces).text());
-  await Promise.allSettled(['20px Tag', '20px Titre', '20px Texte'].map(f => document.fonts.load(f)));
-  const images = await Promise.all(['g1.png', 'g2.png', 'g3.png'].map(async f => {
-    const map = await new T.TextureLoader().loadAsync(f);
-    map.wrapS = map.wrapT = T.RepeatWrapping;
-    map.anisotropy = 4;
-    return map;
-  }));
+  await fonts;
+  const images = await pictures;
   progress(75);
 
   const scene = new T.Scene(), camera = new T.PerspectiveCamera(60, 1, .5, 3000);
   scene.fog = new T.FogExp2('#e0a088', .0022);
 
   // ciel calcule une fois, puis garde comme image
-  const sky = new Sky(), skyScene = new T.Scene(), u = sky.material.uniforms;
+  const sky = new T.Sky(), skyScene = new T.Scene(), u = sky.material.uniforms;
   sky.scale.setScalar(900);
   u.mieCoefficient.value = .0125; u.rayleigh.value = 2.6;
   u.sunPosition.value.set(.35, .16, -1).normalize();
@@ -145,28 +155,31 @@ async function start() {
   }
   const skin = surface({ side: T.DoubleSide }); // a part : clignote quand on est invincible
   const runner = new Human(kit, data.runner, skin), guard = new Human(kit, data.guard);
-  const skate = kit.build(kit.bake(data.skate)), jet = kit.build(kit.bake(data.jet));
-  jet.matrixAutoUpdate = skate.matrixAutoUpdate = false;
-  const moves = new Moves(), K = runner.scale / .88; // skate et jetpack suivent la taille du perso
-  const flames = [-1, 1].map(s => {
-    const f = new T.Mesh(new T.ConeGeometry(.34, 1.8, 10).rotateX(Math.PI), new T.MeshBasicMaterial({ color: '#ffa030', transparent: true, opacity: .85 }));
-    f.position.set(s * .5 * K, -2 * K, K);
-    f.scale.setScalar(K);
-    jet.add(f);
-    return f;
-  });
-  scene.add(runner.group, guard.group, skate, jet);
+  const skate = kit.build(kit.bake(data.skate));
+  skate.matrixAutoUpdate = false;
+  const moves = new Moves(), K = runner.scale / .88; // le skate suit la taille du perso
+  scene.add(runner.group, guard.group, skate);
 
   // ===== Tenue =====
-  let creator = false, gifts, tab = 'bonus', tried = {}, showYaw = Math.PI; // tried : ce qu'on essaie dans la boutique
+  let creator = false, gifts, tab = 'board', tried = {}, showYaw = Math.PI; // tried : ce qu'on essaie dans la boutique
   const worn = { skin: 'ninja', cape: '' };
   const has = id => save.owned.includes(id) || save.gifts[id] === true || (creator && (id === 'createur' || id === 'cc'));
   // la cape Creator est mise d'office tant que le createur n'a rien choisi
   const chosen = kind => kind === 'skin' ? (has(save.skin) ? save.skin : 'ninja') : has(save.cape) ? save.cape : save.cape === null && creator ? 'createur' : '';
+  async function wear(kind, slot, id, plain) {
+    if (worn[kind] === id) return;
+    worn[kind] = id;
+    const file = id && id !== 'ninja' ? await outfit(`${kind}-${id}`) : { items: plain };
+    if (worn[kind] !== id) return; // une autre tenue a ete choisie entre-temps
+    if (!file) { worn[kind] = undefined; return; }
+    kit.add(file.meshes);
+    runner.dress(slot, file.items);
+    if (kind === 'cape') runner.gust = 1;
+  }
   function dress() {
     const skinId = tried.skin ?? chosen('skin'), cape = tried.cape ?? chosen('cape');
-    if (skinId !== worn.skin) runner.dress('body', data.skins[worn.skin = skinId]);
-    if (cape !== worn.cape) { runner.dress('cape', data.capes[worn.cape = cape] ?? []); runner.gust = 1; }
+    wear('skin', 'body', skinId, data.runner.items);
+    wear('cape', 'cape', cape, []);
   }
   // etiquettes au-dessus de la tete : Creator (createur du jeu) et CC (cape CC)
   const makeTag = (word, crowned, from, to) => {
@@ -211,6 +224,7 @@ async function start() {
   (async () => {
     const user = await window.claude?.use('user');
     creator = (await user?.isOwner()) === true;
+    $('createur').hidden = !creator;
     if (creator) { dress(); if (!$('boutique').hidden) drawShop(); }
   })().catch(e => console.warn(e));
 
@@ -256,10 +270,9 @@ async function start() {
     views.clear();
     origin = 0;
     guardNear = fallen = 0;
-    const durations = Object.fromEntries(Config.POWERS.map(p => [p.id, p.base + p.perLevel * save.levels[p.id]]));
-    sim = new Sim(Config, { rng: Math.random, durations, boards: save.boards });
+    sim = new Sim(Config, { rng: Math.random, boards: save.boards });
   }
-  const keyOf = o => o.kind === 'train' ? `train${o.cars}${o.color}${o.moving ? 'm' : ''}` : o.kind + (o.power ?? '');
+  const keyOf = o => o.kind === 'train' ? `train${o.cars}${o.color}${o.moving ? 'm' : ''}` : o.kind;
   function spawn(o) {
     if (o.kind === 'coin') { views.set(o.id, { o }); return; }
     const key = keyOf(o);
@@ -279,7 +292,7 @@ async function start() {
     for (const s of screens) $(s).hidden = !(s === name || (s === 'course' && name === 'pausee'));
     if (name === 'menu') { mode = 'menu'; newSim(); }
     tried = {};
-    if (name === 'boutique') { tab = 'bonus'; drawShop(); }
+    if (name === 'boutique') { tab = 'board'; drawShop(); }
     dress();
     if (name === 'classement') drawRanking();
     refresh();
@@ -293,23 +306,17 @@ async function start() {
     wordLeft = seconds;
     $('mot').animate?.([{ scale: .5 }, { scale: 1.15 }, { scale: 1 }], 260);
   }
-  // Onglets : bonus, capes, skins. Une cape ou un skin s'essaie avant d'acheter.
+  // Onglets : skate, capes, skins. Une cape ou un skin s'essaie avant d'acheter.
   let picked = null;
   function drawShop() {
     for (const b of document.querySelectorAll('[data-onglet]')) {
       b.className = b.dataset.onglet === tab ? 'orange' : 'gris';
       b.setAttribute('aria-pressed', b.dataset.onglet === tab);
     }
-    $('boutique').classList.toggle('essai', tab !== 'bonus');
-    $('achat').hidden = tab === 'bonus';
-    if (tab !== 'bonus') { drawItems(); return; }
-    const rows = [...Config.POWERS.map(p => ({ ...p, level: save.levels[p.id] })), { id: 'board', name: 'Skate', icon: '🛹' }];
-    $('rayon').innerHTML = rows.map(p => {
-      const price = p.id === 'board' ? Config.BOARD_PRICE : p.level < Config.MAX_LEVEL ? p.price * 2 ** p.level : 0;
-      const info = p.id === 'board' ? 'Te protège une fois' : p.desc;
-      const color = !price ? 'jaune' : save.coins >= price ? 'vert' : 'gris';
-      return `<div class="ligne"><i>${p.icon}</i><div>${p.name} ${p.id === 'board' ? '×' + save.boards : ''}<small>${info}</small>${p.id === 'board' ? '' : `<span class="points" role="img" aria-label="Niveau ${p.level} sur ${Config.MAX_LEVEL}">${Array.from({ length: Config.MAX_LEVEL }, (_, k) => `<i${k < p.level ? ' class="on"' : ''}></i>`).join('')}</span>`}</div><button class="${color}" data-id="${p.id}" data-prix="${price}">${price ? `<span class="piece"></span>${number(price)}` : 'MAX'}</button></div>`;
-    }).join('');
+    $('boutique').classList.toggle('essai', tab !== 'board');
+    $('achat').hidden = tab === 'board';
+    if (tab !== 'board') { drawItems(); return; }
+    $('rayon').innerHTML = `<div class="planche"><i>🛹</i><b>Skate ×${save.boards}</b><small>Te sauve une fois, pendant ${Config.BOARD_TIME} secondes</small><button class="${save.coins >= Config.BOARD_PRICE ? 'vert' : 'gris'}" data-id="board"><span class="piece"></span>${Config.BOARD_PRICE}</button></div>`;
   }
   const items = () => (tab === 'cape' ? Config.CAPES : Config.SKINS).filter(i => i.gift ? has(i.id) : !i.creator || creator);
   function drawItems() {
@@ -331,7 +338,7 @@ async function start() {
   for (const b of document.querySelectorAll('[data-onglet]')) b.onclick = () => {
     tab = b.dataset.onglet;
     tried = {};
-    picked = tab === 'bonus' ? null : chosen(tab);
+    picked = tab === 'board' ? null : chosen(tab);
     dress();
     drawShop();
   };
@@ -362,10 +369,9 @@ async function start() {
       $('rayon').querySelector(`[data-essai="${picked}"]`).focus({ preventScroll: true });
       return;
     }
-    const b = e.target.closest('button'), price = +b?.dataset.prix;
-    if (!price || save.coins < price) return;
-    save.coins -= price;
-    if (b.dataset.id === 'board') save.boards++; else save.levels[b.dataset.id]++;
+    if (e.target.closest('button')?.dataset.id !== 'board' || save.coins < Config.BOARD_PRICE) return;
+    save.coins -= Config.BOARD_PRICE;
+    save.boards++;
     store();
     sound(600, 1200, .2);
     drawShop();
@@ -488,22 +494,14 @@ async function start() {
     pause();
     $('admin').hidden = false;
     $('admin-pseudo').value = '';
-    $('admin-pseudo').focus();
+    if (!phone) $('admin-pseudo').focus(); // sur telephone, le clavier cacherait le menu
     adminNote('Chargement…');
     await gifts.ready;
     if (!gifts.db) { adminNote('Les cadeaux ne sont pas disponibles ici'); return; }
     pickPlayer({ id: gifts.id, pseudo: 'Moi' });
     try { admin.players = await gifts.players(); drawPlayers(); } catch (e) { console.warn(e); adminNote('Liste des joueurs illisible'); }
   }
-  $('admin-fermer').onclick = toggleAdmin;
-  const bars = {};
-  for (const { id, icon } of [{ id: 'board', icon: '🛹' }, ...Config.POWERS]) {
-    const d = document.createElement('div');
-    d.className = 'barre';
-    d.innerHTML = `<i>${icon}</i><div></div>`;
-    $('barres').append(d);
-    bars[id] = d;
-  }
+  $('admin-fermer').onclick = $('createur').onclick = toggleAdmin;
   let shownTime = '';
   function updateHud(dt) {
     const h = Math.floor(sim.clean * 100), text = clock(h);
@@ -512,11 +510,8 @@ async function start() {
     $('chrono').style.color = save.times[0] && h > save.times[0] ? '#ffd02c' : '#fff';
     $('skate').hidden = !(sim.boards > 0 && sim.board <= 0);
     if ($('skate').textContent !== `🛹 ${sim.boards}`) $('skate').textContent = `🛹 ${sim.boards}`;
-    for (const id in bars) {
-      const left = id === 'board' ? sim.board : sim.powers[id], total = id === 'board' ? Config.BOARD_TIME : sim.durations[id];
-      bars[id].hidden = left <= 0;
-      if (left > 0) bars[id].lastElementChild.style.setProperty('--v', left / total * 100 + '%');
-    }
+    $('reste').hidden = sim.board <= 0;
+    if (sim.board > 0) $('reste').lastElementChild.style.setProperty('--v', sim.board / Config.BOARD_TIME * 100 + '%');
     wordLeft -= dt;
     $('mot').hidden = wordLeft <= 0;
     if (sim.time > 4 || sim.dead) $('aide').hidden = true;
@@ -654,7 +649,6 @@ async function start() {
     coin: () => { sample('piece', .9); burst(30, '#ffcd50', 14, 1.4); },
     timerStop: () => { say('Pièce touchée ! Minuteur arrêté', 2); },
     land: () => { landed = performance.now(); sample('chute', .5); burst(6, '#b8a898', 5, 2.2); },
-    power: o => { const p = Config.POWERS.find(p => p.id === o.power); sound(400, 1100, .3); say(`${p.icon} ${p.name} !`); },
     jump: () => { sample('saut', .5); },
     roll: () => sample('glisse', .55),
     board: () => { sound(500, 900, .2); say('🛹 Skate !'); },
@@ -682,12 +676,7 @@ async function start() {
     const now = performance.now() / 1000;
     for (const { o, inst } of views.values()) {
       if (o.kind === 'coin') {
-        let x = o.lane * LW, y = o.y, z = worldZ(o.z);
-        if (o.push > 0) { x += (x < sim.viewX ? -1 : 1) * o.push * 10; y += o.push * 16; z -= o.push * 14; }
-        if (n < 400) { I.copy(at(x, y, z, now * 3 - o.z * .05)); for (const m of coinGroup) m.setMatrixAt(n, I); n++; }
-      } else if (o.kind === 'power') {
-        inst.position.set(o.lane * LW, o.y + Math.sin(now * 4) * .4, worldZ(o.z));
-        inst.rotation.y = now * 3;
+        if (n < 400) { I.copy(at(o.lane * LW, o.y, worldZ(o.z), now * 3 - o.z * .05)); for (const m of coinGroup) m.setMatrixAt(n, I); n++; }
       } else inst.position.set(o.lane * LW, 0, worldZ(sim.nearOf(o, sim.viewZ)));
     }
     for (const m of coinGroup) { m.count = n; m.instanceMatrix.needsUpdate = true; }
@@ -701,7 +690,7 @@ async function start() {
       guard.place(at(intro.guard.x, 0, worldZ(sim.viewZ - intro.guard.back)));
       return;
     }
-    const wanted = (sim.stumble > 0 || sim.dead || (mode !== 'menu' && sim.time < 2.5)) && sim.powers.jet <= 0;
+    const wanted = (sim.stumble > 0 || sim.dead || (mode !== 'menu' && sim.time < 2.5));
     guardNear = Math.max(0, Math.min(1, guardNear + (wanted ? dt * 2.5 : -dt)));
     guard.group.visible = guardNear > 0;
     if (guardNear > 0) {
@@ -714,7 +703,7 @@ async function start() {
   }
 
   function updateRunner(dt) {
-    const flying = sim.powers.jet > 0, boarding = sim.board > 0 && !flying, z = worldZ(sim.viewZ), menu = mode === 'menu' || !!intro?.still;
+    const boarding = sim.board > 0, z = worldZ(sim.viewZ), menu = mode === 'menu' || !!intro?.still;
     if (dt) {
       // le pied touche le sol juste avant que les jambes se croisent
       const step = () => Math.floor((moves.phase + .5) / Math.PI), stride = step();
@@ -724,10 +713,9 @@ async function start() {
       }
     }
     let fixed = null;
-    if (flying) fixed = 2.6;
-    else if (sim.dead && !menu) { fixed = Math.max(.42, 2.7 - fallen * 7); fallen += dt; }
+    if (sim.dead && !menu) { fixed = Math.max(.42, 2.7 - fallen * 7); fallen += dt; }
     else if (sim.roll > 0 && sim.grounded && !boarding) fixed = .58;
-    const { lean } = moves, showing = mode === 'menu' && !$('boutique').hidden && tab !== 'bonus' ? tab : '';
+    const { lean } = moves, showing = mode === 'menu' && !$('boutique').hidden && tab !== 'board' ? tab : '';
     const sway = Math.sin(performance.now() / 1250), wanted = showing === 'cape' ? .55 + .35 * sway : Math.PI + (showing ? .5 * sway : 0);
     showYaw += (wanted - showYaw) * (1 - Math.exp(-dt * 5)); // se tourne pour montrer sa cape
     runner.updateCape(dt, menu ? .1 : sim.dead ? 0 : Math.max(.3, Math.min(1, sim.speed / 95)), sim.grounded || sim.dead ? 0 : sim.vy, sim.viewX);
@@ -735,18 +723,12 @@ async function start() {
     const DECK = .67, ground = at(sim.viewX, sim.viewY, z).clone().multiply(new T.Matrix4().makeRotationX(boarding ? moves.slope : 0));
     runner.place(ground.clone().multiply(at(0, boarding ? (DECK + .08) * K : 0, 0, intro ? intro.yaw - lean : menu ? showYaw : -lean, -lean * .6)).multiply(moves.spinBody(runner.scale)), fixed, moves.float);
     runner.group.visible = !(sim.invuln > 0 && !sim.dead && Math.floor(performance.now() / 83) % 3 === 0);
-    for (const n in runner.parts.cape) runner.parts.cape[n].visible = !flying; // le jetpack prend sa place
     ccTag.visible = worn.cape === 'cc';
     creatorTag.visible = creator && !ccTag.visible;
     const label = ccTag.visible ? ccTag : creatorTag;
     label.position.setFromMatrixPosition(runner.bones.head).y += 1.6 + Math.sin(performance.now() / 320) * .07;
     skate.visible = boarding;
     skate.matrix.copy(ground).multiply(at(0, DECK * K, 0, -lean * 1.6, -lean * 1.5 * moves.float)).multiply(moves.spinBoard());
-    jet.visible = flying;
-    if (flying) {
-      jet.matrix.copy(runner.bones.spine).multiply(new T.Matrix4().makeTranslation(0, .65 * K, -.2 * K));
-      for (const f of flames) f.scale.y = K * (.8 + Math.random() * .6);
-    }
     for (const d of dots) {
       if (d.life <= 0) continue;
       d.life -= dt * 2.4;
@@ -766,7 +748,7 @@ async function start() {
       camH = camX = 0;
       camera.position.set(Math.sin(a) * 14, 4.2, z + Math.cos(a) * 14);
       camera.lookAt(0, 2, z);
-      if (!$('boutique').hidden && tab !== 'bonus') { // le personnage a cote de la fenetre
+      if (!$('boutique').hidden && tab !== 'board') { // le personnage a cote de la fenetre
         const side = portrait ? 0 : 3.6 * Math.min(1.3, innerWidth / innerHeight / 1.78);
         camera.position.set(side, 3.6, z + (portrait ? 12.5 : 9.5));
         camera.lookAt(side, portrait ? -1.7 : 1.9, z);
@@ -832,13 +814,15 @@ async function start() {
     renderer.render(scene, camera);
   }
   newSim();
-  // prepare les trains a l'avance pour eviter les a-coups
-  for (const key in data.objs) { baked[key] = kit.bake(data.objs[key]); await new Promise(r => setTimeout(r)); }
-  progress(97);
   if (save.film) show('menu'); else startIntro();
-  renderer.compile(scene, camera);
-  $('charge').hidden = true;
+  progress(95);
+  await renderer.compileAsync(scene, camera);
   renderer.setAnimationLoop(frame);
+  progress(100);
+  $('charge').classList.add('fini');
+  setTimeout(() => $('charge').remove(), 400);
   if (location.hostname === 'localhost') window.jeu = { save, runner, get sim() { return sim; }, get mode() { return mode; }, sons: () => audio, get intro() { return intro; }, info: () => renderer.info.render };
+  // les autres trains se preparent pendant qu'on est au menu, sans bloquer l'image
+  for (const key in data.objs) { await new Promise(r => setTimeout(r, 30)); baked[key] ??= kit.bake(data.objs[key]); }
 }
 start().catch(fail);

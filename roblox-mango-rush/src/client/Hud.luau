@@ -184,7 +184,14 @@ function Hud.new(playerGui, config, actions)
         for _, item in self.scales do
             item.scale.Scale = self.base * item.pop
         end
+        -- bouton du createur : en bas sur telephone droit, en haut a droite sinon
+        local tall = size.Y > size.X
+        self.creatorButton.Size = if tall then UDim2.fromOffset(300, 70) else UDim2.fromOffset(215, 54)
+        self.creatorButton.AnchorPoint = if tall then Vector2.new(0.5, 1) else Vector2.new(1, 0)
+        self.creatorButton.Position = if tall then UDim2.new(0.5, 0, 1, -22) else UDim2.new(1, -22, 0, 22)
+        self.menuBottom.Position = UDim2.new(0.5, 0, 1, if tall and self.creatorButton.Visible then -22 - 88 * self.base else -22)
     end
+    self.resize = resize
     self.gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(resize)
     resize()
     return self
@@ -264,21 +271,15 @@ function Hud:buildRun()
 
     local list = self:scaled(frame(root, UDim2.fromOffset(230, 300), UDim2.new(1, -18, 1, -20), Vector2.new(1, 1)))
     make("UIListLayout", { Padding = UDim.new(0, 14), VerticalAlignment = Enum.VerticalAlignment.Bottom }, list)
-    self.bars = {}
-    local function bar(id, icon, total)
-        local row = frame(list, UDim2.new(1, 0, 0, 40), UDim2.new())
-        local track = card(row, UDim2.new(1, -30, 0, 24), UDim2.fromOffset(30, 8), nil, WELL, 12)
-        local fill = frame(track, UDim2.fromScale(1, 1), UDim2.new(), nil, YELLOW, 12)
-        gradient(fill, WHITE, C(255, 190, 150))
-        local badge = card(row, UDim2.fromOffset(44, 44), UDim2.fromOffset(0, -2), nil, PINK, 22)
-        label(badge, icon, 25, UDim2.fromScale(1, 1), UDim2.new())
-        row.Visible = false
-        self.bars[id] = { row = row, fill = fill, total = total }
-    end
-    bar("board", "🛹", self.cfg.BOARD_TIME)
-    for _, power in self.cfg.POWERS do
-        bar(power.Id, power.Icon, power.Base)
-    end
+    -- temps restant du skate
+    local row = frame(list, UDim2.new(1, 0, 0, 40), UDim2.new())
+    local track = card(row, UDim2.new(1, -30, 0, 24), UDim2.fromOffset(30, 8), nil, WELL, 12)
+    self.boardFill = frame(track, UDim2.fromScale(1, 1), UDim2.new(), nil, YELLOW, 12)
+    gradient(self.boardFill, WHITE, C(255, 190, 150))
+    local badge = card(row, UDim2.fromOffset(44, 44), UDim2.fromOffset(0, -2), nil, PINK, 22)
+    label(badge, "🛹", 25, UDim2.fromScale(1, 1), UDim2.new())
+    row.Visible = false
+    self.boardRow = row
 
     self.toastLabel, self.toastPop = self:scaled(frame(root, UDim2.fromOffset(540, 60), UDim2.fromScale(0.5, 0.26), Vector2.new(0.5, 0.5)))
     self.toastText = label(self.toastLabel, "", 42, UDim2.fromScale(1, 1), UDim2.new(), YELLOW)
@@ -305,12 +306,8 @@ function Hud:updateRun(dt, sim)
     self.timer.TextColor3 = if self.bestTime > 0 and hundredths > self.bestTime then YELLOW else WHITE
     self.boardText.setText("🛹 " .. sim.boards)
     self.boardButton.Visible = sim.boards > 0 and sim.board <= 0
-    for id, bar in self.bars do
-        local left = if id == "board" then sim.board else sim.powers[id]
-        local total = if id == "board" then bar.total else sim.durations[id]
-        bar.row.Visible = left > 0
-        bar.fill.Size = UDim2.fromScale(math.clamp(left / total, 0, 1), 1)
-    end
+    self.boardRow.Visible = sim.board > 0
+    self.boardFill.Size = UDim2.fromScale(math.clamp(sim.board / self.cfg.BOARD_TIME, 0, 1), 1)
     self.toastLeft -= dt
     self.toastLabel.Visible = self.toastLeft > 0
 end
@@ -332,13 +329,19 @@ function Hud:buildMenu()
     self.startScale = make("UIScale", {}, start.hit)
     button(bottom, "Boutique", 30, UDim2.fromOffset(222, 72), UDim2.fromOffset(0, 118), ORANGE, function()
         self:show("shop")
-        self:openTab("Bonus")
+        self:openTab("Board")
     end)
     button(bottom, "Classement", 30, UDim2.fromOffset(222, 72), UDim2.fromOffset(238, 118), BLUE, function()
         self:show("board")
         self:loadBoard()
     end)
     self.popups.menu = titlePop
+    self.menuBottom = bottom
+    self.creatorButton = self:scaled(frame(root, UDim2.fromOffset(300, 70), UDim2.new()))
+    button(self.creatorButton, "👑 Menu Creator", 23, UDim2.fromScale(1, 1), UDim2.new(), GREEN, function()
+        self.actions.openAdmin()
+    end)
+    self.creatorButton.Visible = false -- seulement pour le createur
 end
 
 -- Carte d'un accessoire : couleur de rarete, image de l'objet, nom et prix
@@ -361,7 +364,7 @@ function Hud:itemCard(shelf, item, onClick)
     return { hit = hit, edge = box:FindFirstChildWhichIsA("UIStroke"), note = note, picture = picture, swatch = swatch }
 end
 
--- Trois onglets : bonus, capes, skins. Une cape ou un skin s'essaie avant d'acheter.
+-- Trois onglets : skate, capes, skins. Une cape ou un skin s'essaie avant d'acheter.
 function Hud:buildShop()
     local f = self:panel("shop", "Boutique", 560, ORANGE)
     self.shop = f
@@ -371,7 +374,7 @@ function Hud:buildShop()
     end
     f:FindFirstChildWhichIsA("Frame").ZIndex = 2 -- le titre passe devant
     self.tabs, self.pages = {}, {}
-    for i, tab in { { "Bonus", "Bonus" }, { "Cape", "Capes" }, { "Skin", "Skins" } } do
+    for i, tab in { { "Board", "Skate" }, { "Cape", "Capes" }, { "Skin", "Skins" } } do
         local id = tab[1]
         self.tabs[id] = button(f, tab[2], 24, UDim2.fromOffset(146, 50), UDim2.fromOffset(20 + (i - 1) * 157, 62), GREY, function()
             self:openTab(id)
@@ -379,23 +382,16 @@ function Hud:buildShop()
         self.pages[id] = frame(f, UDim2.fromOffset(460, 356), UDim2.fromOffset(20, 124))
     end
 
-    self.shopRows = {}
-    local function row(i, id, icon, name, desc)
-        local r = card(self.pages.Bonus, UDim2.fromOffset(460, 62), UDim2.fromOffset(0, (i - 1) * 70), nil, ROW, 16, 3)
-        local badge = card(r, UDim2.fromOffset(48, 48), UDim2.fromOffset(8, 7), nil, PINK, 14, 3)
-        label(badge, icon, 29, UDim2.fromScale(1, 1), UDim2.new())
-        label(r, name, 23, UDim2.fromOffset(250, 28), UDim2.fromOffset(66, 5), WHITE, Enum.TextXAlignment.Left)
-        local info = label(r, desc, 17, UDim2.fromOffset(250, 20), UDim2.fromOffset(66, 34), C(232, 224, 255), Enum.TextXAlignment.Left)
-        local b = button(r, "", 23, UDim2.fromOffset(118, 50), UDim2.fromOffset(334, 5), GREEN, function()
-            self.actions.buy(id)
-        end)
-        local money = coin(b.face, 26, UDim2.new(0, 25, 0.5, 0))
-        self.shopRows[id] = { button = b, info = info, coin = money }
-    end
-    for i, power in self.cfg.POWERS do
-        row(i, power.Id, power.Icon, power.Name, power.Desc)
-    end
-    row(#self.cfg.POWERS + 1, "board", "🛹", "Skate", "Te protège une fois")
+    local r = card(self.pages.Board, UDim2.fromOffset(460, 346), UDim2.fromOffset(0, 4), nil, ROW, 20, 4)
+    local badge = card(r, UDim2.fromOffset(130, 130), UDim2.fromOffset(165, 18), nil, PINK, 30, 4)
+    label(badge, "🛹", 84, UDim2.fromScale(1, 1), UDim2.new())
+    self.boardCount = label(r, "", 32, UDim2.fromOffset(440, 40), UDim2.fromOffset(10, 158))
+    label(r, "Te sauve une fois, pendant 30 secondes", 20, UDim2.fromOffset(440, 26), UDim2.fromOffset(10, 200), C(232, 224, 255))
+    self.boardBuy = button(r, Hud.format(self.cfg.BOARD_PRICE), 32, UDim2.fromOffset(300, 72), UDim2.fromOffset(80, 246), GREEN, function()
+        self.actions.buy("board")
+    end)
+    self.boardBuy.text.Position = UDim2.fromOffset(16, 0)
+    coin(self.boardBuy.face, 34, UDim2.new(0, 84, 0.5, 0))
 
     -- capes et skins : une grille de cartes et un gros bouton
     self.itemCards, self.picked, self.itemButton, self.shelves = {}, {}, {}, {}
@@ -439,14 +435,14 @@ function Hud:openTab(id)
     end
     -- la fenetre se pousse pour laisser voir le personnage
     local size = self.gui.AbsoluteSize
-    if id == "Bonus" then
+    if id == "Board" then
         self.shop.AnchorPoint, self.shop.Position = Vector2.new(0.5, 0.5), UDim2.new(0.5, 0, 0.5, 16)
     elseif size.Y > size.X then
         self.shop.AnchorPoint, self.shop.Position = Vector2.new(0.5, 1), UDim2.new(0.5, 0, 1, -18)
     else
         self.shop.AnchorPoint, self.shop.Position = Vector2.new(1, 0.5), UDim2.new(1, -24, 0.5, 16)
     end
-    if id ~= "Bonus" then
+    if id ~= "Board" then
         local worn = self.data and self.data[id]
         self.picked[id] = if worn and worn ~= "" then worn else nil
         self:drawItems()
@@ -456,7 +452,7 @@ end
 
 -- "Cape" ou "Skin" quand on essaie des accessoires, sinon nil
 function Hud:trying()
-    return if self.screens.shop.Visible and self.tab ~= "Bonus" then self.tab else nil
+    return if self.screens.shop.Visible and self.tab ~= "Board" then self.tab else nil
 end
 
 function Hud:drawItems()
@@ -624,26 +620,23 @@ end
 
 -- Petit message en haut de l'ecran, dans n'importe quel menu
 function Hud:toast(text)
-    if self.toastBox then
-        self.toastBox:Destroy()
+    local function close(box)
+        if self.toastBox == box then
+            self.toastBox = nil
+            table.remove(self.scales, table.find(self.scales, box.item))
+            box.frame:Destroy()
+        end
     end
-    local f = self:scaled(card(self.gui, UDim2.fromOffset(460, 62), UDim2.new(0.5, 0, 0, 14), Vector2.new(0.5, 0), GREEN, 20, 5))
+    if self.toastBox then
+        close(self.toastBox)
+    end
+    local f, item = self:scaled(card(self.gui, UDim2.fromOffset(460, 62), UDim2.new(0.5, 0, 0, 14), Vector2.new(0.5, 0), GREEN, 20, 5))
     f.ZIndex = 9
     gradient(f, WHITE, C(206, 236, 206))
     label(f, text, 22, UDim2.new(1, -20, 1, 0), UDim2.fromOffset(10, 0)).TextScaled = #text > 34
-    self.toastBox = f
-    task.delay(5, function()
-        if self.toastBox == f then
-            self.toastBox = nil
-        end
-        for i, item in self.scales do
-            if item.scale.Parent == f then
-                table.remove(self.scales, i)
-                break
-            end
-        end
-        f:Destroy()
-    end)
+    local box = { frame = f, item = item }
+    self.toastBox = box
+    task.delay(5, close, box)
 end
 
 function Hud:buildBoard()
@@ -746,26 +739,16 @@ end
 
 function Hud:setState(data)
     self.data = data
+    self.creatorButton.Visible = data.Creator == true
+    self.resize()
     self:drawItems()
     self.wallet.Text = Hud.format(data.Coins)
     self.bestTime = data.BestTime
     self.best.Text = if data.BestTime > 0 then self.cfg.formatTime(data.BestTime) else "-"
     self.target.Text = self.best.Text
     self.shopCoins.Text = Hud.format(data.Coins)
-    local function setRow(id, price, info)
-        local row = self.shopRows[id]
-        row.info.Text = info
-        row.button.setText(if price then Hud.format(price) else "MAX")
-        row.coin.Visible = price ~= nil
-        row.button.text.Position = UDim2.fromOffset(if price then 13 else 0, 0)
-        row.button.paint(if not price then YELLOW elseif data.Coins >= price then GREEN else GREY)
-    end
-    for _, power in self.cfg.POWERS do
-        local level = data.Levels[power.Id]
-        local price = if level < self.cfg.MAX_LEVEL then self.cfg.upgradePrice(power, level) else nil
-        setRow(power.Id, price, `{power.Desc} · niv. {level}/{self.cfg.MAX_LEVEL}`)
-    end
-    setRow("board", self.cfg.BOARD_PRICE, `Te protège une fois · tu en as {data.Boards}`)
+    self.boardCount.Text = `Skate ×{data.Boards}`
+    self.boardBuy.paint(if data.Coins >= self.cfg.BOARD_PRICE then GREEN else GREY)
 end
 
 return Hud

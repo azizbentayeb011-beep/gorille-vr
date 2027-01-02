@@ -7,7 +7,6 @@ local function newSim(seed, boards)
     return Sim.new(Config, {
         rng = math.random,
         boards = boards or 0,
-        durations = { repel = 8, sneakers = 8, slow = 6, jet = 6 },
     })
 end
 
@@ -49,9 +48,8 @@ test("la barriere haute tue, sauf si on glisse ou si on saute", function()
 end)
 
 test("on se pose sur une barriere, et on peut en resauter sur un train", function()
-    local function pose(kind, bottom, top, sneakers)
+    local function pose(kind, bottom, top)
         local s = empty(newSim(1)); s:addObstacle(kind, 0, 60, Config.BARRIER_LENGTH, bottom, top)
-        if sneakers then s.powers.sneakers = 8 end
         -- retombe pile sur la barriere
         s.z, s.y, s.vy, s.grounded = 57, top + 1.5, -25, false
         for _ = 1, 60 do
@@ -87,12 +85,6 @@ test("la rampe mene sur le toit, puis on retombe", function()
     s:addObstacle("ramp", 0, 40, 16, 0, 11); s:addObstacle("train", 0, 56, 80, 0, 11)
     run(s, 2); assert(not s.dead and math.abs(s.y - 11) < 0.01, s.y)
     run(s, 2.5); assert(not s.dead and s.y == 0)
-end)
-
-test("les super baskets montent sur un train", function()
-    local s = empty(newSim(1)); s:addObstacle("train", 0, 60, 120, 0, 11)
-    s.powers.sneakers = 8; run(s, 0.95); s:jump(); run(s, 1.2)
-    assert(not s.dead and s.y == 11, s.y)
 end)
 
 test("cogner un cote : trebuche puis attrape", function()
@@ -143,15 +135,16 @@ test("piece basse : sauter ; pieces hautes : glisser", function()
     end
 end)
 
-test("anti-aimant, skate et jetpack protegent des pieces", function()
-    local s = empty(newSim(1)); s.powers.repel = 8; s:addPickup("coin", 0, 60, 2.5); run(s, 2); assert(not s.stopped)
-    s = empty(newSim(1, 1)); s:useBoard(); s:addPickup("coin", 0, 45, 2.5); run(s, 2); assert(not s.stopped and s.board == 0)
-    s = empty(newSim(1)); s.powers.jet = 6; s:addPickup("coin", 0, 90, 2.5); run(s, 3); assert(not s.stopped)
+test("le skate protege une fois des pieces", function()
+    local s = empty(newSim(1, 1)); s:useBoard(); s:addPickup("coin", 0, 45, 2.5); run(s, 2); assert(not s.stopped and s.board == 0)
 end)
 
-test("ralenti : moins vite, mais le minuteur reste normal", function()
-    local a, b = empty(newSim(1)), empty(newSim(1)); b.powers.slow = 10
-    run(a, 2); run(b, 2); assert(a.time == b.time and math.abs(b.z / a.z - Config.SLOW_FACTOR) < 0.001)
+test("plus aucun bonus sur la piste : seulement des pieces", function()
+    local s = newSim(3); s.invuln = math.huge
+    while s.z < 6000 do
+        s.obstacles = {}; s:step(1 / 30)
+        for _, p in s.pickups do assert(p.kind == "coin", p.kind) end
+    end
 end)
 
 -- Un robot suit le couloir sur : il doit toujours pouvoir survivre.
@@ -164,13 +157,13 @@ local function playBot(seed, seconds, delay)
             if r.z + 2 > s.z then row = r; break end
         end
         -- delay : temps de reaction avant de changer de couloir
-        if s.lane ~= row.lane and s.powers.jet <= 0 and s.z > (passed or 0) + s.speed * (delay or 0) then
+        if s.lane ~= row.lane and s.z > (passed or 0) + s.speed * (delay or 0) then
             s:move(math.sign(row.lane - s.lane))
         end
         if row ~= current then
             current, passed = row, s.z
         end
-        if row ~= handled and row.z - s.z < s.speed * 0.18 and s.powers.jet <= 0 then
+        if row ~= handled and row.z - s.z < s.speed * 0.18 then
             handled = row
             if row.kind == "low" then s:jump() elseif row.kind == "high" then s:slide() end
         end

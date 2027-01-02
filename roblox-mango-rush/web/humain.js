@@ -35,14 +35,6 @@ export const POSES = {
         armL: 0.25, outL: 1.05 + 0.16 * sway, elbowL: 0.4, armR: 0.2, outR: 0.95 - 0.16 * sway, elbowR: 0.5,
     });
   },
-  fly(t) {
-    const sway = Math.sin(t * 2.4);
-    const kick = Math.sin(t * 7);
-    return pose({
-        pitch: -0.85 + 0.05 * sway, roll: 0.06 * sway, spine: 0.2, nod: 0.55, hipL: 0.02 + 0.22 * kick, kneeL: 0.4 - 0.2 * kick, ankleL: -0.6, hipR: 0.02 - 0.22 * kick, kneeR: 0.4 + 0.2 * kick, ankleR: -0.6,
-        armL: -0.4, outL: 0.75 + 0.12 * sway, elbowL: 0.25, armR: -0.4, outR: 0.75 - 0.12 * sway, elbowR: 0.25,
-    });
-  },
   grab: pose({ pitch: -0.05, yaw: -0.35, spine: -0.3, nod: 0.1, hipL: 1.75, kneeL: 1.9, ankleL: -0.3, hipR: 0.55, kneeR: 1.5, ankleR: -0.5, apart: 0.2, armL: 0.75, elbowL: 0.25, outL: 0.25, armR: 0.4, elbowR: 0.35, outR: 2.1 }),
   spin: pose({ pitch: -0.04, spine: -0.06, hipL: 0.9, kneeL: 1.5, ankleL: -0.5, hipR: -0.1, kneeR: 0.45, ankleR: -0.6, armL: 0.9, elbowL: 1.7, outL: 0.25, armR: 0.7, elbowR: 1.7, outR: 0.25, look: 0.3 }),
   flip: pose({ pitch: -0.1, spine: -0.6, nod: -0.4, hipL: 1.95, kneeL: 2.1, ankleL: -0.3, hipR: 1.8, kneeR: 2.15, ankleR: -0.3, apart: 0.12, armL: 1.15, elbowL: 0.9, outL: 0.15, armR: 1.15, elbowR: 0.9, outR: 0.15 }),
@@ -180,7 +172,7 @@ export class Moves {
   }
   update(human, dt, sim, menu, gravity) {
     this.time += dt;
-    const flying = sim.powers.jet > 0, boarding = sim.board > 0 && !flying;
+    const boarding = sim.board > 0;
     const gap = menu || sim.dead ? 0 : sim.lane * 9 - sim.viewX;
     // inclinaison : douce, sans rebond
     const steps = Math.max(1, Math.ceil(dt * 120));
@@ -191,7 +183,7 @@ export class Moves {
     this.dash += (Math.max(-1, Math.min(1, gap / 9)) - this.dash) * (1 - Math.exp(-dt * 12));
 
     // figures
-    const airborne = !(menu || sim.dead || flying || sim.grounded);
+    const airborne = !(menu || sim.dead || sim.grounded);
     if (airborne && !this.airborne) {
       this.air = this.turn = 0;
       this.trick = null;
@@ -225,7 +217,6 @@ export class Moves {
     let state = 'run', target, rate = 16;
     if (menu) { state = 'menu'; target = POSES.idle(this.time); }
     else if (sim.dead) { state = 'dead'; target = POSES.down; rate = 9; }
-    else if (flying) { state = 'fly'; target = POSES.fly(this.time); rate = 9; }
     else if (sim.roll > 0) { state = 'roll'; target = boarding ? POSES.crouch : POSES.slide; rate = 24; }
     else if (airborne) {
       if (p < .8 && this.trick) { state = this.trick; target = boarding ? POSES.ollie : POSES[this.trick]; }

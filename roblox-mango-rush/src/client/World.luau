@@ -19,7 +19,6 @@ local M = Enum.Material
 local coinModel -- la belle piece, nil si Roblox refuse les maillages
 local GOLD = C(248, 178, 36)
 local TRAIN_COLORS = { C(150, 34, 32), C(26, 68, 124), C(30, 96, 66), C(206, 120, 24) }
-local POWER_COLORS = { repel = C(200, 40, 40), sneakers = C(40, 160, 80), slow = C(50, 105, 220), jet = C(150, 70, 210) }
 -- facades : couleur + matiere
 local FACADES = {
     { C(134, 74, 58), M.Brick },
@@ -116,7 +115,8 @@ local function makeCoin()
 end
 
 -- isLite : decor allege pour les telephones
-function World.new(config, sim, isLite)
+-- progress(part) : avancement de la construction, de 0 a 1
+function World.new(config, sim, isLite, progress)
     lite = isLite
     local self = setmetatable({}, World)
     self.cfg, self.sim = config, sim
@@ -133,6 +133,8 @@ function World.new(config, sim, isLite)
         local m = self:buildChunk(i)
         m.Parent = self.folder
         self.chunks[i] = { model = m }
+        progress(i / CHUNKS)
+        task.wait() -- laisse respirer l'ecran de chargement
     end
     self:buildGuard()
     return self
@@ -442,7 +444,7 @@ function World:buildChunk(index)
             -- poteau de catenaire
             part(m, Vector3.new(0.8, 44, 0.8), at(side * 15.8, 21, -100), C(98, 104, 104), M.Metal)
         end
-        -- portique et cables, plus hauts que le jetpack
+        -- portique et cables
         for _, y in { 41, 43 } do
             part(m, Vector3.new(32, 0.5, 0.5), at(0, y, -100), C(98, 104, 104), M.Metal)
         end
@@ -620,36 +622,6 @@ local BUILDERS = {
             end
         end)
     end,
-    power = function(_, o)
-        return model(function(m)
-            local color = POWER_COLORS[o.power]
-            local ball = part(m, Vector3.new(4.6, 4.6, 4.6), CFrame.new(), color, Enum.Material.ForceField, Enum.PartType.Ball)
-            ball.Transparency = 0.35
-            ball.CastShadow = false
-            local white = C(255, 255, 255)
-            if o.power == "repel" then
-                part(m, Vector3.new(2.6, 0.8, 0.8), at(0, 0.9, 0), color)
-                for side = -1, 1, 2 do
-                    part(m, Vector3.new(0.8, 1.6, 0.8), at(side * 0.9, 0, 0), color)
-                    part(m, Vector3.new(0.8, 0.6, 0.8), at(side * 0.9, -1, 0), white)
-                end
-            elseif o.power == "sneakers" then
-                part(m, Vector3.new(1.2, 0.5, 2.8), at(0, -0.7, 0), white)
-                part(m, Vector3.new(1.1, 0.8, 2.6), at(0, -0.1, 0), color)
-                part(m, Vector3.new(1.1, 1, 1.2), at(0, 0.7, 0.7), color)
-            elseif o.power == "slow" then
-                -- une horloge
-                part(m, Vector3.new(0.5, 3, 3), CFrame.Angles(0, math.pi / 2, 0), white, nil, Enum.PartType.Cylinder)
-                part(m, Vector3.new(0.3, 1.2, 0.7), at(0, 0.5, 0), color)
-                part(m, Vector3.new(1, 0.3, 0.7), at(0.4, 0, 0), color)
-            else
-                for side = -1, 1, 2 do
-                    part(m, Vector3.new(1, 2, 1), at(side * 0.65, 0.2, 0), white)
-                    part(m, Vector3.new(0.7, 0.8, 0.7), at(side * 0.65, -1.2, 0), C(255, 130, 30), Enum.Material.Neon)
-                end
-            end
-        end)
-    end,
     coin = function()
         if coinModel then
             return coinModel:Clone()
@@ -668,7 +640,7 @@ local function poolKey(o)
     if o.kind == "train" then
         return `train{o.cars}{o.color}{o.moving and "m" or ""}`
     end
-    return o.kind .. (o.power or "")
+    return o.kind
 end
 
 function World:spawn(o)
@@ -686,7 +658,7 @@ function World:spawn(o)
         end
     end
     self.views[o.id] = view
-    if o.kind ~= "coin" and o.kind ~= "power" then
+    if o.kind ~= "coin" then
         self:placeObstacle(view)
     end
     inst.Parent = self.folder
@@ -748,21 +720,13 @@ function World:update(dt, paused)
     local coins, frames = {}, {}
     for _, view in self.views do
         local o = view.obj
-        if o.kind == "coin" or o.kind == "power" then
-            local pos = Vector3.new(o.lane * lw, o.y, self:toWorld(o.z))
-            if o.push > 0 then -- repoussee : elle part en l'air, loin du joueur
-                pos += Vector3.new((if pos.X < sim.viewX then -1 else 1) * o.push * 10, o.push * 16, -o.push * 14)
-            end
-            local cf = CFrame.new(pos) * CFrame.Angles(0, now * 3 - o.z * 0.05, 0)
-            if o.kind == "coin" then
-                table.insert(coins, view.inst)
-                table.insert(frames, cf)
-                for _, piece in view.parts do
-                    table.insert(coins, piece.part)
-                    table.insert(frames, cf * piece.offset)
-                end
-            else
-                view.inst:PivotTo(cf + Vector3.new(0, math.sin(now * 4) * 0.4, 0))
+        if o.kind == "coin" then
+            local cf = CFrame.new(o.lane * lw, o.y, self:toWorld(o.z)) * CFrame.Angles(0, now * 3 - o.z * 0.05, 0)
+            table.insert(coins, view.inst)
+            table.insert(frames, cf)
+            for _, piece in view.parts do
+                table.insert(coins, piece.part)
+                table.insert(frames, cf * piece.offset)
             end
         elseif o.moving or rebased then
             self:placeObstacle(view)
@@ -784,7 +748,7 @@ function World:updateGuard(dt)
         end
         return
     end
-    local wanted = (sim.stumble > 0 or sim.dead or (sim.started and sim.time < 2.5)) and sim.powers.jet <= 0
+    local wanted = (sim.stumble > 0 or sim.dead or (sim.started and sim.time < 2.5))
     self.guardNear = math.clamp(self.guardNear + (if wanted then dt * 2.5 else -dt), 0, 1)
     self.guard.folder.Parent = if self.guardNear > 0 then self.folder else nil
     if self.guardNear <= 0 then

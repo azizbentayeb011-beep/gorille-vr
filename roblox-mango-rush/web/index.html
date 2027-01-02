@@ -5,6 +5,17 @@
 <title>Coin Runner</title>
 <meta name="claude:search" content="Coin Runner, un jeu de course sans fin en 3D dans le style de Subway Surfers, mais à l'envers : il faut esquiver les pièces. On change de voie, on saute et on glisse entre les trains pendant qu'un minuteur tourne. Toucher une pièce arrête le minuteur, mais la course continue. Interface cartoon, clavier ou doigt.">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<script>window.monde=fetch('world.json')</script>
+<script type="importmap">{"imports":{"three":"./three.min.js"}}</script>
+<link rel="preload" href="accueil.webp" as="image" fetchpriority="high">
+<link rel="modulepreload" href="three.min.js">
+<link rel="modulepreload" href="main.js">
+<link rel="modulepreload" href="sim.js">
+<link rel="modulepreload" href="decor.js">
+<link rel="modulepreload" href="humain.js">
+<link rel="modulepreload" href="intro.js">
+<link rel="modulepreload" href="classement.js">
+<link rel="modulepreload" href="cadeaux.js">
 <style>
 @font-face{font-family:Titre;src:url(titre.woff2)}
 @font-face{font-family:Texte;src:url(texte.woff2)}
@@ -37,6 +48,9 @@ h1::after{content:attr(data-t);position:absolute;inset:0;background:linear-gradi
 #menu #jouer{grid-column:1/3;height:10rem;font:5.6rem/1 Titre,Texte,sans-serif;padding-top:1.2rem;-webkit-text-stroke-width:1rem;animation:pouls 1.6s ease-in-out infinite}
 @keyframes pouls{50%{scale:1.03}}
 @media(orientation:landscape){#menu header{position:static}#menu h1{position:absolute;top:2rem}#menu .rang .pilule{position:absolute;top:2.4rem;left:2rem}#menu .rang .pilule+.pilule{top:8.4rem}#menu .rang .pilule{min-width:15rem}#menu header{justify-items:center}#menu nav{width:66rem;grid-template-columns:1.4fr 1fr 1fr}#menu nav button{white-space:nowrap}#aide{bottom:1.6rem!important}#menu #jouer{grid-column:auto;height:7.2rem;font-size:4.2rem}}
+#createur{position:absolute;bottom:2.2rem;left:50%;translate:-50%;width:46rem;height:6.6rem;font-size:2.8rem}
+@media(orientation:portrait){#menu:has(#createur:not([hidden])) nav{bottom:10.8rem}}
+@media(orientation:landscape){#createur{top:2.2rem;right:2.2rem;bottom:auto;left:auto;translate:none;width:25rem;font-size:2.4rem}}
 /* course */
 #chrono{position:absolute;top:1.8rem;left:1.8rem;width:27rem;height:7.6rem;border-radius:2.2rem;background:linear-gradient(#fff6 0 34%,#0000 34%) no-repeat .8rem .5rem/calc(100% - 1.6rem) 100%,var(--c,#623ed6);box-shadow:0 0 0 .5rem #0e0a14;display:flex;align-items:center;font:4.5rem/1 Titre,Texte,sans-serif;-webkit-text-stroke:.9rem #0e0a14;paint-order:stroke fill;pointer-events:none}
 #chrono .ico{width:6.6rem;font-size:3.8rem}#chrono span:last-child{padding-top:.9rem}
@@ -67,11 +81,10 @@ h1::after{content:attr(data-t);position:absolute;inset:0;background:linear-gradi
 @keyframes saut{from{scale:.7}}
 .pan h2{position:absolute;top:-2.7rem;width:35rem;height:6.6rem;margin:0;border-radius:2rem;display:grid;place-items:center;font:3.5rem/1 Texte;rotate:-2deg;background:linear-gradient(#fff6 0 34%,#0000 34%) no-repeat .8rem .5rem/calc(100% - 1.6rem) 100%,var(--c);box-shadow:0 0 0 .5rem #0e0a14}
 .pan .pilule{min-width:18rem}
-.ligne{width:100%;display:flex;align-items:center;gap:1rem;padding:.45rem .8rem;border-radius:1.6rem;background:#805cf0;box-shadow:0 0 0 .3rem #0e0a14;text-align:left}
-.ligne>i{flex:none;width:4.8rem;height:4.8rem;display:grid;place-items:center;font:2.8rem Texte;border-radius:1.4rem;background:#ff4c8c;box-shadow:0 0 0 .3rem #0e0a14}
-.ligne>div{flex:1;font-size:2.3rem;line-height:1.1}.ligne small{display:block;font-size:1.9rem;-webkit-text-stroke-width:.35rem}
-.ligne button{flex:none;width:12rem;height:5rem;border-radius:1.4rem;font-size:2.3rem;padding:0 .4rem .9rem;display:flex;align-items:center;justify-content:center;gap:.8rem}
-.ligne .piece{width:2.5rem;height:2.5rem}
+.planche{width:100%;display:grid;justify-items:center;gap:1rem;padding:1.8rem 1.4rem;border-radius:2rem;background:#805cf0;box-shadow:0 0 0 .4rem #0e0a14}
+.planche>i{width:12rem;height:12rem;display:grid;place-items:center;font:8rem Texte;border-radius:3rem;background:#ff4c8c;box-shadow:0 0 0 .4rem #0e0a14;-webkit-text-stroke:0}
+.planche b{font-size:3.2rem;font-weight:400}.planche small{font-size:2rem;-webkit-text-stroke-width:.35rem}
+.planche button{width:26rem;height:6.6rem;font-size:3.2rem;display:flex;align-items:center;justify-content:center;gap:1rem}
 .retour{width:24rem;height:5.8rem;font-size:2.7rem;margin-top:.5rem}
 .duo{width:100%;display:grid;grid-template-columns:27.6rem 1fr;gap:1.6rem;margin-top:.6rem}.duo button{height:8.4rem;font-size:3.6rem}.duo button+button{font-size:2.5rem}
 /* boutique : onglets, et fenetre poussee pour voir le personnage pendant l'essai */
@@ -89,11 +102,10 @@ h1::after{content:attr(data-t);position:absolute;inset:0;background:linear-gradi
 .carte small{display:flex;align-items:center;gap:.4rem;height:1.8rem;font-size:1.7rem;color:#ffd02c}.carte .piece{width:1.7rem;height:1.7rem;box-shadow:0 0 0 .2rem #0e0a14}
 .carte.mis::after{content:"✓";position:absolute;top:.5rem;right:.5rem;width:2.6rem;height:2.6rem;border-radius:50%;background:#46d052;box-shadow:0 0 0 .25rem #0e0a14;font-size:1.8rem;display:grid;place-items:center}
 @media(orientation:portrait){.grille{display:flex;min-height:0;max-height:none;overflow:auto hidden;touch-action:pan-x;scroll-snap-type:x proximity;padding:.9rem .8rem;scrollbar-width:none}.carte{flex:none;width:13.4rem;height:17.4rem;scroll-snap-align:center}.carte img{height:13.4rem}}
-.points{display:flex;gap:.45rem;margin-top:.4rem}.points i{width:2.3rem;height:1.1rem;border-radius:.5rem;background:#3a228c;box-shadow:0 0 0 .2rem #0e0a14}.points i.on{background:linear-gradient(#ffe14a,#ff9a1e)}
 #achat{width:100%;height:6.2rem;font-size:2.8rem}
 .bas-boutique{width:100%;display:flex;align-items:center;justify-content:space-between;margin-top:.5rem}.bas-boutique .retour{margin:0}
 .essai .pan{top:auto;bottom:2rem;translate:-50% 0}
-@media(orientation:landscape){#boutique .pan{padding-top:6.6rem;gap:.85rem}#boutique .ligne{padding-block:.2rem}.essai .pan{left:auto;right:2.4rem;bottom:auto;top:calc(50% + 1.6rem);translate:0 -50%}}
+@media(orientation:landscape){#boutique .pan{padding-top:6.6rem;gap:.85rem}#boutique .planche{padding-block:1rem;gap:.6rem}#boutique .planche>i{width:9rem;height:9rem;font-size:6rem}.essai .pan{left:auto;right:2.4rem;bottom:auto;top:calc(50% + 1.6rem);translate:0 -50%}}
 #temps{font:7rem/1 Titre,Texte;color:#ffd02c;-webkit-text-stroke-width:1rem;padding-top:1rem}
 #detail{font-size:2.6rem}
 #nom{display:flex;align-items:center;gap:1.2rem;font-size:2.2rem}#nom input,#admin input{width:24rem;height:max(4.6rem,40px);border:0;border-radius:1.4rem;background:#fff;color:#0e0a14;font:max(2.2rem,16px) Texte;padding:0 1.4rem;-webkit-text-stroke:0;box-shadow:0 0 0 .4rem #0e0a14;user-select:text;-webkit-user-select:text;touch-action:auto}#nom input:focus,#admin input:focus{outline:.4rem solid #ffd02c;outline-offset:.4rem}
@@ -109,9 +121,14 @@ ol li{display:flex;align-items:center;height:3.7rem;border-radius:1.2rem;backgro
 ol li.moi{background:#ff8a1e}ol li.moi span{color:#fff}ol li .qui{margin-right:auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#fff}
 ol b{flex:none;font-weight:400;width:4.6rem;height:100%;display:grid;place-items:center;border-radius:1.2rem;background:#9692ac;color:#fff;margin-right:1.2rem}
 ol li:nth-child(1) b{background:#ffd02c}ol li:nth-child(2) b{background:#d6deec}ol li:nth-child(3) b{background:#f09650}
-#charge{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;gap:3rem;background:#623ed6;text-align:center;font-size:2.4rem;padding:2rem}
-#charge div{width:34rem;max-width:80vw;height:3rem;border-radius:1.5rem;background:#3a228c;box-shadow:0 0 0 .5rem #0e0a14;overflow:hidden}
-#charge div::before{content:"";display:block;height:100%;width:var(--v,3%);background:#ffd02c;transition:width .3s}
+/* ecran de chargement : image du jeu, titre en haut, barre en bas */
+#charge{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:7vh 2rem;background:#623ed6 url(accueil.webp) 50% 30%/cover;text-align:center;font-size:2.4rem;transition:opacity .35s}
+#charge::before{content:"";position:absolute;inset:0;background:linear-gradient(#2a148c55,transparent 35%,transparent 55%,#1c0d5ce0)}
+#charge>*{position:relative}
+#charge div{width:34rem;max-width:80vw;height:3rem;border-radius:1.5rem;background:#3a228c;box-shadow:0 0 0 .5rem #0e0a14;overflow:hidden;margin:auto 0 2.4rem}
+#charge div::before{content:"";display:block;height:100%;width:var(--v,3%);border-radius:1.5rem;background:linear-gradient(#ffe27a,#ffb01f);transition:width .3s}
+@media(orientation:landscape){#charge{background-position:50% 20%}}
+#charge.fini{opacity:0;pointer-events:none}
 @media(prefers-reduced-motion:reduce){*{animation:none!important}}
 </style>
 </head>
@@ -122,6 +139,7 @@ ol li:nth-child(1) b{background:#ffd02c}ol li:nth-child(2) b{background:#d6deec}
   <header><h1 data-t="COIN RUNNER">COIN RUNNER</h1>
   <div class="rang"><div class="pilule"><span class="piece"></span><b data-pieces>0</b></div><div class="pilule"><span class="ico">🏆</span><b data-record>-</b></div></div></header>
   <nav><button id="jouer" class="vert">JOUER</button><button class="orange" data-va="boutique">Boutique</button><button class="bleu" data-va="classement">Classement</button></nav>
+  <button id="createur" class="vert" hidden>👑 Menu Creator</button>
 </section>
 
 <section class="ecran" id="course" hidden>
@@ -129,7 +147,7 @@ ol li:nth-child(1) b{background:#ffd02c}ol li:nth-child(2) b{background:#d6deec}
   <div id="cible" class="pilule"><span class="ico">🏆</span><b data-record>-</b></div>
   <button id="pause" aria-label="Pause"></button>
   <button id="skate" class="orange">🛹 3</button>
-  <div id="barres"></div>
+  <div id="barres"><div class="barre" id="reste" hidden><i>🛹</i><div></div></div></div>
   <div id="mot" aria-live="polite"></div>
   <div id="aide" hidden></div>
 </section>
@@ -144,7 +162,7 @@ ol li:nth-child(1) b{background:#ffd02c}ol li:nth-child(2) b{background:#d6deec}
 <div id="eclair" hidden></div>
 
 <section class="ecran t" id="boutique" hidden><div class="pan"><div class="store"><i></i></div><h2 class="orange">Boutique</h2>
-  <div class="onglets"><button data-onglet="bonus">Bonus</button><button data-onglet="cape">Capes</button><button data-onglet="skin">Skins</button></div><div id="rayon" style="display:contents"></div>
+  <div class="onglets"><button data-onglet="board">Skate</button><button data-onglet="cape">Capes</button><button data-onglet="skin">Skins</button></div><div id="rayon" style="display:contents"></div>
   <button id="achat" hidden></button>
   <div class="bas-boutique"><div class="pilule"><span class="piece"></span><b data-pieces>0</b></div><button class="rouge retour" data-va="menu">Retour</button></div></div></section>
 
@@ -165,9 +183,8 @@ ol li:nth-child(1) b{background:#ffd02c}ol li:nth-child(2) b{background:#d6deec}
   <div class="grille" id="admin-objets"></div></div></section>
 <div id="cadeau" class="t" role="status" hidden></div>
 
-<div id="charge" class="t"><h1 data-t="COIN RUNNER">COIN RUNNER</h1><div></div><span>La ville se construit…</span></div>
+<div id="charge" class="t"><h1 data-t="COIN RUNNER">COIN RUNNER</h1><div></div><span>Évite les pièces le plus longtemps possible !</span></div>
 
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js","three/Sky":"https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/objects/Sky.js"}}</script>
 <script type="module" src="main.js"></script>
 </body>
 </html>

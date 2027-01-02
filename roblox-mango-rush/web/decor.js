@@ -13,7 +13,16 @@ const SHAPES = (() => {
     .map(g => ({ p: g.attributes.position.array, n: g.attributes.normal.array, f: g.index.array }));
 })();
 
-const bytes = (s, Type) => { const b = Uint8Array.from(atob(s), c => c.charCodeAt(0)); return new Type(b.buffer); };
+// Nombres du fichier : ecart avec le point d'avant (0, -1, 1, -2, 2...). Ca se compresse
+// bien mieux pendant le telechargement. Sur deux octets : tous les faibles, puis tous les forts.
+function numbers(text, Type) {
+  const raw = atob(text), wide = Type.BYTES_PER_ELEMENT === 2, n = wide ? raw.length / 2 : raw.length, out = new Type(n), last = [0, 0, 0];
+  for (let i = 0; i < n; i++) {
+    const z = wide ? raw.charCodeAt(i) | raw.charCodeAt(n + i) << 8 : raw.charCodeAt(i);
+    out[i] = last[i % 3] += z & 1 ? -(z + 1) / 2 : z / 2;
+  }
+  return out;
+}
 
 // ===== Matiere unique : la couleur, le motif et la brillance sont dans les sommets =====
 const NOISE = `varying vec3 wp;varying vec3 wn;varying vec3 vTint;varying vec3 vMat;
@@ -115,12 +124,14 @@ export async function loadKit(data, images) {
   const grime = images.map(map => new T.MeshStandardMaterial({ map, transparent: true, vertexColors: true, roughness: .95, polygonOffset: true, polygonOffsetFactor: -1, depthWrite: false }));
 
   const meshes = {};
-  for (const [id, m] of Object.entries(data.meshes)) {
-    if (m.of) continue;
-    meshes[id] = { p: Float32Array.from(bytes(m.v, Int16Array), x => x / 4000), n: Float32Array.from(bytes(m.n, Int8Array), x => x / 127), c: bytes(m.c, Uint8Array), f: bytes(m.f, Uint16Array) };
+  function add(list = {}) {
+    for (const [id, m] of Object.entries(list)) {
+      if (meshes[id]) continue;
+      const shape = m.of ? meshes[m.of] : { p: Float32Array.from(numbers(m.v, Int16Array), x => x / 2000), n: Float32Array.from(numbers(m.n, Int8Array), x => x / 127), f: numbers(m.f, Uint16Array) };
+      meshes[id] = { ...shape, c: numbers(m.c, Uint8Array) }; // of : autres couleurs d'une forme deja connue
+    }
   }
-  // autres couleurs d'un maillage deja connu (skins, capes)
-  for (const [id, m] of Object.entries(data.meshes)) if (m.of) meshes[id] = { ...meshes[m.of], c: bytes(m.c, Uint8Array) };
+  add(data.meshes);
   const M = new T.Matrix4(), V = new T.Vector3(), R = new T.Matrix3();
   function matrix(p) {
     const r = data.rots[p[12]];
@@ -204,5 +215,5 @@ export async function loadKit(data, images) {
     }
     return o;
   }
-  return { bake, build, solid };
+  return { add, bake, build, solid };
 }

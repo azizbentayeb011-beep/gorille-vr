@@ -19,7 +19,7 @@ local TRAIN_APPROACH = 0.5 -- un train mobile avance de 0.5 stud par stud couru
 local TRAIN_WAKE = 200 -- il demarre quand le joueur est a cette distance
 local HALF_WIDTH = { train = 4, ramp = 4, low = 4, high = 4 }
 
--- opts : rng() -> [0,1[ ; durations = {repel=..}; boards = nombre de skates
+-- opts : rng() -> [0,1[ ; boards = nombre de skates
 function Sim.new(config, opts)
     local self = setmetatable({}, Sim)
     self.cfg = config
@@ -36,7 +36,6 @@ function Sim.new(config, opts)
     self.lane, self.x, self.y, self.vy = 0, 0, 0, 0
     self.grounded, self.sinceGround, self.jumpBuffer = true, 0, 0
     self.roll, self.invuln, self.stumble, self.board = 0, 0, 0, 0
-    self.powers = { repel = 0, sneakers = 0, slow = 0, jet = 0 }
     self.dead = false
 
     self.obstacles, self.pickups, self.events = {}, {}, {}
@@ -48,7 +47,6 @@ function Sim.new(config, opts)
     self.pathLog = {} -- { z, lane, kind } (sert aux tests)
     self.busy = { [-1] = 0, [0] = 0, [1] = 0 }
     self.rowZ, self.nextRow = 0, 150
-    self.nextPower = 350
     self:generate()
     return self
 end
@@ -76,9 +74,9 @@ function Sim:addObstacle(kind, lane, z, len, bottom, top, extra)
     return o
 end
 
-function Sim:addPickup(kind, lane, z, y, power)
+function Sim:addPickup(kind, lane, z, y)
     self.nextId += 1
-    local p = { id = self.nextId, kind = kind, lane = lane, z = z, y = y, power = power, push = 0 }
+    local p = { id = self.nextId, kind = kind, lane = lane, z = z, y = y }
     table.insert(self.pickups, p)
     self:emit("spawn", p)
 end
@@ -204,12 +202,6 @@ function Sim:generateRow()
             end
         end
     end
-    if z >= self.nextPower then
-        local powers = self.cfg.POWERS
-        self:addPickup("power", path, (prev + z) / 2, 3, powers[1 + math.floor(rng() * #powers)].Id)
-        self.nextPower = z + 500 + rng() * 400
-    end
-
     self.rowZ = z
     self.nextRow = z + math.max(55, self.cruise * 1.05)
 end
@@ -233,7 +225,7 @@ function Sim:jump()
 end
 
 function Sim:slide()
-    if self.dead or self.powers.jet > 0 then
+    if self.dead then
         return
     end
     self.roll = self.cfg.ROLL_TIME
@@ -382,14 +374,6 @@ function Sim:checkObstacles(prevZ)
     end
 end
 
-function Sim:takePower(p)
-    self.powers[p.power] = self.durations[p.power]
-    self:emit("power", p)
-    if p.power == "jet" then
-        self.roll, self.grounded = 0, false
-    end
-end
-
 -- Toucher une piece arrete le minuteur et finit la course
 function Sim:touchCoin(p)
     if self.invuln > 0 then
@@ -406,27 +390,14 @@ function Sim:touchCoin(p)
     end
 end
 
-function Sim:checkPickups(prevZ, dt)
+function Sim:checkPickups(prevZ)
     local height = if self.roll > 0 then ROLL_HEIGHT else STAND_HEIGHT
     local touched
     for i = #self.pickups, 1, -1 do
         local p = self.pickups[i]
         local side = math.abs(p.lane * self.cfg.LANE_WIDTH - self.x)
-        if p.push > 0 then
-            -- repoussee par l'anti-aimant : elle s'envole, sans danger
-            p.push += dt * 4
-            if p.push >= 1 then
-                self:removePickup(i)
-            end
-        elseif p.z < self.z - 15 then
+        if p.z < self.z - 15 then
             self:removePickup(i)
-        elseif p.kind == "power" then
-            if p.z >= prevZ - 2.5 and p.z <= self.z + 2.5 and side < 3.2 and math.abs(p.y - self.y - 2.5) < 3.8 then
-                self:removePickup(i)
-                self:takePower(p)
-            end
-        elseif self.powers.repel > 0 and p.z < self.z + 45 and p.z > self.z then
-            p.push = dt
         elseif
             p.z >= prevZ - COIN_RADIUS
             and p.z <= self.z + COIN_RADIUS
@@ -450,7 +421,7 @@ function Sim:tick(dt)
         self.clean += dt
     end
     self.cruise = math.min(c.MAX_SPEED, c.START_SPEED + self.time * c.ACCEL)
-    self.speed = self.cruise * (if self.powers.slow > 0 then c.SLOW_FACTOR else 1)
+    self.speed = self.cruise
     local prevZ = self.z
     self.z += self.speed * dt
 
@@ -469,43 +440,30 @@ function Sim:tick(dt)
             self:emit("boardEnd")
         end
     end
-    local flying = self.powers.jet > 0
-    for id, left in self.powers do
-        self.powers[id] = math.max(0, left - dt)
-    end
 
-    if flying then
-        self.vy = 0
-        self.y += (c.JET_HEIGHT - self.y) * math.min(1, dt * 5)
-        self.grounded, self.sinceGround = false, 1
-        if self.powers.jet <= 0 then
-            self.invuln = 2.5 -- le temps d'atterrir tranquillement
+    self.vy -= c.GRAVITY * dt
+    self.y += self.vy * dt
+    local floor = self:floor()
+    if self.y <= floor and self.vy <= 0 then
+        if not self.grounded then
+            self:emit("land")
         end
+        self.y, self.vy = floor, 0
+        self.grounded, self.sinceGround = true, 0
     else
-        self.vy -= c.GRAVITY * dt
-        self.y += self.vy * dt
-        local floor = self:floor()
-        if self.y <= floor and self.vy <= 0 then
-            if not self.grounded then
-                self:emit("land")
-            end
-            self.y, self.vy = floor, 0
-            self.grounded, self.sinceGround = true, 0
-        else
-            self.grounded = false
-            self.sinceGround += dt
-        end
-        if self.jumpBuffer > 0 and self.sinceGround < 0.08 then
-            self.vy = if self.powers.sneakers > 0 then c.SUPER_JUMP else c.JUMP
-            self.jumpBuffer, self.roll = 0, 0
-            self.grounded, self.sinceGround = false, 1
-            self:emit("jump")
-        end
-        self:checkObstacles(prevZ)
+        self.grounded = false
+        self.sinceGround += dt
     end
+    if self.jumpBuffer > 0 and self.sinceGround < 0.08 then
+        self.vy = c.JUMP
+        self.jumpBuffer, self.roll = 0, 0
+        self.grounded, self.sinceGround = false, 1
+        self:emit("jump")
+    end
+    self:checkObstacles(prevZ)
 
     if not self.dead then
-        self:checkPickups(prevZ, dt)
+        self:checkPickups(prevZ)
     end
 end
 

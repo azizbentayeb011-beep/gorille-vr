@@ -26,8 +26,7 @@ end
 function Moves:update(human, dt, sim, mode, gravity)
     self.time += dt
     local menu = mode == "menu"
-    local flying = sim.powers.jet > 0
-    local boarding = sim.board > 0 and not flying
+    local boarding = sim.board > 0
     local gap = if menu or sim.dead then 0 else sim.lane * 9 - sim.viewX
 
     -- inclinaison : douce, sans rebond
@@ -39,7 +38,7 @@ function Moves:update(human, dt, sim, mode, gravity)
     self.dash += (math.clamp(gap / 9, -1, 1) - self.dash) * (1 - math.exp(-dt * 12))
 
     -- figures
-    local airborne = not (menu or sim.dead or flying or sim.grounded)
+    local airborne = not (menu or sim.dead or sim.grounded)
     if airborne and not self.airborne then
         self.air, self.turn, self.trick = 0, 0, nil
         if sim.vy > 20 then
@@ -81,8 +80,6 @@ function Moves:update(human, dt, sim, mode, gravity)
         state, target = "menu", POSES.idle(self.time)
     elseif sim.dead then
         state, target, rate = "dead", POSES.down, 9
-    elseif flying then
-        state, target, rate = "fly", POSES.fly(self.time), 9
     elseif sim.roll > 0 then
         state, target, rate = "roll", if boarding then POSES.crouch else POSES.slide, 24
     elseif airborne then

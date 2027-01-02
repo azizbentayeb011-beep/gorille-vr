@@ -163,8 +163,8 @@ end
 local BASE = {
     cartoon = true, handSize = 1.35,
     -- longueur des membres par rapport a un adulte (voir Human)
-    long = { spine = 0.82, arm = 0.84, fore = 0.84, thigh = 0.74, shin = 0.74 },
-    scale = 0.72, girth = 1.2, shoulders = 1.02, headSize = 1.6, young = true, hood = true, plain = true,
+    long = { spine = 0.82, arm = 0.84, fore = 0.84, thigh = 0.8, shin = 0.8 },
+    scale = 0.98, girth = 1.3, shoulders = 1.08, headSize = 1.48, young = true, hood = true, plain = true,
     topWide = 1.14, pantsWide = 1.08, shoeSize = 1.45,
     skin = C(178, 112, 70), hair = C(44, 28, 24), mask = C(17, 17, 20), trim = C(62, 63, 70), eyes = C(92, 50, 28),
     -- tenue full noir : seuls de petits ecarts de noir dessinent les details

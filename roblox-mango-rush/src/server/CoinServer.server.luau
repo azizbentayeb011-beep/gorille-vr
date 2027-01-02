@@ -45,15 +45,11 @@ local introSeen = remote("RemoteEvent", "IntroSeen")
 local profiles = {} -- [player] = { data, canSave, dirty, runStart, busy }
 
 local function newData()
-    local levels = {}
-    for _, power in Config.POWERS do
-        levels[power.Id] = 0
-    end
-    return { Coins = 0, BestTime = 0, Boards = Config.START_BOARDS, Levels = levels, Intro = false, Owned = { ninja = true }, Skin = "ninja", Gifts = {}, Received = { Coins = 0, Boards = 0 } }
+    return { Coins = 0, BestTime = 0, Boards = Config.START_BOARDS, Intro = false, Owned = { ninja = true }, Skin = "ninja", Gifts = {}, Received = { Coins = 0, Boards = 0 } }
 end
 
--- anciens noms des bonus dans les sauvegardes
-local OLD_IDS = { repel = "magnet", slow = "double", sneakers = "sneakers", jet = "jet" }
+-- les bonus n'existent plus : ce qui a ete depense pour eux est rendu
+local OLD_PRICES = { repel = 250, magnet = 250, slow = 250, double = 250, sneakers = 250, jet = 400 }
 
 local function readSave(saved)
     local data = newData()
@@ -80,9 +76,8 @@ local function readSave(saved)
                 data[kind] = saved[kind]
             end
         end
-        for id in data.Levels do
-            local levels = saved.Levels or {}
-            data.Levels[id] = math.clamp(tonumber(levels[id] or levels[OLD_IDS[id]]) or 0, 0, Config.MAX_LEVEL)
+        for id, level in if type(saved.Levels) == "table" then saved.Levels else {} do
+            data.Coins += (OLD_PRICES[id] or 0) * (2 ^ math.clamp(tonumber(level) or 0, 0, 5) - 1)
         end
     end
     return data
@@ -358,11 +353,9 @@ buy.OnServerInvoke = function(player, id)
         return nil
     end
     local data = profile.data
-    local price
     if id == "board" then
-        price = Config.BOARD_PRICE
-        if data.Coins >= price then
-            data.Coins -= price
+        if data.Coins >= Config.BOARD_PRICE then
+            data.Coins -= Config.BOARD_PRICE
             data.Boards += 1
             profile.dirty = true
         end
@@ -373,17 +366,6 @@ buy.OnServerInvoke = function(player, id)
             data.Owned[id] = true
             data[kind] = id
             profile.dirty = true
-        end
-    else
-        for _, power in Config.POWERS do
-            if power.Id == id and data.Levels[id] < Config.MAX_LEVEL then
-                price = Config.upgradePrice(power, data.Levels[id])
-                if data.Coins >= price then
-                    data.Coins -= price
-                    data.Levels[id] += 1
-                    profile.dirty = true
-                end
-            end
         end
     end
     refreshStats(player, profile)

@@ -38,8 +38,6 @@ Pour tester la sauvegarde et le classement dans Studio, publie le jeu, puis acti
 - Percuter un obstacle de face : perdu. Cogner un cote : tu trebuches, et si tu
   recommences dans les 6 secondes, le gardien t'attrape.
 - Les rampes jaunes menent sur le toit des trains.
-- Bonus : anti-aimant (repousse les pieces), super baskets, ralenti, jetpack. Ils durent plus longtemps si tu
-  les ameliores dans la boutique.
 - Le skate te sauve une fois (piece ou choc) pendant 30 secondes. Tu en as 3 au depart.
 
 ## Graphismes
@@ -63,13 +61,14 @@ durees...). Le decor est dans **StarterPlayer** -> **StarterPlayerScripts** ->
 ## Pour les developpeurs
 
 - `src/shared/Sim.luau` : toute la logique, sans aucun objet Roblox.
-- Boutique : onglets Bonus, Capes et Skins. Les prix sont dans `Config.luau`
+- Boutique : onglets Skate, Capes et Skins. Les prix sont dans `Config.luau`
   (`CAPES`, `SKINS`), les couleurs dans `src/client/Looks.luau`.
 - Createur : le compte Roblox qui publie le jeu a l'etiquette "Creator" au-dessus
   de la tete et la cape Creator. Le serveur verifie, personne d'autre ne peut l'avoir.
-- Menu Creator : touche F2, seulement pour le createur. Il cherche un pseudo et offre
+- Menu Creator : touche F2 ou bouton vert de l'accueil (telephone), seulement pour le createur. Il cherche un pseudo et offre
   (ou reprend) capes, skins, pieces et skates, meme si le joueur est absent. La cape CC,
   pour ceux qui font des lives et des videos, ne s'obtient que par ce menu.
+- `src/first` : ecran de chargement, affiche avant le reste du jeu.
 - `src/client` : affichage, commandes, camera. `src/server` : pieces, boutique, sauvegarde.
 - Tests : `luau tests/sim.test.luau` (un robot verifie que les pistes sont franchissables).
 - Apres une modification dans `src` : `rojo build -o CoinRunner.rbxlx`.
@@ -78,7 +77,8 @@ durees...). Le decor est dans **StarterPlayer** -> **StarterPlayerScripts** ->
 
 Le dossier `web/` contient le meme jeu pour navigateur (ordinateur et telephone), fait avec three.js.
 `sim.js` est la copie exacte de `src/shared/Sim.luau` : si tu changes l'un, change l'autre.
-`world.json` contient le decor et le personnage exportes depuis le code Roblox.
+`world.json` contient le decor et le personnage exportes depuis le code Roblox ; `tenues/` contient les autres
+skins et capes, charges seulement quand on en a besoin. `three.min.js` est three.js 0.188 reduit a ce que le jeu utilise.
 Les pieces y sont gardees dans le navigateur. Le classement (`classement.js`) utilise la base de donnees de la page
 publiee sur claude.ai ; ouvert ailleurs, le jeu marche mais sans classement.
 Pour le lancer chez toi : `npx serve web`.

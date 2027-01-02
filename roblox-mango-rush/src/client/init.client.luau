@@ -22,28 +22,31 @@ local Intro = require(script:WaitForChild("Intro"))
 local player = Players.LocalPlayer
 local remotes = ReplicatedStorage:WaitForChild("CoinRemotes")
 
+-- avance la barre de l'ecran de chargement (voir src/first)
+local function progress(part)
+    player:SetAttribute("CoinLoading", part)
+end
+progress(0.15)
+
 local mode = "menu" -- "menu" (aussi pendant le chargement), "intro", "run", "pause", "over"
 local intro -- le film en cours, seulement la toute premiere fois
-local state = { Coins = 0, BestTime = 0, Boards = 0, Levels = { repel = 0, sneakers = 0, slow = 0, jet = 0 } }
+local state = { Coins = 0, BestTime = 0, Boards = 0 }
 local hud
 
 local function newSim()
     local rng = Random.new()
-    local durations = {}
-    for _, power in Config.POWERS do
-        durations[power.Id] = Config.duration(power, state.Levels[power.Id])
-    end
     return Sim.new(Config, {
         rng = function()
             return rng:NextNumber() * 0.999999 -- toujours < 1
         end,
-        durations = durations,
         boards = state.Boards,
     })
 end
 
 local sim = newSim()
-local world = World.new(Config, sim, UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled)
+local world = World.new(Config, sim, UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled, function(part)
+    progress(0.15 + 0.5 * part)
+end)
 local runner = Runner.new(world.folder)
 
 -- ===== Sons (fournis avec Roblox) =====
@@ -206,7 +209,7 @@ local function useBoard()
     end
 end
 
--- Menu F2, seulement pour le createur (le serveur verifie aussi)
+-- Menu Creator (F2, ou le bouton du menu), seulement pour le createur (le serveur verifie aussi)
 local function closeAdmin()
     if hud.screens.admin.Visible then
         hud:show(if mode == "pause" or mode == "over" then mode else "menu")
@@ -262,6 +265,7 @@ hud = Hud.new(player:WaitForChild("PlayerGui"), Config, {
         end
     end,
     closeAdmin = closeAdmin,
+    openAdmin = toggleAdmin,
     admin = function(...)
         local ok, result = pcall(remotes.Admin.InvokeServer, remotes.Admin, ...)
         return ok and result or nil
@@ -396,11 +400,6 @@ UserInputService.WindowFocusReleased:Connect(pause)
 GuiService.MenuOpened:Connect(pause)
 
 -- ===== Evenements de la course =====
-local POWER_NAMES = {}
-for _, power in Config.POWERS do
-    POWER_NAMES[power.Id] = power.Icon .. " " .. power.Name .. " !"
-end
-
 local function handle(event)
     local kind, obj = event.kind, event.obj
     if kind == "spawn" then
@@ -420,9 +419,6 @@ local function handle(event)
             playSound("land", 0.7 + math.random() * 0.06) -- grave et doux
         end
         runner:effect("land")
-    elseif kind == "power" then
-        playSound("power", 0.7)
-        hud:say(POWER_NAMES[obj.power])
     elseif kind == "jump" or kind == "roll" then
         if not playCustom(kind) then
             playSound(kind, 0.95 + math.random() * 0.1)
@@ -562,12 +558,14 @@ end
 local loaded = pcall(function()
     setState(remotes.GetState:InvokeServer())
 end)
+progress(0.75)
+-- attend que le personnage soit construit (12 secondes au plus)
+local limit = os.clock() + 12
+while not runner.human.ready and os.clock() < limit do
+    task.wait()
+end
+progress(1)
 if loaded and state.Intro == false then
-    -- attend que le personnage soit construit (10 secondes au plus)
-    local limit = os.clock() + 10
-    while not runner.human.ready and os.clock() < limit do
-        task.wait()
-    end
     startIntro()
 else
     hud:show("menu")
