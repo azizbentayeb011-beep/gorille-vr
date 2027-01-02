@@ -181,14 +181,14 @@ async function start() {
     wear('skin', 'body', skinId, data.runner.items);
     wear('cape', 'cape', cape, []);
   }
-  // etiquettes au-dessus de la tete : Creator (createur du jeu) et CC (cape CC)
-  const makeTag = (word, crowned, from, to) => {
+  // etiquettes au-dessus de la tete : Creator (createur du jeu) et Content Creator (cape CC)
+  const makeTag = (word, width, scale, turn, from, to) => {
     const c = document.createElement('canvas'), g = c.getContext('2d');
-    c.width = 1024; c.height = 352;
-    g.font = `${crowned ? 170 : 250}px Titre,Texte,sans-serif`;
+    c.width = width; c.height = 352;
+    g.font = '170px Titre,Texte,sans-serif';
     g.textBaseline = 'middle';
     g.lineJoin = 'round';
-    const room = crowned ? 205 : 0, w = g.measureText(word).width, left = (1024 - w - room) / 2, x = left + room;
+    const room = 205, w = g.measureText(word).width, left = (width - w - room) / 2, x = left + room;
     const crown = new Path2D('M-82 62h164l20-122-54 40-48-78-48 78-54-40z');
     const shade = (from, to, a, b) => { const k = g.createLinearGradient(0, a, 0, b); k.addColorStop(.15, from); k.addColorStop(.85, to); return k; };
     // dessin : ombre epaisse vers le bas, gros contour noir, couleur, reflet
@@ -199,27 +199,25 @@ async function start() {
       fill();
     };
     g.translate(0, 176);
-    g.translate(512, 0); g.rotate(-.05); g.translate(-512, 0);
+    g.translate(width / 2, 0); g.rotate(turn); g.translate(-width / 2, 0);
     draw(() => g.strokeText(word, x, 6), () => g.fillText(word, x, 6));
-    if (crowned) {
     g.save();
     g.translate(left + 92, 0);
-    g.rotate(-.2);
+    g.rotate(turn * 4);
     draw(() => g.stroke(crown), () => g.fill(crown));
     for (const [cx, cy, color] of [[-44, 30, '#ff4c8c'], [0, 24, '#2ca8ff'], [44, 30, '#ff4c8c']]) { // pierres
       g.beginPath(); g.arc(cx, cy, 15, 0, 7); g.lineWidth = 9; g.strokeStyle = '#0e0a14'; g.fillStyle = color; g.stroke(); g.fill();
     }
     g.restore();
-    }
     const map = new T.CanvasTexture(c);
     map.colorSpace = T.SRGBColorSpace;
     const s = new T.Sprite(new T.SpriteMaterial({ map, toneMapped: false, fog: false, depthWrite: false }));
-    s.scale.set(4.4, 4.4 * 352 / 1024, 1);
+    s.scale.set(scale, scale * 352 / width, 1);
     s.visible = false;
     scene.add(s);
     return s;
   };
-  const creatorTag = makeTag('Creator', true, '#ffec46', '#ff7a2c'), ccTag = makeTag('CC', false, '#a4ff7a', '#14c83c');
+  const creatorTag = makeTag('Creator', 1024, 4.4, -.05, '#ffec46', '#ff7a2c'), ccTag = makeTag('Content Creator', 1800, 7.6, 0, '#a4ff7a', '#14c83c');
   // Seul le proprietaire de la page est le createur : c'est Claude qui le dit, pas le joueur
   (async () => {
     const user = await window.claude?.use('user');
@@ -727,7 +725,7 @@ async function start() {
       camera.fov = portrait ? 70 : 50;
       camH = camX = 0;
       camera.position.set(Math.sin(a) * 14, 4.2, z + Math.cos(a) * 14);
-      camera.lookAt(0, 2, z);
+      camera.lookAt(0, portrait ? 2 : 2.8, z);
       if (!$('boutique').hidden && tab !== 'board') { // le personnage a cote de la fenetre
         const side = portrait ? 0 : 3.6 * Math.min(1.3, innerWidth / innerHeight / 1.78);
         camera.position.set(side, 3.6, z + (portrait ? 12.5 : 9.5));

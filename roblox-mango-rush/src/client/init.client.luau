@@ -105,7 +105,7 @@ local tried = {}
 local function dress()
     local cape = tried.Cape or state.Cape or ""
     runner:wear(tried.Skin or state.Skin or "ninja", cape)
-    runner:setTag(if cape == "cc" then "CC" elseif state.Creator then "Creator" else nil)
+    runner:setTag(if cape == "cc" then "Content Creator" elseif state.Creator then "Creator" else nil)
 end
 
 local function setState(data)

@@ -140,7 +140,7 @@ function Runner:wear(skin, cape)
     end
 end
 
--- Etiquette au-dessus de la tete : "Creator" (createur du jeu), "CC" (cape CC) ou rien
+-- Etiquette au-dessus de la tete : "Creator" (createur du jeu), "Content Creator" (cape CC) ou rien
 function Runner:setTag(kind)
     if kind == self.tagKind then
         return
@@ -156,7 +156,9 @@ function Runner:setTag(kind)
         anchor.Parent = self.parent
         local gui = Instance.new("BillboardGui")
         gui.Name = kind
-        gui.Size = UDim2.fromScale(4.4, 1.3)
+        local cc = kind == "Content Creator" -- en vert, plus long et bien droit
+        local turn = if cc then 0 else -3
+        gui.Size = UDim2.fromScale(if cc then 7.6 else 4.4, if cc then 1.5 else 1.3)
         gui.LightInfluence = 0
         gui.Adornee = anchor
         -- facon dessin anime : ombre noire epaisse, gros contour, degrade jaune-orange
@@ -173,17 +175,14 @@ function Runner:setTag(kind)
             t.Parent = gui
             return t
         end
-        local cc = kind == "CC"
-        local size, x = UDim2.fromScale(if cc then 1 else 0.72, if cc then 0.95 else 0.8), if cc then 0 else 0.26
-        text(kind, size, UDim2.fromScale(x, 0.17), C(14, 10, 20), -3)
-        local front = text(kind, size, UDim2.fromScale(x, 0.1), C(255, 255, 255), -3)
+        local size, x = UDim2.fromScale(if cc then 0.8 else 0.72, 0.8), if cc then 0.18 else 0.26
+        text(kind, size, UDim2.fromScale(x, 0.17), C(14, 10, 20), turn)
+        local front = text(kind, size, UDim2.fromScale(x, 0.1), C(255, 255, 255), turn)
         local fade = Instance.new("UIGradient")
         fade.Color = if cc then ColorSequence.new(C(150, 255, 120), C(24, 200, 60)) else ColorSequence.new(C(255, 236, 70), C(255, 110, 44))
         fade.Rotation = 90
         fade.Parent = front
-        if not cc then
-            text("👑", UDim2.fromScale(0.28, 0.9), UDim2.fromScale(0, 0.03), C(255, 255, 255), -12)
-        end
+        text("👑", UDim2.fromScale(if cc then 0.18 else 0.28, 0.9), UDim2.fromScale(0, 0.03), C(255, 255, 255), turn * 4)
         gui.Parent = anchor
         self.tag = anchor
     end
