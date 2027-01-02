@@ -3,17 +3,17 @@ const BUMP_GRACE = .7; // secondes ou un meme choc ne compte pas deux fois
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 
 export const Config = {
-  LANE_WIDTH: 9, VIEW: 450, START_SPEED: 45, MAX_SPEED: 125, ACCEL: 1,
+  LANE_WIDTH: 9, VIEW: 450, START_SPEED: 45, MAX_SPEED: 150, ACCEL: 1.5,
   // modes de jeu : copie de Config.luau
-  BARRIERS: .4, HURDLES: .8,
+  BARRIERS: .4, HURDLES: .8, HARD: .2,
   MODES: [
     { id: 'normal', name: 'Normal', info: 'De plus en plus vite' },
-    { id: 'lave', name: 'Sol en lave', info: 'Reste sur les trains !', LAVA: true, MAX_SPEED: 105, ACCEL: .8 },
-    { id: 'blitz', name: 'Blitz', info: 'Très vite dès le départ', START_SPEED: 80, MAX_SPEED: 140, ACCEL: 1.3 },
-    { id: 'impossible', name: 'Impossible', info: 'À fond, des pièces partout', START_SPEED: 110, MAX_SPEED: 150, BARRIERS: .3, HURDLES: 1, WALL: 1, DENSE: true },
+    { id: 'lave', name: 'Sol en lave', info: 'Reste sur les trains !', LAVA: true, MAX_SPEED: 120, ACCEL: 1.1 },
+    { id: 'blitz', name: 'Blitz', info: 'Très vite dès le départ', START_SPEED: 80, MAX_SPEED: 160, ACCEL: 1.8, HARD: .3 },
+    { id: 'impossible', name: 'Impossible', info: 'À fond, des pièces partout', START_SPEED: 110, MAX_SPEED: 165, ACCEL: 1.6, HARD: .35, BARRIERS: .3, HURDLES: 1, WALL: 1, DENSE: true },
   ],
   LANE_CHANGE_SPEED: 64, GRAVITY: 122, JUMP: 43, ROLL_TIME: 0.6,
-  TRAIN_HEIGHT: 11, LAVA_LEVEL: .6, CAR_LENGTH: 40, RAMP_LENGTH: 16, LOW_TOP: 3.5, HIGH_BOTTOM: 3.2, HIGH_TOP: 5.7, BARRIER_LENGTH: 1.4,
+  TRAIN_HEIGHT: 11, LAVA_LEVEL: .6, LAVA_BOUNCES: 2, LAVA_JUMP: 61, CAR_LENGTH: 40, RAMP_LENGTH: 16, LOW_TOP: 3.5, HIGH_BOTTOM: 3.2, HIGH_TOP: 5.7, BARRIER_LENGTH: 1.4,
   COINS_PER_SECOND: 5,
   // accessoires de la boutique (memes listes que Config.luau)
   CAPES: [
@@ -68,7 +68,7 @@ export class Sim {
       time: 0, clean: 0, stopped: false, z: 0, cruise: config.START_SPEED, speed: config.START_SPEED,
       lane: 0, x: 0, y: 0, vy: 0, grounded: true, sinceGround: 0, jumpBuffer: 0,
       roll: 0,
-      dead: false, bumped: null, passing: null, obstacles: [], pickups: [], events: [], nextId: 0, accumulator: 0,
+      dead: false, bumped: null, passing: null, warned: null, bounces: 0, rebound: false, obstacles: [], pickups: [], events: [], nextId: 0, accumulator: 0,
       path: 0, pathLog: [], busy: { '-1': 0, 0: 0, 1: 0 }, rowZ: 0, nextRow: 150,
     });
     if (config.LAVA) { // on part sur un toit
@@ -98,6 +98,14 @@ export class Sim {
     const c = this.cfg;
     if (this.rng() < 0.55) return this.addObstacle('low', lane, z, c.BARRIER_LENGTH, base, base + c.LOW_TOP, { base });
     return this.addObstacle('high', lane, z, c.BARRIER_LENGTH, base + c.HIGH_BOTTOM, base + c.HIGH_TOP, { base });
+  }
+  // part des obstacles difficiles : elle monte avec la distance
+  hardness(z) { return z < 300 ? 0 : Math.min(.7, this.cfg.HARD + z / 9000); }
+  // barriere sur toute la largeur : changer de couloir ne sert a rien
+  addBarrierWall(path, z) {
+    const { kind, len, bottom, top } = this.addBarrier(path, z);
+    for (let lane = -1; lane <= 1; lane++) if (lane !== path && this.busy[lane] + this.cruise * .55 <= z) this.addObstacle(kind, lane, z, len, bottom, top, { base: 0 });
+    return kind;
   }
   addCoinHurdle(lane, z) {
     const around = this.cfg.DENSE ? [-4, 0, 4] : [0]; // mode dense : trois rangees au lieu d'une
@@ -148,8 +156,8 @@ export class Sim {
     const path = this.path;
     this.addPlatform(path, start, Math.ceil(speed * (1.7 + rng() * 1.7) / size));
     finish = this.busy[path];
-    for (; d <= finish - speed * 1.05; d += Math.max(36, speed * .95)) {
-      const [kind, z] = this.addRoofHurdle(path, d, .35);
+    for (; d <= finish - speed * 1.05; d += Math.max(36, speed * (.95 - this.hardness(d) * .15))) {
+      const [kind, z] = this.addRoofHurdle(path, d, .35 + this.hardness(d) * .6);
       this.pathLog.push({ z, lane: path, kind });
     }
     for (let lane = -1; lane <= 1; lane++) { // les autres trains
@@ -172,7 +180,7 @@ export class Sim {
       this.addObstacle('train', lane, z, len, 0, H, { cars, color });
       this.addRoofCoins(lane, z, len);
       this.busy[lane] = z + len;
-    } else if (r < 0.65 && z > 700) {
+    } else if (r < .55 + this.hardness(z) * .4 && z > 500) {
       this.addObstacle('train', lane, z, len, 0, H, { cars, color, moving: true });
       this.busy[lane] = z + len + TRAIN_WAKE * TRAIN_APPROACH + 10;
     } else {
@@ -182,21 +190,24 @@ export class Sim {
     }
   }
   generateRow() {
-    const prev = this.rowZ, z = this.nextRow, rng = this.rng;
+    const prev = this.rowZ, rng = this.rng;
+    let z = this.nextRow;
     // 1. Le couloir sur : il ne bouge que vers un couloir libre
     const oldPath = this.path;
     const options = [oldPath - 1, oldPath + 1].filter(l => l >= -1 && l <= 1 && this.busy[l] <= prev + 6);
     if (options.length && rng() < 0.5) this.path = options[Math.floor(rng() * options.length)];
     const path = this.path;
     let kind = 'none', from = z;
+    const hard = rng() < this.hardness(z), double = hard && rng() < .5;
     const choice = rng();
-    if (choice < this.cfg.BARRIERS) kind = this.addBarrier(path, z).kind;
+    if (hard) kind = this.addBarrierWall(path, z);
+    else if (choice < this.cfg.BARRIERS) kind = this.addBarrier(path, z).kind;
     else if (choice < this.cfg.HURDLES) [kind, from] = this.addCoinHurdle(path, z);
     this.pathLog.push({ z: from, lane: path, kind });
     const busy = { ...this.busy };
     // 2. Les autres couloirs (le milieu d'abord)
     for (const lane of [0, -1, 1]) {
-      if (lane !== path && this.busy[lane] + this.cruise * 0.55 <= z) {
+      if (!hard && lane !== path && this.busy[lane] + this.cruise * 0.55 <= z) {
         const r = rng();
         const trapped = lane !== 0 && path === -lane && this.busy[0] > z;
         if (r < 0.5) this.addTrain(lane, z, trapped);
@@ -214,6 +225,10 @@ export class Sim {
           if (dense) this.addPickup('coin', lane, d, 5.1); // trop haut pour sauter par-dessus
         }
       }
+    }
+    if (double) { // une deuxieme barriere juste apres : il faut enchainer deux gestes
+      z += Math.max(44, this.cruise * .85);
+      this.pathLog.push({ z, lane: path, kind: this.addBarrierWall(path, z) });
     }
     this.rowZ = z;
     this.nextRow = z + Math.max(55, this.cruise * (dense ? .95 : 1.05));
@@ -261,7 +276,7 @@ export class Sim {
   }
   // Premier choc contre un train : on continue ; au deuxieme, perdu
   bump() {
-    if (this.bumped === null) { this.bumped = this.time; this.emit('bump'); return true; }
+    if (this.bumped === null) { this.bumped = this.warned = this.time; this.emit('bump'); return true; }
     return this.time - this.bumped < BUMP_GRACE;
   }
   // Choc de face pardonne : on se deporte dans un couloir libre, sinon on rebondit sur le toit
@@ -285,6 +300,7 @@ export class Sim {
     const height = this.roll > 0 ? ROLL_HEIGHT : STAND_HEIGHT;
     for (const o of this.obstacles) {
       const near = this.nearOf(o);
+      if (this.rebound && o.kind === 'train') continue;
       if (o === this.passing) { if (!this.touches(o, near)) this.passing = null; continue; }
       if (!this.touches(o, near)) continue;
       const blocked = o.kind === 'train' || o.kind === 'ramp'
@@ -323,7 +339,14 @@ export class Sim {
     for (const k of ['roll', 'jumpBuffer']) this[k] = Math.max(0, this[k] - dt);
     this.vy -= c.GRAVITY * dt;
     this.y += this.vy * dt;
-    if (c.LAVA && this.y <= c.LAVA_LEVEL) { this.die('lava'); return; }
+    if (c.LAVA && this.y <= c.LAVA_LEVEL) { // deux rebonds offerts, puis perdu
+      if (this.bounces >= c.LAVA_BOUNCES) { this.die('lava'); return; }
+      if (++this.bounces === c.LAVA_BOUNCES) this.warned = this.time;
+      this.rebound = true; // en remontant, on traverse les trains pour se poser dessus
+      this.y = c.LAVA_LEVEL + .01; this.vy = c.LAVA_JUMP;
+      this.grounded = false; this.sinceGround = 1; this.roll = 0;
+      this.emit('lavaBounce');
+    } else if (this.vy <= 0) this.rebound = false;
     const floor = this.floor();
     if (this.y <= floor && this.vy <= 0) {
       if (!this.grounded) this.emit('land');

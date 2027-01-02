@@ -1,4 +1,7 @@
 -- Lancer : luau tests/sim.test.luau   (depuis roblox-mango-rush)
+-- Plus vite, en 4 parts a lancer en meme temps : luau tests/sim.test.luau -a 1 4   (puis 2 4, 3 4, 4 4)
+local part, parts = ...
+part, parts = tonumber(part) or 1, tonumber(parts) or 1
 local Config = require("../src/shared/Config")
 local Sim = require("../src/shared/Sim")
 
@@ -20,8 +23,12 @@ local function run(sim, seconds, dt)
     end
 end
 
-local count = 0
+local count, seen = 0, 0
 local function test(name, fn)
+    seen += 1
+    if seen % parts ~= part % parts then
+        return
+    end
     local ok, err = pcall(fn)
     if not ok then
         error("ECHEC " .. name .. " : " .. tostring(err), 0)
@@ -226,13 +233,45 @@ test("sol en lave : on part sur un train, la lave tue, tomber d'un toit aussi", 
         s = newSim(seed, Lave); run(s, 20); assert(s.dead)
     end
     s = newSim(2, Lave); s.obstacles, s.pickups, s.nextRow = {}, {}, math.huge
-    run(s, 1); assert(s.dead and s.deathReason == "lava" and not s.stopped)
+    local bounces = 0
+    while not s.dead and s.time < 10 do
+        s:step(1 / 60)
+        for _, e in s:drainEvents() do bounces += if e.kind == "lavaBounce" then 1 else 0 end
+    end
+    assert(bounces == 2 and s.deathReason == "lava" and not s.stopped, "deux rebonds, puis perdu")
+end)
+
+test("sol en lave : un rebond permet de remonter sur un train, devant ou a cote", function()
+    for lane = 0, 1 do
+        local s = newSim(2, Lave); s.obstacles, s.pickups, s.nextRow = {}, {}, math.huge
+        s:addPlatform(lane, 32, 6)
+        while s.bounces == 0 do s:step(1 / 60) end
+        s:move(lane); run(s, 1.2)
+        assert(not s.dead and s.y == Config.TRAIN_HEIGHT and s.grounded and s.bounces == 1 and not s.bumped, "couloir " .. lane)
+    end
 end)
 
 test("sol en lave : une piece arrete le minuteur sans tuer", function()
     local s = newSim(3, Lave); s.pickups = {}
     s:addPickup("coin", 0, 30, Config.TRAIN_HEIGHT + 2.5)
     run(s, 1); assert(s.stopped and not s.dead)
+end)
+
+test("obstacles difficiles : de plus en plus de murs et de doubles barrieres, dans tous les modes", function()
+    for i, mode in Config.MODES do
+        if mode.LAVA then continue end
+        local walls = { 0, 0 } -- au debut, puis loin
+        for seed = 1, 30 do
+            local s = newSim(seed, mode); s.cfg = setmetatable({ VIEW = 9000 }, { __index = mode }); s:generate()
+            local rows = {}
+            for _, o in s.obstacles do
+                if (o.base or -1) == 0 and (o.kind == "low" or o.kind == "high") then rows[o.z] = (rows[o.z] or 0) + 1 end
+            end
+            for z, n in rows do if n == 3 then walls[if z < 4500 then 1 else 2] += 1 end end
+        end
+        print("  murs de barrieres, " .. mode.Name .. " :", walls[1], "puis", walls[2])
+        assert(walls[1] > 60 and walls[2] > walls[1] * 1.2)
+    end
 end)
 
 -- Ce qui est pose sur les trains (barrieres et pieces) doit toujours pouvoir s'eviter

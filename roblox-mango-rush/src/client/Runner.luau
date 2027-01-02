@@ -94,7 +94,7 @@ function Runner:setTag(kind)
         gui.Name = kind
         local cc = kind == "Content Creator" -- en vert, plus long et bien droit
         local turn = if cc then 0 else -3
-        self.tagGui, self.tagWide, self.tagHigh = gui, if cc then 7.6 else 6.4, if cc then 1.5 else 1.9
+        self.tagGui, self.tagWide, self.tagHigh = gui, if cc then 7.6 else 5.2, if cc then 1.5 else 1.55
         gui.LightInfluence = 0
         gui.Adornee = anchor
         -- facon dessin anime : ombre noire epaisse, gros contour, degrade jaune-orange

@@ -37,6 +37,9 @@ function Sim.new(config, opts)
     self.roll = 0
     self.dead = false
     self.bumped = nil -- moment du premier choc contre un train : le suivant fait perdre
+    self.warned = nil -- moment ou l'ecran devient rouge : la prochaine faute fait perdre
+    self.bounces = 0 -- rebonds deja faits sur la lave
+    self.rebound = false -- en train de remonter : on traverse les trains pour se poser dessus
     self.passing = nil -- train que l'on est en train de contourner apres un choc de face
 
     self.obstacles, self.pickups, self.events = {}, {}, {}
@@ -96,6 +99,22 @@ function Sim:addBarrier(lane, z, base)
         return self:addObstacle("low", lane, z, c.BARRIER_LENGTH, base, base + c.LOW_TOP, { base = base })
     end
     return self:addObstacle("high", lane, z, c.BARRIER_LENGTH, base + c.HIGH_BOTTOM, base + c.HIGH_TOP, { base = base })
+end
+
+-- Part des obstacles difficiles : elle monte avec la distance
+function Sim:hardness(z)
+    return if z < 300 then 0 else math.min(0.7, self.cfg.HARD + z / 9000)
+end
+
+-- Barriere sur toute la largeur : tous les couloirs libres ont la meme, changer de couloir ne sert a rien
+function Sim:addBarrierWall(path, z)
+    local first = self:addBarrier(path, z)
+    for lane = -1, 1 do
+        if lane ~= path and self.busy[lane] + self.cruise * 0.55 <= z then
+            self:addObstacle(first.kind, lane, z, first.len, first.bottom, first.top, { base = 0 })
+        end
+    end
+    return first.kind
 end
 
 -- Pieces en travers du chemin : il faut sauter ou glisser, comme une barriere.
@@ -189,9 +208,9 @@ function Sim:generateLava()
     finish = self.busy[path]
     -- des pieces sur le toit, mais jamais pres du bord
     while d <= finish - speed * 1.05 do
-        local kind, from = self:addRoofHurdle(path, d, 0.35)
+        local kind, from = self:addRoofHurdle(path, d, 0.35 + self:hardness(d) * 0.6)
         table.insert(self.pathLog, { z = from, lane = path, kind = kind })
-        d += math.max(36, speed * 0.95)
+        d += math.max(36, speed * (0.95 - self:hardness(d) * 0.15))
     end
     -- les autres trains : souvent couverts de pieces, et ils s'arretent plus tot
     for lane = -1, 1 do
@@ -225,7 +244,7 @@ function Sim:addTrain(lane, z, onlyRamp)
         self:addObstacle("train", lane, z, len, 0, c.TRAIN_HEIGHT, { cars = cars, color = color })
         self:addRoofCoins(lane, z, len)
         self.busy[lane] = z + len
-    elseif r < 0.65 and z > 700 then
+    elseif r < 0.55 + self:hardness(z) * 0.4 and z > 500 then
         self:addObstacle("train", lane, z, len, 0, c.TRAIN_HEIGHT, { cars = cars, color = color, moving = true })
         -- il arrive de plus loin : ce qu'il traverse doit rester vide
         self.busy[lane] = z + len + TRAIN_WAKE * TRAIN_APPROACH + 10
@@ -254,8 +273,12 @@ function Sim:generateRow()
     local path = self.path
 
     local kind, from = "none", z
+    local hard = rng() < self:hardness(z)
+    local double = hard and rng() < 0.5
     local choice = rng()
-    if choice < self.cfg.BARRIERS then
+    if hard then
+        kind = self:addBarrierWall(path, z)
+    elseif choice < self.cfg.BARRIERS then
         kind = self:addBarrier(path, z).kind
     elseif choice < self.cfg.HURDLES then
         kind, from = self:addCoinHurdle(path, z)
@@ -267,7 +290,7 @@ function Sim:generateRow()
     -- 2. Les autres couloirs (le milieu d'abord)
     for _, lane in { 0, -1, 1 } do
         -- il faut le temps de retomber d'un toit avant l'obstacle suivant
-        if lane ~= path and self.busy[lane] + self.cruise * 0.55 <= z then
+        if not hard and lane ~= path and self.busy[lane] + self.cruise * 0.55 <= z then
             local r = rng()
             -- pas de cul-de-sac derriere un train au milieu
             local trapped = lane ~= 0 and path == -lane and self.busy[0] > z
@@ -298,6 +321,10 @@ function Sim:generateRow()
                 d += if dense then 4 else 6
             end
         end
+    end
+    if double then -- une deuxieme barriere juste apres : il faut enchainer deux gestes
+        z += math.max(44, self.cruise * 0.85)
+        table.insert(self.pathLog, { z = z, lane = path, kind = self:addBarrierWall(path, z) })
     end
     self.rowZ = z
     self.nextRow = z + math.max(55, self.cruise * (if dense then 0.95 else 1.05))
@@ -412,7 +439,7 @@ end
 -- Premier choc contre un train : on continue ; au deuxieme, perdu
 function Sim:bump()
     if not self.bumped then
-        self.bumped = self.time
+        self.bumped, self.warned = self.time, self.time
         self:emit("bump")
         return true
     end
@@ -453,7 +480,9 @@ function Sim:checkObstacles(prevZ)
     local height = if self.roll > 0 then ROLL_HEIGHT else STAND_HEIGHT
     for _, o in self.obstacles do
         local near = self:nearOf(o)
-        if o == self.passing then
+        if self.rebound and o.kind == "train" then
+            continue
+        elseif o == self.passing then
             if not self:touches(o, near) then
                 self.passing = nil
             end
@@ -527,8 +556,20 @@ function Sim:tick(dt)
     self.vy -= c.GRAVITY * dt
     self.y += self.vy * dt
     if c.LAVA and self.y <= c.LAVA_LEVEL then
-        self:die("lava")
-        return
+        if self.bounces >= c.LAVA_BOUNCES then
+            self:die("lava")
+            return
+        end
+        self.bounces += 1
+        if self.bounces == c.LAVA_BOUNCES then
+            self.warned = self.time
+        end
+        self.rebound = true
+        self.y, self.vy = c.LAVA_LEVEL + 0.01, c.LAVA_JUMP
+        self.grounded, self.sinceGround, self.roll = false, 1, 0
+        self:emit("lavaBounce")
+    elseif self.vy <= 0 then
+        self.rebound = false
     end
     local floor = self:floor()
     if self.y <= floor and self.vy <= 0 then

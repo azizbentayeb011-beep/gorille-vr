@@ -438,7 +438,6 @@ local function handle(event)
         end
         runner:effect("coin")
     elseif kind == "timerStop" then
-        hud:say("Pièce touchée ! Minuteur arrêté", 2)
     elseif kind == "land" then
         if not playCustom("land") then
             playSound("land", 0.7 + math.random() * 0.06) -- grave et doux
@@ -448,16 +447,17 @@ local function handle(event)
         if not playCustom(kind) then
             playSound(kind, 0.95 + math.random() * 0.1)
         end
+    elseif kind == "lavaBounce" then
+        playSound("jump", 0.8)
+        runner:effect("lava")
     elseif kind == "bump" then
         playSound("hit", 1.5)
-        hud:say("Attention ! Encore un choc et c'est perdu", 2.2)
     elseif kind == "stumble" then
         if not (sim.bumped and sim.time - sim.bumped < 0.1) then
             playSound("hit", 1.5)
-            hud:say("Oups !")
         end
     elseif kind == "crash" then
-        hud:say("Aïe !") -- perdu : silence, c'est voulu
+        -- perdu : silence et aucun texte, c'est voulu
         if sim.deathReason == "lava" then
             runner:effect("lava")
         end

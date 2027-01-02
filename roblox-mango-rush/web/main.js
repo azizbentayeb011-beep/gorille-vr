@@ -246,7 +246,7 @@ async function start() {
     scene.add(s);
     return s;
   };
-  const creatorTag = makeTag('Creator', 1024, 6.4, -.05, '#ffec46', '#ff7a2c'), ccTag = makeTag('Content Creator', 1800, 7.6, 0, '#a4ff7a', '#14c83c');
+  const creatorTag = makeTag('Creator', 1024, 5.2, -.05, '#ffec46', '#ff7a2c'), ccTag = makeTag('Content Creator', 1800, 7.6, 0, '#a4ff7a', '#14c83c');
   // Seul le proprietaire de la page est le createur : c'est Claude qui le dit, pas le joueur
   (async () => {
     const user = await window.claude?.use('user');
@@ -580,7 +580,7 @@ async function start() {
     const best = bestOf(save.mode);
     $('chrono').style.color = best && h > best ? '#ffd02c' : '#fff';
     // bords rouges apres un premier choc : un flash, puis ils restent pour prevenir
-    $('danger').style.opacity = sim.bumped === null ? 0 : .34 + .66 * Math.max(0, 1 - (sim.time - sim.bumped) / .9);
+    $('danger').style.opacity = sim.warned === null ? 0 : .34 + .66 * Math.max(0, 1 - (sim.time - sim.warned) / .9);
     wordLeft -= dt;
     $('mot').hidden = wordLeft <= 0;
     if (sim.time > 4 || sim.dead) $('aide').hidden = true;
@@ -651,7 +651,7 @@ async function start() {
   function finish() {
     mode = 'over';
     const { h, won, best } = record();
-    $('raison').textContent = sim.deathReason === 'lava' ? 'Tombé dans la lave !' : sim.dead ? 'Aïe !' : 'Terminé';
+    $('raison').textContent = sim.deathReason === 'lava' ? 'Dans la lave' : 'Terminé';
     $('temps').textContent = clock(h);
     $('gain').textContent = '+' + number(won);
     $('detail').textContent = h > best ? 'Nouveau record !' : 'Record : ' + clock(best);
@@ -722,13 +722,14 @@ async function start() {
     spawn: o => spawn(o),
     remove: o => { const v = views.get(o.id); if (v) { release(v); views.delete(o.id); } },
     coin: () => { sample('piece', .9); burst(30, '#ffcd50', 14, 1.4); },
-    timerStop: () => { say('Pièce touchée ! Minuteur arrêté', 2); },
+    timerStop: () => { },
     land: () => { landed = performance.now(); sample('chute', .5); burst(6, '#b8a898', 5, 2.2); },
     jump: () => { sample('saut', .5); },
     roll: () => sample('glisse', .55),
-    bump: () => { sound(160, 70, .25, 'sawtooth', .18); say('Attention ! Encore un choc et c\'est perdu', 2.2); },
-    stumble: () => { if (sim.bumped !== null && sim.time - sim.bumped < .1) return; sound(160, 70, .25, 'sawtooth', .18); say('Oups !'); },
-    crash: () => { overIn = 1.1; say('Aïe !'); if (sim.deathReason === 'lava') burst(40, '#ff7a1e', 16, 2); },
+    bump: () => { sound(160, 70, .25, 'sawtooth', .18); },
+    lavaBounce: () => { sample('saut', .6, .8); burst(40, '#ff7a1e', 16, .6); },
+    stumble: () => { if (sim.bumped !== null && sim.time - sim.bumped < .1) return; sound(160, 70, .25, 'sawtooth', .18); },
+    crash: () => { overIn = 1.1; if (sim.deathReason === 'lava') burst(40, '#ff7a1e', 16, 2); },
   };
 
   const introSounds = {

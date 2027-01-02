@@ -106,8 +106,8 @@ Config.VIEW = 450 -- distance generee devant le joueur
 
 -- Vitesse
 Config.START_SPEED = 45
-Config.MAX_SPEED = 125
-Config.ACCEL = 1 -- vitesse gagnee chaque seconde
+Config.MAX_SPEED = 150 -- jamais plus de 165 : on traverserait les barrieres
+Config.ACCEL = 1.5 -- vitesse gagnee chaque seconde
 
 -- Sons : les fichiers du dossier "sons" une fois envoyes sur ton compte Roblox.
 -- Mets leurs numeros ici (exemple : steps = { 123, 456 }). Vide = sons de base de Roblox.
@@ -116,12 +116,13 @@ Config.SOUND_IDS = { steps = {}, roof = {}, jump = {}, land = {}, roll = {}, coi
 -- Modes de jeu : chacun remplace quelques reglages. Seul le premier compte pour le classement.
 -- BARRIERS, HURDLES : obstacles du couloir sur (part cumulee) ; WALL : part des couloirs remplis de pieces ;
 -- DENSE : rangees de pieces plus longues, murs plus serres et plus hauts
-Config.BARRIERS, Config.HURDLES = 0.4, 0.8
+-- HARD : part des obstacles difficiles au depart (murs de barrieres, doubles barrieres) ; elle monte avec la distance
+Config.BARRIERS, Config.HURDLES, Config.HARD = 0.4, 0.8, 0.2
 Config.MODES = {
     { Id = "normal", Name = "Normal", Info = "De plus en plus vite" },
-    { Id = "lave", Name = "Sol en lave", Info = "Reste sur les trains !", LAVA = true, MAX_SPEED = 105, ACCEL = 0.8 },
-    { Id = "blitz", Name = "Blitz", Info = "Très vite dès le départ", START_SPEED = 80, MAX_SPEED = 140, ACCEL = 1.3 },
-    { Id = "impossible", Name = "Impossible", Info = "À fond, des pièces partout", START_SPEED = 110, MAX_SPEED = 150, BARRIERS = 0.3, HURDLES = 1, WALL = 1, DENSE = true },
+    { Id = "lave", Name = "Sol en lave", Info = "Reste sur les trains !", LAVA = true, MAX_SPEED = 120, ACCEL = 1.1 },
+    { Id = "blitz", Name = "Blitz", Info = "Très vite dès le départ", START_SPEED = 80, MAX_SPEED = 160, ACCEL = 1.8, HARD = 0.3 },
+    { Id = "impossible", Name = "Impossible", Info = "À fond, des pièces partout", START_SPEED = 110, MAX_SPEED = 165, ACCEL = 1.6, HARD = 0.35, BARRIERS = 0.3, HURDLES = 1, WALL = 1, DENSE = true },
 }
 
 -- Mouvements
@@ -133,6 +134,8 @@ Config.ROLL_TIME = 0.6
 -- Tailles des obstacles
 Config.TRAIN_HEIGHT = 11
 Config.LAVA_LEVEL = 0.6 -- mode Sol en lave : hauteur de la lave
+Config.LAVA_BOUNCES = 2 -- rebonds offerts avant de perdre
+Config.LAVA_JUMP = 61 -- assez haut pour remonter sur un train
 Config.CAR_LENGTH = 40
 Config.RAMP_LENGTH = 16
 Config.LOW_TOP = 3.5
@@ -292,6 +295,9 @@ function Sim.new(config, opts)
     self.roll = 0
     self.dead = false
     self.bumped = nil -- moment du premier choc contre un train : le suivant fait perdre
+    self.warned = nil -- moment ou l'ecran devient rouge : la prochaine faute fait perdre
+    self.bounces = 0 -- rebonds deja faits sur la lave
+    self.rebound = false -- en train de remonter : on traverse les trains pour se poser dessus
     self.passing = nil -- train que l'on est en train de contourner apres un choc de face
 
     self.obstacles, self.pickups, self.events = {}, {}, {}
@@ -351,6 +357,22 @@ function Sim:addBarrier(lane, z, base)
         return self:addObstacle("low", lane, z, c.BARRIER_LENGTH, base, base + c.LOW_TOP, { base = base })
     end
     return self:addObstacle("high", lane, z, c.BARRIER_LENGTH, base + c.HIGH_BOTTOM, base + c.HIGH_TOP, { base = base })
+end
+
+-- Part des obstacles difficiles : elle monte avec la distance
+function Sim:hardness(z)
+    return if z < 300 then 0 else math.min(0.7, self.cfg.HARD + z / 9000)
+end
+
+-- Barriere sur toute la largeur : tous les couloirs libres ont la meme, changer de couloir ne sert a rien
+function Sim:addBarrierWall(path, z)
+    local first = self:addBarrier(path, z)
+    for lane = -1, 1 do
+        if lane ~= path and self.busy[lane] + self.cruise * 0.55 <= z then
+            self:addObstacle(first.kind, lane, z, first.len, first.bottom, first.top, { base = 0 })
+        end
+    end
+    return first.kind
 end
 
 -- Pieces en travers du chemin : il faut sauter ou glisser, comme une barriere.
@@ -444,9 +466,9 @@ function Sim:generateLava()
     finish = self.busy[path]
     -- des pieces sur le toit, mais jamais pres du bord
     while d <= finish - speed * 1.05 do
-        local kind, from = self:addRoofHurdle(path, d, 0.35)
+        local kind, from = self:addRoofHurdle(path, d, 0.35 + self:hardness(d) * 0.6)
         table.insert(self.pathLog, { z = from, lane = path, kind = kind })
-        d += math.max(36, speed * 0.95)
+        d += math.max(36, speed * (0.95 - self:hardness(d) * 0.15))
     end
     -- les autres trains : souvent couverts de pieces, et ils s'arretent plus tot
     for lane = -1, 1 do
@@ -480,7 +502,7 @@ function Sim:addTrain(lane, z, onlyRamp)
         self:addObstacle("train", lane, z, len, 0, c.TRAIN_HEIGHT, { cars = cars, color = color })
         self:addRoofCoins(lane, z, len)
         self.busy[lane] = z + len
-    elseif r < 0.65 and z > 700 then
+    elseif r < 0.55 + self:hardness(z) * 0.4 and z > 500 then
         self:addObstacle("train", lane, z, len, 0, c.TRAIN_HEIGHT, { cars = cars, color = color, moving = true })
         -- il arrive de plus loin : ce qu'il traverse doit rester vide
         self.busy[lane] = z + len + TRAIN_WAKE * TRAIN_APPROACH + 10
@@ -509,8 +531,12 @@ function Sim:generateRow()
     local path = self.path
 
     local kind, from = "none", z
+    local hard = rng() < self:hardness(z)
+    local double = hard and rng() < 0.5
     local choice = rng()
-    if choice < self.cfg.BARRIERS then
+    if hard then
+        kind = self:addBarrierWall(path, z)
+    elseif choice < self.cfg.BARRIERS then
         kind = self:addBarrier(path, z).kind
     elseif choice < self.cfg.HURDLES then
         kind, from = self:addCoinHurdle(path, z)
@@ -522,7 +548,7 @@ function Sim:generateRow()
     -- 2. Les autres couloirs (le milieu d'abord)
     for _, lane in { 0, -1, 1 } do
         -- il faut le temps de retomber d'un toit avant l'obstacle suivant
-        if lane ~= path and self.busy[lane] + self.cruise * 0.55 <= z then
+        if not hard and lane ~= path and self.busy[lane] + self.cruise * 0.55 <= z then
             local r = rng()
             -- pas de cul-de-sac derriere un train au milieu
             local trapped = lane ~= 0 and path == -lane and self.busy[0] > z
@@ -553,6 +579,10 @@ function Sim:generateRow()
                 d += if dense then 4 else 6
             end
         end
+    end
+    if double then -- une deuxieme barriere juste apres : il faut enchainer deux gestes
+        z += math.max(44, self.cruise * 0.85)
+        table.insert(self.pathLog, { z = z, lane = path, kind = self:addBarrierWall(path, z) })
     end
     self.rowZ = z
     self.nextRow = z + math.max(55, self.cruise * (if dense then 0.95 else 1.05))
@@ -667,7 +697,7 @@ end
 -- Premier choc contre un train : on continue ; au deuxieme, perdu
 function Sim:bump()
     if not self.bumped then
-        self.bumped = self.time
+        self.bumped, self.warned = self.time, self.time
         self:emit("bump")
         return true
     end
@@ -708,7 +738,9 @@ function Sim:checkObstacles(prevZ)
     local height = if self.roll > 0 then ROLL_HEIGHT else STAND_HEIGHT
     for _, o in self.obstacles do
         local near = self:nearOf(o)
-        if o == self.passing then
+        if self.rebound and o.kind == "train" then
+            continue
+        elseif o == self.passing then
             if not self:touches(o, near) then
                 self.passing = nil
             end
@@ -782,8 +814,20 @@ function Sim:tick(dt)
     self.vy -= c.GRAVITY * dt
     self.y += self.vy * dt
     if c.LAVA and self.y <= c.LAVA_LEVEL then
-        self:die("lava")
-        return
+        if self.bounces >= c.LAVA_BOUNCES then
+            self:die("lava")
+            return
+        end
+        self.bounces += 1
+        if self.bounces == c.LAVA_BOUNCES then
+            self.warned = self.time
+        end
+        self.rebound = true
+        self.y, self.vy = c.LAVA_LEVEL + 0.01, c.LAVA_JUMP
+        self.grounded, self.sinceGround, self.roll = false, 1, 0
+        self:emit("lavaBounce")
+    elseif self.vy <= 0 then
+        self.rebound = false
     end
     local floor = self:floor()
     if self.y <= floor and self.vy <= 0 then
@@ -1902,7 +1946,6 @@ local function handle(event)
         end
         runner:effect("coin")
     elseif kind == "timerStop" then
-        hud:say("Pièce touchée ! Minuteur arrêté", 2)
     elseif kind == "land" then
         if not playCustom("land") then
             playSound("land", 0.7 + math.random() * 0.06) -- grave et doux
@@ -1912,16 +1955,17 @@ local function handle(event)
         if not playCustom(kind) then
             playSound(kind, 0.95 + math.random() * 0.1)
         end
+    elseif kind == "lavaBounce" then
+        playSound("jump", 0.8)
+        runner:effect("lava")
     elseif kind == "bump" then
         playSound("hit", 1.5)
-        hud:say("Attention ! Encore un choc et c'est perdu", 2.2)
     elseif kind == "stumble" then
         if not (sim.bumped and sim.time - sim.bumped < 0.1) then
             playSound("hit", 1.5)
-            hud:say("Oups !")
         end
     elseif kind == "crash" then
-        hud:say("Aïe !") -- perdu : silence, c'est voulu
+        -- perdu : silence et aucun texte, c'est voulu
         if sim.deathReason == "lava" then
             runner:effect("lava")
         end
@@ -3731,7 +3775,7 @@ function Hud:updateRun(dt, sim)
     self.timerBox.BackgroundColor3 = if stopped then RED else PANEL
     self.timer.TextColor3 = if self.bestTime > 0 and hundredths > self.bestTime then YELLOW else WHITE
     -- un flash, puis les bords restent rouges pour prevenir
-    local strong = if sim.bumped then 0.34 + 0.66 * math.max(0, 1 - (sim.time - sim.bumped) / 0.9) else 0
+    local strong = if sim.warned then 0.34 + 0.66 * math.max(0, 1 - (sim.time - sim.warned) / 0.9) else 0
     for _, side in self.danger do
         side.frame.Visible = strong > 0
         if strong ~= self.dangerShown then
@@ -4551,7 +4595,7 @@ end
 
 function Hud:showOver(sim)
     local hundredths = math.floor(sim.clean * 100)
-    self.overTitle.Text = if sim.deathReason == "lava" then "Dans la lave !" else "Aïe !"
+    self.overTitle.Text = if sim.deathReason == "lava" then "Dans la lave" else "Terminé"
     self.overScore.Text = self.cfg.formatTime(hundredths)
     self.overInfo.Text = "+" .. Hud.format(hundredths * self.cfg.COINS_PER_SECOND // 100)
     self.overRecord.Text = ""
@@ -6246,7 +6290,7 @@ function Runner:setTag(kind)
         gui.Name = kind
         local cc = kind == "Content Creator" -- en vert, plus long et bien droit
         local turn = if cc then 0 else -3
-        self.tagGui, self.tagWide, self.tagHigh = gui, if cc then 7.6 else 6.4, if cc then 1.5 else 1.9
+        self.tagGui, self.tagWide, self.tagHigh = gui, if cc then 7.6 else 5.2, if cc then 1.5 else 1.55
         gui.LightInfluence = 0
         gui.Adornee = anchor
         -- facon dessin anime : ombre noire epaisse, gros contour, degrade jaune-orange

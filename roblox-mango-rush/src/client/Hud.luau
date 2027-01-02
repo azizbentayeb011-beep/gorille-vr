@@ -323,7 +323,7 @@ function Hud:updateRun(dt, sim)
     self.timerBox.BackgroundColor3 = if stopped then RED else PANEL
     self.timer.TextColor3 = if self.bestTime > 0 and hundredths > self.bestTime then YELLOW else WHITE
     -- un flash, puis les bords restent rouges pour prevenir
-    local strong = if sim.bumped then 0.34 + 0.66 * math.max(0, 1 - (sim.time - sim.bumped) / 0.9) else 0
+    local strong = if sim.warned then 0.34 + 0.66 * math.max(0, 1 - (sim.time - sim.warned) / 0.9) else 0
     for _, side in self.danger do
         side.frame.Visible = strong > 0
         if strong ~= self.dangerShown then
@@ -1143,7 +1143,7 @@ end
 
 function Hud:showOver(sim)
     local hundredths = math.floor(sim.clean * 100)
-    self.overTitle.Text = if sim.deathReason == "lava" then "Dans la lave !" else "Aïe !"
+    self.overTitle.Text = if sim.deathReason == "lava" then "Dans la lave" else "Terminé"
     self.overScore.Text = self.cfg.formatTime(hundredths)
     self.overInfo.Text = "+" .. Hud.format(hundredths * self.cfg.COINS_PER_SECOND // 100)
     self.overRecord.Text = ""
