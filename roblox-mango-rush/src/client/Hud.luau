@@ -1265,23 +1265,24 @@ function Hud:toast(text, item, kind)
     if self.toastBox then
         close(self.toastBox)
     end
-    local high, left = if item then 92 else 62, if item then 104 else 22
+    local small = kind ~= nil -- cadeau : petite carte
+    local wide, high, left = if small then 290 else 470, if small then 54 else 62, if item then 62 else 22
     local y = if self.inviteBox.Visible then 128 else 14 -- sous une invitation
-    local f, scale = self:scaled(frame(self.gui, UDim2.fromOffset(470, high), UDim2.new(0.5, 0, 0, y), Vector2.new(0.5, 0), DARK, 4))
+    local f, scale = self:scaled(frame(self.gui, UDim2.fromOffset(wide, high), UDim2.new(0.5, 0, 0, y), Vector2.new(0.5, 0), DARK, 4))
     f.Name, f.ZIndex = "Message", 9
     make("UIStroke", { Thickness = 2, Color = LIGHT }, f)
     local color = ACCENT
     if item then
         local _, rare = self.cfg.rarity(item)
         color = Color3.fromHex(rare)
-        local box, picture, swatch = photo(f, item, UDim2.fromOffset(78, 78), rare)
-        box.Position = UDim2.fromOffset(14, 7)
+        local box, picture, swatch = photo(f, item, UDim2.fromOffset(44, 44), rare)
+        box.Position = UDim2.fromOffset(11, 5)
         box:FindFirstChildWhichIsA("TextLabel").Visible = false
-        picture.Size = UDim2.fromOffset(71, 78)
+        picture.Size = UDim2.fromOffset(40, 44)
         Preview.show({ picture = picture, swatch = swatch }, kind, item.Id)
     end
     frame(f, UDim2.new(0, 5, 1, 0), UDim2.new(), nil, color)
-    local words = plain(f, text, 25, UDim2.new(1, -left - 16, 1, 0), UDim2.fromOffset(left, 0), LIGHT, true)
+    local words = plain(f, text, if small then 18 else 25, UDim2.new(1, -left - 10, 1, 0), UDim2.fromOffset(left, 0), LIGHT, true)
     words.TextWrapped = true
     local box = { frame = f, item = scale }
     self.toastBox = box
@@ -1304,7 +1305,7 @@ function Hud:drawGift()
         item, kind = self.cfg.item(what)
     end
     local name = if item then item.Short or item.Name else Hud.format(what) .. " pièces"
-    self:toast(self.cfg.CREATOR_NAME .. " has sent you " .. name, item, kind)
+    self:toast(self.cfg.CREATOR_NAME .. " has sent you " .. name, item, kind or "Coins")
     self.actions.giftSound()
 end
 
