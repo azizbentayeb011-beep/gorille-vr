@@ -186,7 +186,7 @@ end
 local function finish()
     mode = "over"
     hud:showOver(sim)
-    local data, isRecord = remotes.EndRun:InvokeServer(math.floor(sim.clean * 100))
+    local data, isRecord = remotes.EndRun:InvokeServer(math.floor(sim.clean * 100), if UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled then "mobile" else "pc")
     setState(data)
     if data then
         hud:setRecord(isRecord, Config.best(data, modeId))
@@ -270,8 +270,9 @@ hud = Hud.new(player:WaitForChild("PlayerGui"), Config, {
         local ok, result = pcall(remotes.Admin.InvokeServer, remotes.Admin, ...)
         return ok and result or nil
     end,
-    leaderboard = function()
-        return remotes.GetLeaderboard:InvokeServer() or {}
+    leaderboard = function(id)
+        local ok, list = pcall(remotes.GetLeaderboard.InvokeServer, remotes.GetLeaderboard, id)
+        return ok and list or {}
     end,
 })
 hud:setState(state)
@@ -449,9 +450,9 @@ local function updateCamera(dt)
         -- accueil : le coureur a droite de la liste des modes (au milieu sur un telephone droit)
         local angle = math.sin(os.clock() * 0.4) * 0.05
         camera.FieldOfView = if portrait then 63 else 42
-        local shift = if portrait then 0 else -1.5 * camera.ViewportSize.X / camera.ViewportSize.Y
-        local far = if portrait then 14.5 else 15
-        camera.CFrame = CFrame.lookAt(Vector3.new(math.sin(angle) * far + shift, if portrait then 5 else 4.6, z + far), Vector3.new(shift, if portrait then 1 else 3.3, z))
+        local shift = if portrait then 0 else -3.5 * camera.ViewportSize.X / camera.ViewportSize.Y
+        local far = if portrait then 15.8 else 16.5
+        camera.CFrame = CFrame.lookAt(Vector3.new(math.sin(angle) * far + shift, if portrait then 7.6 else 4.9, z + far), Vector3.new(shift, if portrait then 3.3 else 3.6, z))
         return
     end
     if intro then
@@ -464,7 +465,7 @@ local function updateCamera(dt)
     -- stable : elle glisse doucement, sans se pencher ni trembler
     camHeight += (sim.viewY - camHeight) * (1 - math.exp(-dt * 6))
     camX += (sim.viewX * 0.55 - camX) * (1 - math.exp(-dt * 8))
-    camera.FieldOfView = (if portrait then 86 else 64) + 8 * (sim.cruise - Config.START_SPEED) / (Config.MAX_SPEED - Config.START_SPEED)
+    camera.FieldOfView = (if portrait then 86 else 64) + 8 * math.min(1.25, (sim.cruise - 45) / 65)
     camera.CFrame = CFrame.lookAt(Vector3.new(camX, camHeight + 11.6, z + 14), Vector3.new(camX, camHeight + 1.5, z - 22))
 end
 
@@ -511,7 +512,7 @@ RunService:BindToRenderStep("CoinRunner", Enum.RenderPriority.Camera.Value + 1, 
     elseif sounds.steps.Playing ~= (running == true) then
         sounds.steps.Playing = running == true
     end
-    sounds.steps.PlaybackSpeed = 1.5 + sim.speed / 110
+    sounds.steps.PlaybackSpeed = 1.3 + sim.speed / 75
     updateCamera(dt)
     hud:animate(dt)
     if intro then

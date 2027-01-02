@@ -211,7 +211,7 @@ export class Moves {
       if (p < .8 && this.trick) { state = this.trick; target = POSES[this.trick]; }
       else { state = 'fall'; target = POSES.fall; rate = 12; }
     }
-    else { this.phase += dt * (10 + sim.speed * .06); target = POSES.run(this.phase, (sim.speed - 45) / 65); rate = 40; }
+    else { this.phase += dt * (8.2 + sim.speed * .1); target = POSES.run(this.phase, Math.min(1.2, (sim.speed - 45) / 65)); rate = 40; }
     if (state !== this.state) { this.state = state; this.since = 0; }
     this.since += dt;
     rate = Math.min(rate, 13 + this.since * 130); // passage en douceur d'un mouvement a l'autre

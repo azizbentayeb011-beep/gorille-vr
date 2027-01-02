@@ -15,7 +15,7 @@ const phone = matchMedia('(pointer:coarse)').matches;
 
 // ===== Sauvegarde (dans ce navigateur seulement) =====
 const KEY = 'coin-runner-v1';
-const save = { coins: 0, times: [], best: {}, mode: 'normal', pseudo: '', film: false, owned: ['ninja'], skin: 'ninja', cape: null, gifts: {}, received: { coins: 0 } };
+const save = { coins: 0, times: [], best: {}, devices: {}, mode: 'normal', pseudo: '', film: false, owned: ['ninja'], skin: 'ninja', cape: null, gifts: {}, received: { coins: 0 } };
 try {
   const old = JSON.parse(localStorage.getItem(KEY) ?? '{}');
   Object.assign(save, old);
@@ -246,7 +246,7 @@ async function start() {
     scene.add(s);
     return s;
   };
-  const creatorTag = makeTag('Creator', 1024, 4.4, -.05, '#ffec46', '#ff7a2c'), ccTag = makeTag('Content Creator', 1800, 7.6, 0, '#a4ff7a', '#14c83c');
+  const creatorTag = makeTag('Creator', 1024, 6.4, -.05, '#ffec46', '#ff7a2c'), ccTag = makeTag('Content Creator', 1800, 7.6, 0, '#a4ff7a', '#14c83c');
   // Seul le proprietaire de la page est le createur : c'est Claude qui le dit, pas le joueur
   (async () => {
     const user = await window.claude?.use('user');
@@ -324,7 +324,7 @@ async function start() {
     tried = {};
     if (name === 'boutique') { tab = 'cape'; picked = chosen(tab); drawShop(); }
     dress();
-    if (name === 'classement') drawRanking();
+    if (name === 'classement') { ranking.watch(save.mode); drawRanking(); }
     refresh();
   }
   function refresh() {
@@ -408,26 +408,41 @@ async function start() {
       return;
     }
   });
+  let device = 'tous'; // filtre du classement : tous, mobile, pc
   function drawRanking() {
-    $('liste').replaceChildren(...ranking.rows.map((r, i) => {
-      const li = document.createElement('li'), rank = document.createElement('b'), who = document.createElement('span'), t = document.createElement('span');
-      rank.className = 't';
+    const line = (r, i, mine) => {
+      const li = document.createElement('li'), rank = document.createElement('b'), who = document.createElement('span'), t = document.createElement('b');
       rank.textContent = i + 1;
-      who.className = 'qui';
       who.textContent = (typeof r.pseudo === 'string' && r.pseudo.slice(0, 14)) || 'Joueur';
       t.textContent = clock(Math.floor(r.time));
-      if (r.id === ranking.id) li.className = 'moi';
+      if (mine) li.className = 'moi';
       li.append(rank, who, t);
       return li;
-    }));
-    $('nom').hidden = ranking.state !== 'ok' || !ranking.id;
+    };
+    const rows = ranking.rows.filter(r => device === 'tous' || r.device === device), me = rows.findIndex(r => r.id === ranking.id);
+    $('liste').replaceChildren(...rows.slice(0, 50).map((r, i) => line(r, i, i === me)));
+    for (const b of $('classement').querySelectorAll('[role=tab]')) b.setAttribute('aria-selected', (b.dataset.appareil ?? b.dataset.top) === (b.dataset.appareil ? device : ranking.mode));
+    $('fond-mode').textContent = modeOf(ranking.mode).name;
+    // ma ligne, toujours visible en bas
+    $('toi').hidden = ranking.state !== 'ok' || !ranking.id;
+    $('mon-rang').textContent = me >= 0 ? me + 1 : '–';
+    $('mon-temps').textContent = me >= 0 ? clock(Math.floor(rows[me].time)) : '–';
     $('etat').textContent = ranking.state === 'attente' ? 'Chargement…'
       : ranking.state === 'coupe' ? 'Le classement n\'est pas disponible ici. Ouvre le jeu connecté à ton compte Claude.'
       : ranking.refused ? 'Ton temps n\'a pas été envoyé : le créateur du jeu doit te donner le droit de participer.'
-      : ranking.rows.length ? '' : 'Personne pour l\'instant. Sois le premier !';
+      : rows.length ? '' : 'Personne pour l\'instant. Sois le premier !';
   }
+  $('tops').innerHTML = Config.MODES.map(m => `<button role="tab" data-top="${m.id}">${m.name}</button>`).join('');
+  $('onglets').onclick = e => {
+    const b = e.target.closest('[role=tab]');
+    if (!b) return;
+    if (b.dataset.appareil) device = b.dataset.appareil; else ranking.watch(b.dataset.top);
+    $('liste').scrollTop = 0;
+    drawRanking();
+    b.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  };
   const ranking = new Ranking(() => { if (!$('classement').hidden) drawRanking(); });
-  const sendBest = () => ranking.send(save.times[0] ?? 0, save.pseudo);
+  const sendBest = () => ranking.send({ ...save.best, normal: save.times[0] ?? 0 }, save.devices, save.pseudo);
   $('pseudo').value = save.pseudo;
   $('pseudo').onchange = () => {
     save.pseudo = $('pseudo').value.trim().slice(0, 14);
@@ -593,10 +608,11 @@ async function start() {
     const h = Math.floor(sim.clean * 100), won = Math.floor(h * Config.COINS_PER_SECOND / 100);
     const best = bestOf(save.mode);
     save.coins += won;
+    if (h > best) save.devices[save.mode] = phone ? 'mobile' : 'pc';
     if (save.mode === 'normal') save.times = [...save.times, h].sort((a, b) => b - a).slice(0, 8);
     else save.best[save.mode] = Math.max(best, h);
     store();
-    if (save.mode === 'normal') sendBest(); // le classement ne compte que ce mode
+    sendBest();
     return { h, won, best };
   }
   // Touche R : nouvelle partie tout de suite, le temps en cours est garde
@@ -728,9 +744,9 @@ async function start() {
     ccTag.visible = worn.cape === 'cc';
     creatorTag.visible = creator && !ccTag.visible;
     const label = ccTag.visible ? ccTag : creatorTag;
-    const small = mode === 'menu' ? .55 : 1; // a l'accueil : petit, sous le titre
+    const small = mode === 'menu' ? .58 : 1; // a l'accueil : petit, sous le titre
     label.scale.copy(label.userData.size).multiplyScalar(small);
-    label.position.setFromMatrixPosition(runner.bones.head).y += 1.1 + 1.15 * small + Math.sin(performance.now() / 320) * .07;
+    label.position.setFromMatrixPosition(runner.bones.head).y += 1.3 + (.5 + label.userData.size.y / 2) * small + Math.sin(performance.now() / 320) * .07;
     for (const d of dots) {
       if (d.life <= 0) continue;
       d.life -= dt * 2.4;
@@ -746,11 +762,11 @@ async function start() {
     const z = worldZ(sim.viewZ), portrait = innerHeight > innerWidth;
     if (mode === 'menu') {
       // accueil : le coureur a droite de la liste des modes (au milieu sur un telephone droit)
-      const a = Math.sin(performance.now() / 2500) * .05, shift = portrait ? 0 : -1.5 * innerWidth / innerHeight, far = portrait ? 14.5 : 15;
+      const a = Math.sin(performance.now() / 2500) * .05, shift = portrait ? 0 : -3.5 * innerWidth / innerHeight, far = portrait ? 15.8 : 16.5;
       camera.fov = portrait ? 63 : 42;
       camH = camX = 0;
-      camera.position.set(Math.sin(a) * far + shift, portrait ? 5 : 4.6, z + far);
-      camera.lookAt(shift, portrait ? 1 : 3.3, z);
+      camera.position.set(Math.sin(a) * far + shift, portrait ? 7.6 : 4.9, z + far);
+      camera.lookAt(shift, portrait ? 3.3 : 3.6, z);
       if (trying()) { // le personnage a cote de la fenetre
         camera.fov = portrait ? 72 : 52;
         const side = portrait ? 0 : 3.6 * Math.min(1.3, innerWidth / innerHeight / 1.78);
@@ -766,7 +782,7 @@ async function start() {
       // stable : elle glisse doucement, sans se pencher ni trembler
       camH += (sim.viewY - camH) * (1 - Math.exp(-dt * 6));
       camX += (sim.viewX * .55 - camX) * (1 - Math.exp(-dt * 8));
-      camera.fov = (portrait ? 86 : 64) + 8 * (sim.cruise - 45) / 65;
+      camera.fov = (portrait ? 86 : 64) + 8 * Math.min(1.25, (sim.cruise - 45) / 65);
       camera.position.set(camX, camH + 11.6, z + 14);
       camera.lookAt(camX, camH + 1.5, z - 22);
     }

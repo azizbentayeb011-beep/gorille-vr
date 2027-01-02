@@ -79,8 +79,8 @@ function Moves:update(human, dt, sim, mode, gravity)
             state, target, rate = "fall", POSES.fall, 12
         end
     else
-        self.phase += dt * (10 + sim.speed * 0.06)
-        target, rate = POSES.run(self.phase, (sim.speed - 45) / 65), 40
+        self.phase += dt * (8.2 + sim.speed * 0.1)
+        target, rate = POSES.run(self.phase, math.min(1.2, (sim.speed - 45) / 65)), 40
     end
     if state ~= self.state then
         self.state, self.since = state, 0

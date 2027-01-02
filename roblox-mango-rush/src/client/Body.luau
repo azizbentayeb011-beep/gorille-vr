@@ -428,6 +428,76 @@ local function hoodPoint(d)
     return out, fold
 end
 
+-- Contour de l'ouverture dans la direction (x, y) : un losange aux coins arrondis, pointu
+-- en haut, large a hauteur de la bouche, ferme en V sous le menton
+local EDGES = { { 0.64, 0.768, 0.352 }, { 0.5, -0.866, 0.4 }, { 0.985, -0.174, 0.455 } } -- normale et distance des cotes
+local function opening(x, y)
+    local sum = 0
+    for _, e in EDGES do
+        sum += math.max(0, (math.abs(x) * e[1] + y * e[2]) / e[3]) ^ 11
+    end
+    return sum ^ (-1 / 11)
+end
+
+-- Capuche de dessin anime : anneaux de l'arriere de la tete jusqu'au bord, un gros ourlet,
+-- puis la doublure sombre qui rentre vers le visage
+local BACK, SIDE, RIM, LINING = 20, 12, 12, 8
+local function buildCartoonHood(look)
+    local hood = newMesh("Hood", "head", Enum.Material.Fabric)
+    local seg = 80
+    local rows = BACK + SIDE + RIM + LINING
+    for r = 0, rows - 1 do
+        for i = 0, seg - 1 do
+            local a = i / seg * TAU
+            local x, y = math.cos(a), -math.sin(a)
+            local kite, oval = opening(x, y), 1 / math.sqrt((x / 0.43) ^ 2 + (y / 0.47) ^ 2)
+            local edge = -0.3 - 0.11 * math.max(0, y) ^ 2 - 0.07 * math.max(0, -y) ^ 2 -- le haut avance, comme une visiere
+            local radius, z, tone, inside = 0, 0, 1, 0
+            if r < BACK then -- arriere, tout rond
+                local t = r / (BACK - 1) * math.pi / 2
+                radius = (oval + (kite - oval) * 0.35 * math.sin(t) ^ 2) * math.sin(t)
+                z = 0.05 + 0.42 * math.cos(t)
+            elseif r < BACK + SIDE then
+                local t = (r - BACK + 1) / SIDE
+                radius = oval + (kite - oval) * (0.35 + 0.65 * smooth(0, 0.9, t)) + 0.03 * t + 0.045 * math.sin(math.pi * t ^ 1.5) -- le tissu bombe derriere l'ourlet
+                z = 0.05 + (edge - 0.05) * t
+                tone = 1 - 0.22 * smooth(0.72, 0.9, t) * smooth(1, 0.93, t) -- couture derriere l'ourlet
+            elseif r < BACK + SIDE + RIM then -- ourlet
+                local t = (r - BACK - SIDE + 1) / RIM * math.pi
+                radius = kite - 0.02 + 0.05 * math.cos(t)
+                z = edge - 0.06 * math.sin(t)
+                tone, inside = 1.12, smooth(0.62, 0.72, t / math.pi)
+            else -- doublure
+                local t = (r - BACK - SIDE - RIM + 1) / LINING
+                local hug = 1 / math.sqrt((x / 0.325) ^ 2 + (y / 0.4) ^ 2)
+                radius = (kite - 0.07) + (hug - kite + 0.07) * t
+                z = edge + (-0.06 - edge) * t
+                tone, inside = 0.5 * (1 - t) ^ 2 + 0.05, 1
+            end
+            local fold = math.noise(x * 3, y * 4, z * 4 + 7) + 0.4 * math.noise(x * 8, y * 9, z * 8)
+            radius *= 1 + 0.018 * fold * (1 - inside)
+            -- la pointe : le dessus forme une arete, du bord jusqu'a l'arriere
+            local ridge = math.max(0, y) ^ 10 * smooth(0.45, 0.1, z) * (1 - inside)
+            local seam = math.exp(-(x / 0.03) ^ 2) * (if y > 0 then 1 else 0) * (1 - inside)
+            local out = V(x * radius, y * radius + 0.02 * ridge - 0.006 * seam, z)
+            local color = shade(look.top, tone * (1 + 0.06 * fold) * (1 - 0.3 * seam))
+            if r >= BACK + SIDE then
+                color = color:Lerp(shade(look.accent or look.topDark, math.min(1, tone)), inside)
+            end
+            table.insert(hood.verts, out)
+            table.insert(hood.colors, color)
+        end
+    end
+    stitch(hood, 1, rows, seg)
+    for _, b in {
+        { V(0, 0.05, 0.14), V(0.84, 0.92, 0.62) }, { V(0, 0.4, -0.14), V(0.5, 0.16, 0.5) },
+        { V(0.38, -0.05, -0.12), V(0.12, 0.6, 0.5) }, { V(-0.38, -0.05, -0.12), V(0.12, 0.6, 0.5) }, { V(0, -0.43, -0.12), V(0.5, 0.14, 0.5) },
+    } do
+        table.insert(hood.blobs, { cf = CFrame.new(b[1]), size = b[2], color = look.top })
+    end
+    return hood
+end
+
 -- Capuche relevee : enveloppe la tete, ouverte devant le visage
 local function buildHood(look)
     local hood = newMesh("Hood", "head", Enum.Material.Fabric)
@@ -659,7 +729,7 @@ function Body.build(look)
     if not look.cap then
         add(buildMask(look))
         if look.hood then
-            add(buildHood(look))
+            add(if cartoon then buildCartoonHood(look) else buildHood(look))
         end
     else
         local cap = newMesh("Cap", "head", M.Fabric)

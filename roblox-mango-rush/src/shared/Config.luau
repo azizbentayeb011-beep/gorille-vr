@@ -11,8 +11,8 @@ Config.VIEW = 450 -- distance generee devant le joueur
 
 -- Vitesse
 Config.START_SPEED = 45
-Config.MAX_SPEED = 110
-Config.ACCEL = 0.4 -- vitesse gagnee chaque seconde
+Config.MAX_SPEED = 125
+Config.ACCEL = 1 -- vitesse gagnee chaque seconde
 
 -- Sons : les fichiers du dossier "sons" une fois envoyes sur ton compte Roblox.
 -- Mets leurs numeros ici (exemple : steps = { 123, 456 }). Vide = sons de base de Roblox.
@@ -23,10 +23,10 @@ Config.SOUND_IDS = { steps = {}, roof = {}, jump = {}, land = {}, roll = {}, coi
 Config.BARRIERS, Config.HURDLES = 0.4, 0.8
 Config.MODES = {
     { Id = "normal", Name = "Normal", Info = "De plus en plus vite" },
-    { Id = "lave", Name = "Sol en lave", Info = "Reste sur les trains !", LAVA = true, MAX_SPEED = 90, ACCEL = 0.35 },
-    { Id = "blitz", Name = "Blitz", Info = "Très vite dès le départ", START_SPEED = 85, MAX_SPEED = 125, ACCEL = 0.8 },
+    { Id = "lave", Name = "Sol en lave", Info = "Reste sur les trains !", LAVA = true, MAX_SPEED = 105, ACCEL = 0.8 },
+    { Id = "blitz", Name = "Blitz", Info = "Très vite dès le départ", START_SPEED = 80, MAX_SPEED = 140, ACCEL = 1.3 },
     { Id = "pluie", Name = "Pluie de pièces", Info = "Des pièces partout", BARRIERS = 0, HURDLES = 1, WALL = 1 },
-    { Id = "impossible", Name = "Impossible", Info = "Vitesse maximum", START_SPEED = 120, MAX_SPEED = 135, WALL = 1 },
+    { Id = "impossible", Name = "Impossible", Info = "À fond, et ça accélère", START_SPEED = 110, MAX_SPEED = 150, WALL = 1 },
 }
 
 -- Mouvements
@@ -42,8 +42,8 @@ Config.CAR_LENGTH = 40
 Config.RAMP_LENGTH = 16
 Config.LOW_TOP = 3.5
 Config.HIGH_BOTTOM = 3.2
-Config.HIGH_TOP = 6 -- assez bas pour sauter par-dessus
-Config.BARRIER_LENGTH = 5 -- assez epais pour courir dessus
+Config.HIGH_TOP = 5.7 -- assez bas pour sauter par-dessus
+Config.BARRIER_LENGTH = 3 -- fine, mais on peut encore se poser dessus
 
 -- Accessoires de la boutique. Colors : couleurs du dessin dans la boutique.
 Config.CAPES = {

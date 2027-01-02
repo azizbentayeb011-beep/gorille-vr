@@ -186,6 +186,17 @@ for i = 2, #Config.MODES do
     end)
 end
 
+test("tous les modes accelerent pendant la course", function()
+    for _, mode in Config.MODES do
+        local seen, s = mode.START_SPEED, nil
+        for k = 1, 3 do
+            s = playBot(1, 10 * k, 0.25, mode)
+            assert(s.speed >= seen + 7, mode.Name .. " " .. s.speed); seen = s.speed
+        end
+        print(("  %s : %d -> %d en 30 s, maximum %d"):format(mode.Name, mode.START_SPEED, s.speed, mode.MAX_SPEED))
+    end
+end)
+
 local Lave = Config.mode("lave")
 test("sol en lave : on part sur un train, la lave tue, tomber d'un toit aussi", function()
     local s = newSim(1, Lave)
@@ -273,6 +284,20 @@ test("sol en lave : des barrieres rouges sur les trains du chemin", function()
         end
     end
     assert(low > 50 and high > 50)
+end)
+
+test("sol en lave : beaucoup de pieces a esquiver", function()
+    local coins, far = 0, 0
+    for seed = 1, 20 do
+        local s = newSim(seed, Lave); s.cfg = table.clone(Lave); s.cfg.VIEW = 5000; s:generate()
+        for _, p in s.pickups do
+            coins += 1
+            assert(p.y > 11, "piece dans la lave")
+        end
+        far += 5000
+    end
+    print(("  %.1f pieces tous les 100 metres"):format(coins / far * 100))
+    assert(coins / far * 100 > 9)
 end)
 
 test("sans bouger, on perd vite", function()

@@ -94,7 +94,7 @@ function Runner:setTag(kind)
         gui.Name = kind
         local cc = kind == "Content Creator" -- en vert, plus long et bien droit
         local turn = if cc then 0 else -3
-        self.tagGui, self.tagWide, self.tagHigh = gui, if cc then 7.6 else 4.4, if cc then 1.5 else 1.3
+        self.tagGui, self.tagWide, self.tagHigh = gui, if cc then 7.6 else 6.4, if cc then 1.5 else 1.9
         gui.LightInfluence = 0
         gui.Adornee = anchor
         -- facon dessin anime : ombre noire epaisse, gros contour, degrade jaune-orange
@@ -157,9 +157,9 @@ function Runner:update(dt, sim, worldZ, mode, yaw)
     human:place(base * moves:spinBody(LOOK.scale), fixed, moves.float)
 
     if self.tag and human.bones.head then
-        local small = if mode == "menu" then 0.55 else 1 -- a l'accueil : petit, sous le titre
+        local small = if mode == "menu" then 0.58 else 1 -- a l'accueil : petit, sous le titre
         self.tagGui.Size = UDim2.fromScale(self.tagWide * small, self.tagHigh * small)
-        self.tag.CFrame = CFrame.new(human.bones.head.Position + Vector3.new(0, 1.05 + 1.15 * small + math.sin(os.clock() * 3) * 0.07, 0))
+        self.tag.CFrame = CFrame.new(human.bones.head.Position + Vector3.new(0, 1.3 + (0.5 + self.tagHigh * 0.5) * small + math.sin(os.clock() * 3) * 0.07, 0))
     end
 
 end

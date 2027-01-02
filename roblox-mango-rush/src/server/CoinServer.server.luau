@@ -8,12 +8,19 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local DataStoreService = game:GetService("DataStoreService")
 local MessagingService = game:GetService("MessagingService")
+local UserService = game:GetService("UserService")
 
 local Config = require(ReplicatedStorage:WaitForChild("CoinRunner"):WaitForChild("Config"))
 
 -- Dans Studio, les DataStores peuvent etre desactives : le jeu marche sans sauvegarde.
-local okStore, store, board, giftStore = pcall(function()
-    return DataStoreService:GetDataStore("MangoRushSave_v1"), DataStoreService:GetOrderedDataStore("MangoRushTime_v1"), DataStoreService:GetDataStore("CoinRunnerGifts_v1")
+-- boards : un classement par mode. Valeur rangee : temps x 3 + appareil (voir DEVICES).
+local boards = {}
+local DEVICES = { mobile = 1, pc = 2 } -- 0 : inconnu
+local okStore, store, giftStore = pcall(function()
+    for _, mode in Config.MODES do
+        boards[mode.Id] = DataStoreService:GetOrderedDataStore("CoinRunnerTop_" .. mode.Id)
+    end
+    return DataStoreService:GetDataStore("MangoRushSave_v1"), DataStoreService:GetDataStore("CoinRunnerGifts_v1")
 end)
 if not okStore then
     warn("[CoinRunner] Sauvegarde indisponible (jeu non publie ?)")
@@ -44,7 +51,7 @@ local introSeen = remote("RemoteEvent", "IntroSeen")
 local profiles = {} -- [player] = { data, canSave, dirty, runStart, busy }
 
 local function newData()
-    return { Coins = 0, BestTime = 0, Best = {}, Intro = false, Owned = { ninja = true }, Skin = "ninja", Gifts = {}, Received = { Coins = 0 } }
+    return { Coins = 0, BestTime = 0, Best = {}, Devices = {}, Intro = false, Owned = { ninja = true }, Skin = "ninja", Gifts = {}, Received = { Coins = 0 } }
 end
 
 -- les bonus n'existent plus : ce qui a ete depense pour eux est rendu
@@ -58,6 +65,8 @@ local function readSave(saved)
         data.Coins += math.max(0, (tonumber(saved.Boards) or 0) - 3) * 300 -- anciens skates achetes : rendus en pieces
         for _, mode in Config.MODES do -- records des autres modes
             data.Best[mode.Id] = type(saved.Best) == "table" and tonumber(saved.Best[mode.Id]) or nil
+            local device = type(saved.Devices) == "table" and saved.Devices[mode.Id]
+            data.Devices[mode.Id] = if DEVICES[device] then device else nil
         end
         data.Intro = saved.Intro == true
         for id, owned in if type(saved.Owned) == "table" then saved.Owned else {} do
@@ -162,8 +171,12 @@ local function save(player, profile)
     saving += 1
     local ok, err = pcall(function()
         store:SetAsync("p_" .. player.UserId, profile.data)
-        if profile.data.BestTime > 0 then
-            board:SetAsync(tostring(player.UserId), profile.data.BestTime)
+        for _, mode in Config.MODES do
+            local value = Config.best(profile.data, mode.Id) * 3 + (DEVICES[profile.data.Devices[mode.Id]] or 0)
+            if value >= 3 and profile.ranked[mode.Id] ~= value then
+                boards[mode.Id]:SetAsync(tostring(player.UserId), value)
+                profile.ranked[mode.Id] = value
+            end
         end
     end)
     saving -= 1
@@ -241,7 +254,7 @@ local function onPlayer(player)
         return
     end
     -- si le chargement a echoue, on n'ecrase surtout pas l'ancienne sauvegarde
-    local profile = { data = readSave(ok and saved or nil), canSave = ok, dirty = false }
+    local profile = { data = readSave(ok and saved or nil), canSave = ok, dirty = false, ranked = {} }
     giveCreatorItems(player, profile.data)
     if okStore and ok then
         local found, gift = pcall(giftStore.GetAsync, giftStore, "u_" .. player.UserId)
@@ -313,7 +326,7 @@ local function cleanNumber(value, max)
     return math.floor(math.clamp(value, 0, max))
 end
 
-endRun.OnServerInvoke = function(player, time)
+endRun.OnServerInvoke = function(player, time, device)
     local profile = profiles[player]
     if not profile then
         return nil
@@ -328,6 +341,7 @@ endRun.OnServerInvoke = function(player, time)
         data.Coins += final * Config.COINS_PER_SECOND // 100
         if final > Config.best(data, profile.mode) then
             record = true
+            data.Devices[profile.mode] = if DEVICES[device] then device else nil
             if profile.mode == "normal" then
                 data.BestTime = final
             else
@@ -483,27 +497,55 @@ admin.OnServerInvoke = function(player, action, text, userId, ...)
     return run(text, userId, ...)
 end
 
--- Classement mondial, relu au plus une fois par minute
-local cache, cacheTime, names = {}, -math.huge, {}
-getBoard.OnServerInvoke = function()
-    if okStore and os.clock() - cacheTime > 60 then
-        cacheTime = os.clock()
+-- Classement d'un mode : les 100 meilleurs, relus au plus une fois par minute
+local tops, names = {}, {}
+
+local function findNames(ids)
+    local missing = {}
+    for _, id in ids do
+        if not names[id] then
+            table.insert(missing, id)
+        end
+    end
+    if #missing == 0 then
+        return
+    end
+    local ok, infos = pcall(UserService.GetUserInfosByUserIdsAsync, UserService, missing)
+    for _, info in if ok then infos else {} do
+        names[info.Id] = info.Username
+    end
+end
+
+getBoard.OnServerInvoke = function(_, id)
+    local ranking = type(id) == "string" and boards[id]
+    if not ranking then
+        return {}
+    end
+    local top = tops[id] or { list = {}, time = -math.huge }
+    tops[id] = top
+    if os.clock() - top.time > 60 then
+        top.time = os.clock()
         local ok, err = pcall(function()
-            local list = {}
-            for _, entry in board:GetSortedAsync(false, 10):GetCurrentPage() do
-                if not names[entry.key] then
-                    local found, name = pcall(Players.GetNameFromUserIdAsync, Players, tonumber(entry.key))
-                    names[entry.key] = found and name or nil
-                end
-                table.insert(list, { Name = names[entry.key] or "???", Score = entry.value, Creator = game.CreatorType == Enum.CreatorType.User and tonumber(entry.key) == game.CreatorId })
+            local list, ids = {}, {}
+            for _, entry in ranking:GetSortedAsync(false, 100):GetCurrentPage() do
+                local userId = tonumber(entry.key)
+                table.insert(ids, userId)
+                table.insert(list, {
+                    Id = userId, Score = entry.value // 3, Device = ({ "mobile", "pc" })[entry.value % 3],
+                    Creator = game.CreatorType == Enum.CreatorType.User and userId == game.CreatorId,
+                })
             end
-            cache = list
+            findNames(ids)
+            for _, entry in list do
+                entry.Name = names[entry.Id] or "Joueur"
+            end
+            top.list = list
         end)
         if not ok then
             warn("[CoinRunner] Classement indisponible : " .. tostring(err))
         end
     end
-    return cache
+    return top.list
 end
 
 remotes.Parent = ReplicatedStorage

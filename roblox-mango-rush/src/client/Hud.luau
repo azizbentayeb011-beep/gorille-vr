@@ -185,6 +185,7 @@ function Hud.new(playerGui, config, actions)
             item.scale.Scale = self.base * item.pop * item.fit
         end
         self:placeMenu(size.Y > size.X, size)
+        self:placeBoard(size.Y > size.X, size)
     end
     self.resize = resize
     self.gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(resize)
@@ -339,7 +340,7 @@ function Hud:buildMenu()
     end)
     link("Top", 68, function()
         self:show("board")
-        self:loadBoard()
+        self:loadBoard(self.modeId)
     end)
     self.creatorButton = link("Creator", 110, function()
         self.actions.openAdmin()
@@ -691,33 +692,156 @@ function Hud:toast(text)
     task.delay(5, close, box)
 end
 
-function Hud:buildBoard()
-    local f = self:panel("board", "Classement mondial", 540, BLUE)
-    self.boardLines = {}
-    for i = 1, 10 do
-        local y = 50 + (i - 1) * 41
-        local medal = ({ YELLOW, C(214, 222, 236), C(240, 150, 80) })[i]
-        local line = card(f, UDim2.fromOffset(460, 34), UDim2.fromOffset(20, y), nil, if medal then ROW else WELL, 12, 3)
-        local rank = card(line, UDim2.fromOffset(40, 34), UDim2.new(), nil, medal or GREY, 12, 3)
-        label(rank, tostring(i), 21, UDim2.fromScale(1, 1), UDim2.new())
-        local name = label(line, "", 21, UDim2.fromOffset(260, 34), UDim2.fromOffset(54, 0), WHITE, Enum.TextXAlignment.Left)
-        name.TextTruncate = Enum.TextTruncate.AtEnd
-        local score = label(line, "", 21, UDim2.fromOffset(130, 34), UDim2.fromOffset(318, 0), YELLOW, Enum.TextXAlignment.Right)
-        self.boardLines[i] = { name = name, score = score }
-    end
-    button(f, "Retour", 27, UDim2.fromOffset(240, 58), UDim2.fromOffset(130, 468), RED, function()
-        self:show("menu")
-    end)
+-- Classement : plein ecran, sombre. Onglets a gauche (appareil) et a droite (mode),
+-- une ligne par joueur, et la mienne toujours visible en bas.
+local DIM, LINE, MINE, INK = C(174, 180, 196), C(23, 26, 34), C(52, 59, 75), C(10, 11, 15)
+local ACCENT = C(236, 50, 44)
+local DEVICES = { { Id = "tous", Name = "Tous" }, { Id = "mobile", Name = "Mobile" }, { Id = "pc", Name = "PC" } }
+local WIDTHS = { tous = 48, mobile = 69, pc = 30, normal = 73, lave = 109, blitz = 46, pluie = 153, impossible = 110 } -- largeur des onglets
+
+local function boardLine(parent, height, color)
+    local line = frame(parent, UDim2.new(1, 0, 0, height), UDim2.new(), nil, color, 3)
+    local middle = UDim2.new(0, 60, 1, 0)
+    return {
+        frame = line,
+        bar = frame(line, UDim2.new(0, 5, 1, 0), UDim2.new(), nil, WHITE),
+        rank = plain(line, "", 24, middle, UDim2.fromOffset(18, 0), DIM),
+        name = plain(line, "", 24, UDim2.new(1, -220, 1, 0), UDim2.fromOffset(72, 0), LIGHT),
+        score = plain(line, "", 24, UDim2.new(0, 130, 1, 0), UDim2.new(1, -150, 0, 0), LIGHT, true, Enum.TextXAlignment.Right),
+    }
 end
 
-function Hud:loadBoard()
-    self.boardLines[1].name.Text = "Chargement..."
-    local list = self.actions.leaderboard()
-    for i, line in self.boardLines do
-        local entry = list[i]
-        line.name.Text = if entry then (if entry.Creator then "👑 " else "") .. entry.Name elseif i == 1 then "Pas encore de record" else ""
-        line.score.Text = if entry then self.cfg.formatTime(entry.Score) else ""
+function Hud:buildBoard()
+    local root = frame(self.gui, UDim2.fromScale(1, 1), UDim2.new())
+    self.screens.board = root
+    -- le fond passe aussi sous la barre de Roblox
+    local back = frame(root, UDim2.new(1, 0, 1, 120), UDim2.fromOffset(0, -120), nil, C(7, 8, 12))
+    back.BackgroundTransparency, back.Active = 0.04, true
+    self.boardWord = plain(root, "", 200, UDim2.fromScale(1, 1), UDim2.new(), WHITE, true, Enum.TextXAlignment.Center)
+    self.boardWord.TextTransparency = 0.97
+
+    local f = self:scaled(frame(root, UDim2.fromOffset(900, 560), UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5)))
+    self.boardFrame = f
+    plain(f, "Classement", 42, UDim2.fromOffset(210, 52), UDim2.new(), WHITE, true)
+    self.boardHint = frame(f, UDim2.fromOffset(400, 52), UDim2.fromOffset(216, 0))
+    frame(self.boardHint, UDim2.fromOffset(24, 3), UDim2.fromOffset(0, 26), nil, ACCENT)
+    plain(self.boardHint, "Le plus longtemps sans toucher une pièce", 21, UDim2.fromOffset(370, 52), UDim2.fromOffset(38, 0), DIM)
+    plain(f, "‹  Retour", 27, UDim2.fromOffset(110, 52), UDim2.new(1, -110, 0, 0), DIM, true, Enum.TextXAlignment.Right, function()
+        self:show("menu")
+    end)
+
+    self.boardDevice, self.boardMode = "tous", "normal"
+    self.boardTabs = {}
+    local function tabs(list, onClick)
+        local shelf = make("ScrollingFrame", {
+            BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 0, ScrollingDirection = Enum.ScrollingDirection.X,
+        }, f)
+        local x = 0
+        for _, item in list do
+            local width = WIDTHS[item.Id] or 110
+            local tab = plain(shelf, item.Name, 25, UDim2.fromOffset(width, 44), UDim2.fromOffset(x, 0), DIM, true, nil, function()
+                onClick(item.Id)
+            end)
+            x += width + 24
+            table.insert(self.boardTabs, { label = tab, id = item.Id, line = frame(tab, UDim2.new(1, 0, 0, 3), UDim2.new(0, 0, 1, -5), nil, ACCENT) })
+        end
+        shelf.CanvasSize = UDim2.fromOffset(x - 24, 0)
+        return shelf
     end
+    self.deviceTabs = tabs(DEVICES, function(id)
+        self.boardDevice = id
+        self:drawBoard()
+    end)
+    self.modeTabs = tabs(self.cfg.MODES, function(id)
+        self:loadBoard(id)
+    end)
+
+    self.boardList = make("ScrollingFrame", {
+        BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 5, ScrollBarImageColor3 = C(138, 143, 156),
+        CanvasSize = UDim2.new(), ScrollingDirection = Enum.ScrollingDirection.Y,
+    }, f)
+    self.boardLines = {}
+    self.boardNote = plain(f, "", 24, UDim2.new(1, 0, 0, 44), UDim2.new(), DIM)
+    self.boardMe = boardLine(f, 50, MINE)
+    self.boardMe.bar.Visible = false
+    self.boardMe.name.Text = "Toi"
+end
+
+-- Ordinateur et telephone couche : onglets sur une ligne. Telephone droit : sur deux.
+function Hud:placeBoard(tall, size)
+    local k = self.base
+    local edge = if tall then 20 else math.max(30, size.X * 0.08)
+    local width, height = (size.X - 2 * edge) / k, (size.Y - 32) / k
+    self.boardFrame.Size = UDim2.fromOffset(width, height)
+    self.boardHint.Visible = width > 740
+    local modes = 587 -- largeur des onglets de mode
+    self.deviceTabs.Size, self.deviceTabs.Position = UDim2.fromOffset(194, 44), UDim2.fromOffset(0, 58)
+    local top = if tall then 158 else 114
+    if tall then
+        self.modeTabs.Size, self.modeTabs.Position = UDim2.new(1, 0, 0, 44), UDim2.fromOffset(0, 102)
+    else
+        local room = math.min(modes, width - 230)
+        self.modeTabs.Size, self.modeTabs.Position = UDim2.fromOffset(room, 44), UDim2.new(1, -room, 0, 58)
+    end
+    self.boardList.Position, self.boardList.Size = UDim2.fromOffset(0, top), UDim2.new(1, 0, 1, -top - 58)
+    self.boardNote.Position = UDim2.fromOffset(0, top)
+    self.boardMe.frame.Size, self.boardMe.frame.Position = UDim2.new(1, -14, 0, 50), UDim2.new(0, 0, 1, -50)
+    self.boardWord.TextSize = math.min(size.X * 0.24, 100) -- 100 : le maximum de Roblox
+end
+
+function Hud:loadBoard(id)
+    self.boardMode, self.boardRows = id, nil
+    self:drawBoard()
+    local rows = self.actions.leaderboard(id)
+    if self.boardMode == id then -- sinon, un autre onglet est deja ouvert
+        self.boardRows = rows
+        self:drawBoard()
+    end
+end
+
+function Hud:drawBoard()
+    for _, tab in self.boardTabs do
+        local on = tab.id == self.boardDevice or tab.id == self.boardMode
+        tab.label.TextColor3, tab.line.Visible = if on then WHITE else DIM, on
+    end
+    self.boardWord.Text = string.upper(self.cfg.mode(self.boardMode).Name)
+    local me, mine, count = game:GetService("Players").LocalPlayer.UserId, nil, 0
+    for _, entry in self.boardRows or {} do
+        if self.boardDevice ~= "tous" and entry.Device ~= self.boardDevice then
+            continue
+        end
+        count += 1
+        if entry.Id == me then
+            mine = { rank = count, score = entry.Score }
+        end
+        if count <= 50 then
+            local line = self.boardLines[count]
+            if not line then
+                line = boardLine(self.boardList, if count == 1 then 58 else 50, LINE)
+                line.frame.Size = UDim2.new(1, -14, 0, if count == 1 then 58 else 50)
+                line.frame.Position = UDim2.fromOffset(0, if count == 1 then 0 else 65 + (count - 2) * 57)
+                self.boardLines[count] = line
+            end
+            local first, podium = count == 1, count <= 3
+            line.frame.Visible = true
+            line.frame.BackgroundColor3 = if first then C(214, 215, 218) elseif entry.Id == me then MINE else LINE
+            line.bar.Visible = count == 2 or count == 3
+            line.bar.BackgroundColor3 = if count == 2 then C(180, 195, 230) else C(200, 125, 65)
+            line.rank.Text, line.name.Text = tostring(count), (if entry.Creator then "👑 " else "") .. entry.Name
+            line.score.Text = self.cfg.formatTime(entry.Score)
+            line.rank.TextColor3 = if first then INK elseif podium then LIGHT else DIM
+            line.name.TextColor3, line.score.TextColor3 = if first then INK else LIGHT, if first then INK else LIGHT
+            local weight = Font.new(CONDENSED, if podium then Enum.FontWeight.Bold else Enum.FontWeight.Regular)
+            line.rank.FontFace, line.name.FontFace = weight, weight
+        end
+    end
+    self.boardList.CanvasSize = UDim2.fromOffset(0, 8 + 57 * math.min(count, 50))
+    for i = count + 1, #self.boardLines do
+        self.boardLines[i].frame.Visible = false
+    end
+    self.boardNote.Text = if not self.boardRows then "Chargement…" elseif count == 0 then "Personne pour l'instant. Sois le premier !" else ""
+    self.boardMe.rank.Text = if mine then tostring(mine.rank) else "–"
+    self.boardMe.score.Text = if mine then self.cfg.formatTime(mine.score) else "–"
 end
 
 function Hud:buildOver()

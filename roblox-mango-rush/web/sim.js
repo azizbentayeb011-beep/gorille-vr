@@ -2,18 +2,18 @@
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 
 export const Config = {
-  LANE_WIDTH: 9, VIEW: 450, START_SPEED: 45, MAX_SPEED: 110, ACCEL: 0.4,
+  LANE_WIDTH: 9, VIEW: 450, START_SPEED: 45, MAX_SPEED: 125, ACCEL: 1,
   // modes de jeu : copie de Config.luau
   BARRIERS: .4, HURDLES: .8,
   MODES: [
     { id: 'normal', name: 'Normal', info: 'De plus en plus vite' },
-    { id: 'lave', name: 'Sol en lave', info: 'Reste sur les trains !', LAVA: true, MAX_SPEED: 90, ACCEL: .35 },
-    { id: 'blitz', name: 'Blitz', info: 'Très vite dès le départ', START_SPEED: 85, MAX_SPEED: 125, ACCEL: .8 },
+    { id: 'lave', name: 'Sol en lave', info: 'Reste sur les trains !', LAVA: true, MAX_SPEED: 105, ACCEL: .8 },
+    { id: 'blitz', name: 'Blitz', info: 'Très vite dès le départ', START_SPEED: 80, MAX_SPEED: 140, ACCEL: 1.3 },
     { id: 'pluie', name: 'Pluie de pièces', info: 'Des pièces partout', BARRIERS: 0, HURDLES: 1, WALL: 1 },
-    { id: 'impossible', name: 'Impossible', info: 'Vitesse maximum', START_SPEED: 120, MAX_SPEED: 135, WALL: 1 },
+    { id: 'impossible', name: 'Impossible', info: 'À fond, et ça accélère', START_SPEED: 110, MAX_SPEED: 150, WALL: 1 },
   ],
   LANE_CHANGE_SPEED: 64, GRAVITY: 122, JUMP: 43, ROLL_TIME: 0.6,
-  TRAIN_HEIGHT: 11, LAVA_LEVEL: .6, CAR_LENGTH: 40, RAMP_LENGTH: 16, LOW_TOP: 3.5, HIGH_BOTTOM: 3.2, HIGH_TOP: 6, BARRIER_LENGTH: 5,
+  TRAIN_HEIGHT: 11, LAVA_LEVEL: .6, CAR_LENGTH: 40, RAMP_LENGTH: 16, LOW_TOP: 3.5, HIGH_BOTTOM: 3.2, HIGH_TOP: 5.7, BARRIER_LENGTH: 3,
   COINS_PER_SECOND: 5,
   // accessoires de la boutique (memes listes que Config.luau)
   CAPES: [
@@ -103,7 +103,7 @@ export class Sim {
   // barriere ou pieces sur un toit : renvoie le geste a faire et l'endroit ou ca commence
   addRoofHurdle(lane, z, barrier) {
     const H = this.cfg.TRAIN_HEIGHT;
-    if (barrier && this.rng() < .6) return [this.addBarrier(lane, z, H).kind, z];
+    if (barrier && this.rng() < barrier) return [this.addBarrier(lane, z, H).kind, z];
     if (this.rng() < .6) { for (const k of [-3.5, 0, 3.5]) this.addPickup('coin', lane, z + k, H + LOW_COIN); return ['low', z - 3.5]; }
     for (const k of [-2, 2]) for (const y of [0, 2.6]) this.addPickup('coin', lane, z + k, H + HIGH_COIN + y);
     return ['high', z];
@@ -111,7 +111,7 @@ export class Sim {
   // barrieres et rangees de pieces sur le toit (voir Sim.luau)
   addRoofCoins(lane, z, len) {
     for (let d = Math.min(Math.max(20, this.cruise * .4), len / 2); d <= len - 12; d += Math.max(38, this.cruise * 1.05)) {
-      this.addRoofHurdle(lane, z + d, d >= this.cruise * .4);
+      this.addRoofHurdle(lane, z + d, d >= this.cruise * .4 ? .6 : 0);
     }
   }
   // ===== Mode Sol en lave (voir Sim.luau) =====
@@ -132,6 +132,7 @@ export class Sim {
       this.path = options[Math.floor(rng() * options.length)];
       start = finish - speed * .9; d = finish + speed * .5;
       this.pathLog.push({ z: start + speed * .15, lane: from, kind: 'none' });
+      if (rng() < .8) for (let k = finish - speed * .3; k <= finish - 3; k += 5) this.addPickup('coin', from, k, this.cfg.TRAIN_HEIGHT + 2.5); // au bout du train a quitter
     } else { // un trou a sauter
       start = finish + speed * (.2 + rng() * .14); d = start + speed * .9;
       this.pathLog.push({ z: finish, lane: from, kind: 'low' });
@@ -139,16 +140,16 @@ export class Sim {
     const path = this.path;
     this.addPlatform(path, start, Math.ceil(speed * (1.7 + rng() * 1.7) / size));
     finish = this.busy[path];
-    for (; d <= finish - speed * 1.05; d += Math.max(38, speed * 1.15)) {
-      const [kind, z] = this.addRoofHurdle(path, d, true);
+    for (; d <= finish - speed * 1.05; d += Math.max(36, speed * .95)) {
+      const [kind, z] = this.addRoofHurdle(path, d, .35);
       this.pathLog.push({ z, lane: path, kind });
     }
     for (let lane = -1; lane <= 1; lane++) { // les autres trains
-      if (lane === path || rng() >= .75) continue;
+      if (lane === path || rng() >= .9) continue;
       const z = Math.max(this.busy[lane] + speed * .5, start + rng() * speed * .5), room = Math.min(3, Math.floor((finish - speed * 1.2 - z) / size));
       if (room < 1) continue;
       this.addPlatform(lane, z, 1 + Math.floor(rng() * room));
-      if (rng() < .6) { for (let k = z + 4; k <= this.busy[lane] - 4; k += 6) this.addPickup('coin', lane, k, this.cfg.TRAIN_HEIGHT + 2.5); }
+      if (rng() < .8) { for (let k = z + 4; k <= this.busy[lane] - 4; k += 5) this.addPickup('coin', lane, k, this.cfg.TRAIN_HEIGHT + 2.5); }
       else this.addBarrier(lane, (z + this.busy[lane]) / 2, this.cfg.TRAIN_HEIGHT);
     }
     this.nextRow = finish;

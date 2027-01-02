@@ -106,11 +106,11 @@ function Sim:addCoinHurdle(lane, z)
     return "high"
 end
 
--- Sur un toit : une barriere (si barrier), ou une rangee de pieces, basse (a sauter) ou
+-- Sur un toit : une barriere (barrier : la chance d'en avoir une), ou une rangee de pieces, basse (a sauter) ou
 -- haute (a passer en glissade). Renvoie le geste a faire et l'endroit ou ca commence.
 function Sim:addRoofHurdle(lane, z, barrier)
     local roof = self.cfg.TRAIN_HEIGHT
-    if barrier and self.rng() < 0.6 then
+    if barrier and self.rng() < barrier then
         return self:addBarrier(lane, z, roof).kind, z
     end
     if self.rng() < 0.6 then
@@ -131,7 +131,7 @@ end
 function Sim:addRoofCoins(lane, z, len)
     local d = math.min(math.max(20, self.cruise * 0.4), len / 2)
     while d <= len - 12 do
-        self:addRoofHurdle(lane, z + d, d >= self.cruise * 0.4)
+        self:addRoofHurdle(lane, z + d, if d >= self.cruise * 0.4 then 0.6 else nil)
         d += math.max(38, self.cruise * 1.05)
     end
 end
@@ -168,6 +168,11 @@ function Sim:generateLava()
         self.path = options[1 + math.floor(rng() * #options)]
         start, d = finish - speed * 0.9, finish + speed * 0.5
         table.insert(self.pathLog, { z = start + speed * 0.15, lane = from, kind = "none" })
+        if rng() < 0.8 then -- des pieces au bout du train qu'il faut quitter
+            for k = finish - speed * 0.3, finish - 3, 5 do
+                self:addPickup("coin", from, k, self.cfg.TRAIN_HEIGHT + 2.5)
+            end
+        end
     else
         start = finish + speed * (0.2 + rng() * 0.14)
         d = start + speed * 0.9
@@ -178,19 +183,19 @@ function Sim:generateLava()
     finish = self.busy[path]
     -- des pieces sur le toit, mais jamais pres du bord
     while d <= finish - speed * 1.05 do
-        local kind, from = self:addRoofHurdle(path, d, true)
+        local kind, from = self:addRoofHurdle(path, d, 0.35)
         table.insert(self.pathLog, { z = from, lane = path, kind = kind })
-        d += math.max(38, speed * 1.15)
+        d += math.max(36, speed * 0.95)
     end
     -- les autres trains : souvent couverts de pieces, et ils s'arretent plus tot
     for lane = -1, 1 do
-        if lane ~= path and rng() < 0.75 then
+        if lane ~= path and rng() < 0.9 then
             local z = math.max(self.busy[lane] + speed * 0.5, start + rng() * speed * 0.5)
             local room = math.min(3, math.floor((finish - speed * 1.2 - z) / size))
             if room >= 1 then
                 self:addPlatform(lane, z, 1 + math.floor(rng() * room))
-                if rng() < 0.6 then
-                    for k = z + 4, self.busy[lane] - 4, 6 do
+                if rng() < 0.8 then
+                    for k = z + 4, self.busy[lane] - 4, 5 do
                         self:addPickup("coin", lane, k, self.cfg.TRAIN_HEIGHT + 2.5)
                     end
                 else
