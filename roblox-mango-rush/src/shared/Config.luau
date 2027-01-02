@@ -52,10 +52,12 @@ Config.HIGH_BOTTOM = 3.2
 Config.HIGH_TOP = 6.4 -- assez bas pour sauter par-dessus
 Config.BARRIER_LENGTH = 1.4 -- fine (pas moins : a pleine vitesse on passerait a travers)
 
+Config.CREATOR_NAME = "Noxey" -- affiche quand le createur offre quelque chose
+
 -- Accessoires de la boutique. Colors : couleurs du dessin dans la boutique.
 Config.CAPES = {
     { Id = "createur", Name = "Cape Creator", Price = 0, Creator = true, Colors = { "#18141e", "#ffc43c" } },
-    { Id = "cc", Name = "Cape CC", Price = 0, Gift = true, Colors = { "#3ce650", "#5a28be" } }, -- seulement offerte par le createur
+    { Id = "cc", Name = "Cape CC", Short = "CC", Price = 0, Gift = true, Colors = { "#3ce650", "#5a28be" } }, -- seulement offerte par le createur
     { Id = "noire", Name = "Cape noire", Price = 300, Colors = { "#2c2c32", "#101014" } },
     { Id = "rouge", Name = "Cape rouge", Price = 300, Colors = { "#c81a22", "#6e0812" } },
     { Id = "camo", Name = "Cape camo", Price = 600, Colors = { "#70744a", "#343a24" } },

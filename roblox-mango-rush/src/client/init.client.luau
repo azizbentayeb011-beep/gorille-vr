@@ -250,6 +250,9 @@ hud = Hud.new(player:WaitForChild("PlayerGui"), Config, {
             buying = false
         end
     end,
+    giftSound = function()
+        playSound("power", 1.3)
+    end,
     robux = function(id) -- ouvre la fenetre d'achat de Roblox ; la suite arrive par Gifted
         MarketplaceService:PromptGamePassPurchase(player, Config.pass(id))
     end,
@@ -296,8 +299,10 @@ remotes.Gifted.OnClientEvent:Connect(function(data, news)
     tried = {}
     setState(data)
     if #news > 0 then
-        playSound("power", 1.3)
-        hud:toast("🎁 Cadeau : " .. table.concat(news, ", "))
+        while loading do
+            task.wait(0.1)
+        end
+        hud:gift(news)
     end
 end)
 
@@ -486,12 +491,7 @@ local function handle(event)
     elseif kind == "lavaBounce" then
         playSound("jump", 0.8)
         runner:effect("lava")
-    elseif kind == "bump" then
-        playSound("hit", 1.5)
-    elseif kind == "stumble" then
-        if not (sim.bumped and sim.time - sim.bumped < 0.1) then
-            playSound("hit", 1.5)
-        end
+    -- un choc ("bump", "stumble") : juste l'ecran rouge, aucun bruit, c'est voulu
     elseif kind == "crash" then
         -- perdu : silence et aucun texte, c'est voulu
         if sim.deathReason == "lava" then

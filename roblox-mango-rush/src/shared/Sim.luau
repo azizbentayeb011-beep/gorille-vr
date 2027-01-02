@@ -11,6 +11,7 @@ local STEP = 1 / 120
 local STEP_UP = 2 -- hauteur qu'on peut monter sans se cogner
 local BARRIER_STEP = 1.9 -- pareil pour une barriere : si on arrive presque au-dessus, on se pose dessus
 local HIGH_STEP = 2.5 -- un peu plus pour la grande : elle reste facile a sauter
+local LATE_JUMP = 0.08 -- un saut appuye juste trop tard compte quand meme
 local TRIP = 24 -- petit saut quand on trebuche sur une barriere
 local PLAYER_HALF = 1.05
 local STAND_HEIGHT = 4.2
@@ -44,7 +45,8 @@ function Sim.new(config, opts)
     self.warned = nil -- moment ou l'ecran devient rouge : la prochaine faute fait perdre
     self.bounces = 0 -- rebonds deja faits sur la lave
     self.rebound = false -- en train de remonter : on traverse les trains pour se poser dessus
-    self.passing = nil -- barriere ratee que l'on est en train de traverser
+    self.passing = nil -- barriere que l'on est en train de traverser
+    self.late = nil -- barriere touchee a l'instant : { obj, time }, un saut tout de suite la pardonne
 
     self.obstacles, self.pickups, self.events = {}, {}, {}
     self.nextId = 0
@@ -455,7 +457,7 @@ function Sim:move(dir)
 end
 
 function Sim:jump()
-    self.jumpBuffer = 0.2
+    self.jumpBuffer = 0.3
 end
 
 function Sim:slide()
@@ -554,7 +556,7 @@ end
 -- Train en pleine face : perdu. Train de cote ou barriere ratee : un choc (le deuxieme fait perdre)
 function Sim:hit(o, lateral)
     local train = o.kind == "train" or o.kind == "ramp"
-    if (train and not lateral) or (train or not lateral) and not self:bump() then
+    if train and (not lateral or not self:bump()) then
         self:die("crash")
     elseif lateral then
         -- cogne sur le cote : renvoye dans le couloir d'ou il vient
@@ -564,11 +566,19 @@ function Sim:hit(o, lateral)
         self.lane = math.clamp(o.lane + side, -1, 1)
         self:emit("stumble")
     else
-        -- il trebuche par-dessus la barriere et continue
         self.passing = o
-        if o.kind == "low" and self.grounded then
-            self.vy, self.grounded, self.sinceGround = TRIP, false, 1
-        end
+        self.late = self.late or { obj = o, time = self.time }
+    end
+end
+
+-- Pas de saut a temps : un choc, il trebuche par-dessus la barriere et continue
+function Sim:missBarrier()
+    local o = self.late.obj
+    self.late = nil
+    if not self:bump() then
+        self:die("crash")
+    elseif o.kind == "low" and self.grounded then
+        self.vy, self.grounded, self.sinceGround = TRIP, false, 1
     end
 end
 
@@ -588,6 +598,9 @@ function Sim:checkObstacles(prevZ)
                 blocked = self.y < surfaceOf(o, near, self.z) - STEP_UP
             else
                 blocked = self.y < o.top - stepOf(o) and self.y + height > o.bottom
+                if blocked and not self.grounded then -- en l'air, on passe au-dessus de toutes les barrieres
+                    self.passing, blocked = o, false
+                end
             end
             if blocked then
                 self:hit(o, prevZ >= self:nearOf(o, prevZ))
@@ -688,7 +701,14 @@ function Sim:tick(dt)
         self.vy = c.JUMP
         self.jumpBuffer, self.roll = 0, 0
         self.grounded, self.sinceGround = false, 1
+        self.late = nil
         self:emit("jump")
+    end
+    if self.late and self.time - self.late.time >= LATE_JUMP then
+        self:missBarrier()
+        if self.dead then
+            return
+        end
     end
     self:checkObstacles(prevZ)
 

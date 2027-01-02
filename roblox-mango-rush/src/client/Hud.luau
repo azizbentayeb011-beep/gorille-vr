@@ -154,7 +154,7 @@ function Hud.new(playerGui, config, actions)
         Name = "CoinHud", ResetOnSpawn = false, IgnoreGuiInset = false,
         ZIndexBehavior = Enum.ZIndexBehavior.Sibling, -- un enfant est toujours devant son parent
     }, playerGui)
-    self.scales = {}
+    self.scales, self.gifts = {}, {}
     self.screens, self.popups = {}, {}
     self.base, self.clock = 1, 0
     self.bestTime = 0
@@ -206,6 +206,9 @@ function Hud:animate(dt)
     end
     if self.trade then
         self:drawTradeBar()
+    end
+    if #self.gifts > 0 then
+        self:drawGift()
     end
     dt = math.min(dt, 1 / 30)
     self.clock += dt
@@ -1250,7 +1253,8 @@ function Hud:placeTrade(tall, size)
 end
 
 -- Petit message en haut de l'ecran, dans n'importe quel menu
-function Hud:toast(text)
+-- Message en haut, dans le style de la boutique ; avec un objet, son image est a gauche
+function Hud:toast(text, item, kind)
     local function close(box)
         if self.toastBox == box then
             self.toastBox = nil
@@ -1261,13 +1265,47 @@ function Hud:toast(text)
     if self.toastBox then
         close(self.toastBox)
     end
-    local f, item = self:scaled(card(self.gui, UDim2.fromOffset(460, 62), UDim2.new(0.5, 0, 0, 14), Vector2.new(0.5, 0), GREEN, 20, 5))
-    f.ZIndex = 9
-    gradient(f, WHITE, C(206, 236, 206))
-    label(f, text, 22, UDim2.new(1, -20, 1, 0), UDim2.fromOffset(10, 0)).TextScaled = #text > 34
-    local box = { frame = f, item = item }
+    local high, left = if item then 92 else 62, if item then 104 else 22
+    local y = if self.inviteBox.Visible then 128 else 14 -- sous une invitation
+    local f, scale = self:scaled(frame(self.gui, UDim2.fromOffset(470, high), UDim2.new(0.5, 0, 0, y), Vector2.new(0.5, 0), DARK, 4))
+    f.Name, f.ZIndex = "Message", 9
+    make("UIStroke", { Thickness = 2, Color = LIGHT }, f)
+    local color = ACCENT
+    if item then
+        local _, rare = self.cfg.rarity(item)
+        color = Color3.fromHex(rare)
+        local box, picture, swatch = photo(f, item, UDim2.fromOffset(78, 78), rare)
+        box.Position = UDim2.fromOffset(14, 7)
+        box:FindFirstChildWhichIsA("TextLabel").Visible = false
+        picture.Size = UDim2.fromOffset(71, 78)
+        Preview.show({ picture = picture, swatch = swatch }, kind, item.Id)
+    end
+    frame(f, UDim2.new(0, 5, 1, 0), UDim2.new(), nil, color)
+    local words = plain(f, text, 25, UDim2.new(1, -left - 16, 1, 0), UDim2.fromOffset(left, 0), LIGHT, true)
+    words.TextWrapped = true
+    local box = { frame = f, item = scale }
     self.toastBox = box
+    bounce(scale, 0.85)
     task.delay(5, close, box)
+end
+
+-- Cadeaux du createur : montres un par un, et jamais pendant une course
+function Hud:gift(news)
+    table.move(news, 1, #news, #self.gifts + 1, self.gifts)
+end
+
+function Hud:drawGift()
+    if self.toastBox or self.screens.run.Visible or self.screens.intro.Visible then
+        return
+    end
+    local what = table.remove(self.gifts, 1)
+    local item, kind
+    if type(what) == "string" then
+        item, kind = self.cfg.item(what)
+    end
+    local name = if item then item.Short or item.Name else Hud.format(what) .. " pièces"
+    self:toast(self.cfg.CREATOR_NAME .. " has sent you " .. name, item, kind)
+    self.actions.giftSound()
 end
 
 -- Classement : plein ecran, sombre. Onglets a gauche (appareil) et a droite (mode),
@@ -1504,6 +1542,9 @@ function Hud:show(name)
         bounce(self.popups[name], 0.7) -- la fenetre arrive en rebondissant
     end
     self:drawInvite()
+    if self.toastBox and name == "run" then
+        self.toastBox.frame.Visible = false -- aucun texte pendant la course
+    end
 end
 
 function Hud:showOver(sim)

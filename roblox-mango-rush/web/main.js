@@ -332,6 +332,8 @@ async function start() {
     if (name === 'echange') swaps.open(); else swaps.stop();
     if (name === 'classement') { ranking.watch(save.mode); drawRanking(); }
     refresh();
+    if (name === 'course') $('cadeau').hidden = true;
+    nextGift();
   }
   function refresh() {
     for (const e of document.querySelectorAll('[data-pieces]')) e.textContent = number(save.coins);
@@ -478,18 +480,24 @@ async function start() {
   sendBest(); // un record fait avant le classement compte aussi
   // ===== Cadeaux du createur =====
   const catalog = [...Config.CAPES.map(i => ({ ...i, kind: 'cape' })), ...Config.SKINS.map(i => ({ ...i, kind: 'skin' }))].filter(i => !i.creator && i.id !== 'ninja');
-  let toastTimer;
-  function toast(text) {
-    $('cadeau').textContent = text;
-    $('cadeau').hidden = false;
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { $('cadeau').hidden = true; }, 5000);
+  // Montres un par un, dans le style de la boutique, et jamais pendant une course
+  const waiting = [];
+  let toastTimer = null;
+  function nextGift() {
+    if (toastTimer || !waiting.length || !['menu', 'over'].includes(mode)) return;
+    const { item, name } = waiting.shift(), box = $('cadeau');
+    box.textContent = `${Config.CREATOR_NAME} has sent you ${name}`;
+    box.style.setProperty('--r', item ? Config.rarity(item)[1] : '#ec322c');
+    if (item) { const img = new Image(); img.alt = ''; img.src = `boutique/${item.kind}-${item.id}.webp`; box.prepend(img); }
+    box.hidden = false;
+    sound(600, 1200, .25);
+    toastTimer = setTimeout(() => { box.hidden = true; toastTimer = null; nextGift(); }, 5000);
   }
   gifts = new Gifts(gift => {
     const news = [];
     for (const item of catalog) {
       if (gift.items[item.id] !== true || save.gifts[item.id]) continue;
-      news.push(item.name);
+      news.push({ item, name: item.short ?? item.name });
       if (!creator) save[item.kind] = item.id; // mis tout de suite
     }
     save.gifts = Object.fromEntries(catalog.filter(i => gift.items[i.id] === true).map(i => [i.id, true]));
@@ -497,13 +505,14 @@ async function start() {
     if (more > 0) {
       save.coins += more;
       save.received.coins = gift.coins;
-      news.push(`+${number(more)} pièces`);
+      news.push({ name: `${number(more)} pièces` });
     }
     store();
     dress();
     refresh();
     if (trying()) drawShop();
-    if (news.length) { toast('🎁 Cadeau : ' + news.join(', ')); sound(600, 1200, .25); }
+    waiting.push(...news);
+    nextGift();
   });
 
   // Menu F2, seulement pour le createur. La base de donnees refuse les cadeaux de tous les autres.
@@ -738,9 +747,9 @@ async function start() {
     land: () => { landed = performance.now(); sample('chute', .5); burst(6, '#b8a898', 5, 2.2); },
     jump: () => { sample('saut', .5); },
     roll: () => sample('glisse', .55),
-    bump: () => { sound(160, 70, .25, 'sawtooth', .18); },
+    bump: () => { }, // juste l'ecran rouge, aucun bruit : c'est voulu
     lavaBounce: () => { sample('saut', .6, .8); burst(40, '#ff7a1e', 16, .6); },
-    stumble: () => { if (sim.bumped !== null && sim.time - sim.bumped < .1) return; sound(160, 70, .25, 'sawtooth', .18); },
+    stumble: () => { },
     crash: () => { overIn = 1.1; if (sim.deathReason === 'lava') burst(40, '#ff7a1e', 16, 2); },
   };
 

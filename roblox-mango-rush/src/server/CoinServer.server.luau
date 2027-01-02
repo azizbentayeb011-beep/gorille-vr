@@ -141,13 +141,13 @@ local function readGift(saved)
     return gift
 end
 
--- Verse au joueur ce qu'il n'a pas encore recu ; renvoie la liste des nouveautes
+-- Verse au joueur ce qu'il n'a pas encore recu ; renvoie la liste des nouveautes (objets, ou nombre de pieces)
 local function applyGift(player, profile, gift)
     local data, news = profile.data, {}
     for id in gift.Items do
         if not data.Gifts[id] then
             local item, kind = Config.item(id)
-            table.insert(news, item.Name)
+            table.insert(news, id)
             if not data.Creator then
                 data[kind] = id -- mis tout de suite
             end
@@ -158,7 +158,7 @@ local function applyGift(player, profile, gift)
     if more > 0 then
         data.Coins += more
         data.Received.Coins = gift.Coins
-        table.insert(news, "+" .. more .. " pièces")
+        table.insert(news, more)
     end
     giveCreatorItems(player, data)
     profile.dirty = true
@@ -291,14 +291,18 @@ local function onPlayer(player)
         return
     end
     giveCreatorItems(player, profile.data)
+    local news = {}
     if okStore and ok then
         local found, gift = pcall(giftStore.GetAsync, giftStore, "u_" .. player.UserId)
         if found then
-            applyGift(player, profile, readGift(gift))
+            news = applyGift(player, profile, readGift(gift))
         end
     end
     profiles[player] = profile
     refreshStats(player, profile)
+    if #news > 0 then -- offert pendant son absence : il le voit en arrivant
+        gifted:FireClient(player, profile.data, news)
+    end
 end
 
 Players.PlayerAdded:Connect(onPlayer)

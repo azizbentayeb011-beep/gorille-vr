@@ -147,10 +147,12 @@ Config.HIGH_BOTTOM = 3.2
 Config.HIGH_TOP = 6.4 -- assez bas pour sauter par-dessus
 Config.BARRIER_LENGTH = 1.4 -- fine (pas moins : a pleine vitesse on passerait a travers)
 
+Config.CREATOR_NAME = "Noxey" -- affiche quand le createur offre quelque chose
+
 -- Accessoires de la boutique. Colors : couleurs du dessin dans la boutique.
 Config.CAPES = {
     { Id = "createur", Name = "Cape Creator", Price = 0, Creator = true, Colors = { "#18141e", "#ffc43c" } },
-    { Id = "cc", Name = "Cape CC", Price = 0, Gift = true, Colors = { "#3ce650", "#5a28be" } }, -- seulement offerte par le createur
+    { Id = "cc", Name = "Cape CC", Short = "CC", Price = 0, Gift = true, Colors = { "#3ce650", "#5a28be" } }, -- seulement offerte par le createur
     { Id = "noire", Name = "Cape noire", Price = 300, Colors = { "#2c2c32", "#101014" } },
     { Id = "rouge", Name = "Cape rouge", Price = 300, Colors = { "#c81a22", "#6e0812" } },
     { Id = "camo", Name = "Cape camo", Price = 600, Colors = { "#70744a", "#343a24" } },
@@ -274,6 +276,7 @@ local STEP = 1 / 120
 local STEP_UP = 2 -- hauteur qu'on peut monter sans se cogner
 local BARRIER_STEP = 1.9 -- pareil pour une barriere : si on arrive presque au-dessus, on se pose dessus
 local HIGH_STEP = 2.5 -- un peu plus pour la grande : elle reste facile a sauter
+local LATE_JUMP = 0.08 -- un saut appuye juste trop tard compte quand meme
 local TRIP = 24 -- petit saut quand on trebuche sur une barriere
 local PLAYER_HALF = 1.05
 local STAND_HEIGHT = 4.2
@@ -307,7 +310,8 @@ function Sim.new(config, opts)
     self.warned = nil -- moment ou l'ecran devient rouge : la prochaine faute fait perdre
     self.bounces = 0 -- rebonds deja faits sur la lave
     self.rebound = false -- en train de remonter : on traverse les trains pour se poser dessus
-    self.passing = nil -- barriere ratee que l'on est en train de traverser
+    self.passing = nil -- barriere que l'on est en train de traverser
+    self.late = nil -- barriere touchee a l'instant : { obj, time }, un saut tout de suite la pardonne
 
     self.obstacles, self.pickups, self.events = {}, {}, {}
     self.nextId = 0
@@ -718,7 +722,7 @@ function Sim:move(dir)
 end
 
 function Sim:jump()
-    self.jumpBuffer = 0.2
+    self.jumpBuffer = 0.3
 end
 
 function Sim:slide()
@@ -817,7 +821,7 @@ end
 -- Train en pleine face : perdu. Train de cote ou barriere ratee : un choc (le deuxieme fait perdre)
 function Sim:hit(o, lateral)
     local train = o.kind == "train" or o.kind == "ramp"
-    if (train and not lateral) or (train or not lateral) and not self:bump() then
+    if train and (not lateral or not self:bump()) then
         self:die("crash")
     elseif lateral then
         -- cogne sur le cote : renvoye dans le couloir d'ou il vient
@@ -827,11 +831,19 @@ function Sim:hit(o, lateral)
         self.lane = math.clamp(o.lane + side, -1, 1)
         self:emit("stumble")
     else
-        -- il trebuche par-dessus la barriere et continue
         self.passing = o
-        if o.kind == "low" and self.grounded then
-            self.vy, self.grounded, self.sinceGround = TRIP, false, 1
-        end
+        self.late = self.late or { obj = o, time = self.time }
+    end
+end
+
+-- Pas de saut a temps : un choc, il trebuche par-dessus la barriere et continue
+function Sim:missBarrier()
+    local o = self.late.obj
+    self.late = nil
+    if not self:bump() then
+        self:die("crash")
+    elseif o.kind == "low" and self.grounded then
+        self.vy, self.grounded, self.sinceGround = TRIP, false, 1
     end
 end
 
@@ -851,6 +863,9 @@ function Sim:checkObstacles(prevZ)
                 blocked = self.y < surfaceOf(o, near, self.z) - STEP_UP
             else
                 blocked = self.y < o.top - stepOf(o) and self.y + height > o.bottom
+                if blocked and not self.grounded then -- en l'air, on passe au-dessus de toutes les barrieres
+                    self.passing, blocked = o, false
+                end
             end
             if blocked then
                 self:hit(o, prevZ >= self:nearOf(o, prevZ))
@@ -951,7 +966,14 @@ function Sim:tick(dt)
         self.vy = c.JUMP
         self.jumpBuffer, self.roll = 0, 0
         self.grounded, self.sinceGround = false, 1
+        self.late = nil
         self:emit("jump")
+    end
+    if self.late and self.time - self.late.time >= LATE_JUMP then
+        self:missBarrier()
+        if self.dead then
+            return
+        end
     end
     self:checkObstacles(prevZ)
 
@@ -1253,13 +1275,13 @@ local function readGift(saved)
     return gift
 end
 
--- Verse au joueur ce qu'il n'a pas encore recu ; renvoie la liste des nouveautes
+-- Verse au joueur ce qu'il n'a pas encore recu ; renvoie la liste des nouveautes (objets, ou nombre de pieces)
 local function applyGift(player, profile, gift)
     local data, news = profile.data, {}
     for id in gift.Items do
         if not data.Gifts[id] then
             local item, kind = Config.item(id)
-            table.insert(news, item.Name)
+            table.insert(news, id)
             if not data.Creator then
                 data[kind] = id -- mis tout de suite
             end
@@ -1270,7 +1292,7 @@ local function applyGift(player, profile, gift)
     if more > 0 then
         data.Coins += more
         data.Received.Coins = gift.Coins
-        table.insert(news, "+" .. more .. " pièces")
+        table.insert(news, more)
     end
     giveCreatorItems(player, data)
     profile.dirty = true
@@ -1403,14 +1425,18 @@ local function onPlayer(player)
         return
     end
     giveCreatorItems(player, profile.data)
+    local news = {}
     if okStore and ok then
         local found, gift = pcall(giftStore.GetAsync, giftStore, "u_" .. player.UserId)
         if found then
-            applyGift(player, profile, readGift(gift))
+            news = applyGift(player, profile, readGift(gift))
         end
     end
     profiles[player] = profile
     refreshStats(player, profile)
+    if #news > 0 then -- offert pendant son absence : il le voit en arrivant
+        gifted:FireClient(player, profile.data, news)
+    end
 end
 
 Players.PlayerAdded:Connect(onPlayer)
@@ -2147,6 +2173,9 @@ hud = Hud.new(player:WaitForChild("PlayerGui"), Config, {
             buying = false
         end
     end,
+    giftSound = function()
+        playSound("power", 1.3)
+    end,
     robux = function(id) -- ouvre la fenetre d'achat de Roblox ; la suite arrive par Gifted
         MarketplaceService:PromptGamePassPurchase(player, Config.pass(id))
     end,
@@ -2193,8 +2222,10 @@ remotes.Gifted.OnClientEvent:Connect(function(data, news)
     tried = {}
     setState(data)
     if #news > 0 then
-        playSound("power", 1.3)
-        hud:toast("🎁 Cadeau : " .. table.concat(news, ", "))
+        while loading do
+            task.wait(0.1)
+        end
+        hud:gift(news)
     end
 end)
 
@@ -2383,12 +2414,7 @@ local function handle(event)
     elseif kind == "lavaBounce" then
         playSound("jump", 0.8)
         runner:effect("lava")
-    elseif kind == "bump" then
-        playSound("hit", 1.5)
-    elseif kind == "stumble" then
-        if not (sim.bumped and sim.time - sim.bumped < 0.1) then
-            playSound("hit", 1.5)
-        end
+    -- un choc ("bump", "stumble") : juste l'ecran rouge, aucun bruit, c'est voulu
     elseif kind == "crash" then
         -- perdu : silence et aucun texte, c'est voulu
         if sim.deathReason == "lava" then
@@ -4228,7 +4254,7 @@ function Hud.new(playerGui, config, actions)
         Name = "CoinHud", ResetOnSpawn = false, IgnoreGuiInset = false,
         ZIndexBehavior = Enum.ZIndexBehavior.Sibling, -- un enfant est toujours devant son parent
     }, playerGui)
-    self.scales = {}
+    self.scales, self.gifts = {}, {}
     self.screens, self.popups = {}, {}
     self.base, self.clock = 1, 0
     self.bestTime = 0
@@ -4280,6 +4306,9 @@ function Hud:animate(dt)
     end
     if self.trade then
         self:drawTradeBar()
+    end
+    if #self.gifts > 0 then
+        self:drawGift()
     end
     dt = math.min(dt, 1 / 30)
     self.clock += dt
@@ -5324,7 +5353,8 @@ function Hud:placeTrade(tall, size)
 end
 
 -- Petit message en haut de l'ecran, dans n'importe quel menu
-function Hud:toast(text)
+-- Message en haut, dans le style de la boutique ; avec un objet, son image est a gauche
+function Hud:toast(text, item, kind)
     local function close(box)
         if self.toastBox == box then
             self.toastBox = nil
@@ -5335,13 +5365,47 @@ function Hud:toast(text)
     if self.toastBox then
         close(self.toastBox)
     end
-    local f, item = self:scaled(card(self.gui, UDim2.fromOffset(460, 62), UDim2.new(0.5, 0, 0, 14), Vector2.new(0.5, 0), GREEN, 20, 5))
-    f.ZIndex = 9
-    gradient(f, WHITE, C(206, 236, 206))
-    label(f, text, 22, UDim2.new(1, -20, 1, 0), UDim2.fromOffset(10, 0)).TextScaled = #text > 34
-    local box = { frame = f, item = item }
+    local high, left = if item then 92 else 62, if item then 104 else 22
+    local y = if self.inviteBox.Visible then 128 else 14 -- sous une invitation
+    local f, scale = self:scaled(frame(self.gui, UDim2.fromOffset(470, high), UDim2.new(0.5, 0, 0, y), Vector2.new(0.5, 0), DARK, 4))
+    f.Name, f.ZIndex = "Message", 9
+    make("UIStroke", { Thickness = 2, Color = LIGHT }, f)
+    local color = ACCENT
+    if item then
+        local _, rare = self.cfg.rarity(item)
+        color = Color3.fromHex(rare)
+        local box, picture, swatch = photo(f, item, UDim2.fromOffset(78, 78), rare)
+        box.Position = UDim2.fromOffset(14, 7)
+        box:FindFirstChildWhichIsA("TextLabel").Visible = false
+        picture.Size = UDim2.fromOffset(71, 78)
+        Preview.show({ picture = picture, swatch = swatch }, kind, item.Id)
+    end
+    frame(f, UDim2.new(0, 5, 1, 0), UDim2.new(), nil, color)
+    local words = plain(f, text, 25, UDim2.new(1, -left - 16, 1, 0), UDim2.fromOffset(left, 0), LIGHT, true)
+    words.TextWrapped = true
+    local box = { frame = f, item = scale }
     self.toastBox = box
+    bounce(scale, 0.85)
     task.delay(5, close, box)
+end
+
+-- Cadeaux du createur : montres un par un, et jamais pendant une course
+function Hud:gift(news)
+    table.move(news, 1, #news, #self.gifts + 1, self.gifts)
+end
+
+function Hud:drawGift()
+    if self.toastBox or self.screens.run.Visible or self.screens.intro.Visible then
+        return
+    end
+    local what = table.remove(self.gifts, 1)
+    local item, kind
+    if type(what) == "string" then
+        item, kind = self.cfg.item(what)
+    end
+    local name = if item then item.Short or item.Name else Hud.format(what) .. " pièces"
+    self:toast(self.cfg.CREATOR_NAME .. " has sent you " .. name, item, kind)
+    self.actions.giftSound()
 end
 
 -- Classement : plein ecran, sombre. Onglets a gauche (appareil) et a droite (mode),
@@ -5578,6 +5642,9 @@ function Hud:show(name)
         bounce(self.popups[name], 0.7) -- la fenetre arrive en rebondissant
     end
     self:drawInvite()
+    if self.toastBox and name == "run" then
+        self.toastBox.frame.Visible = false -- aucun texte pendant la course
+    end
 end
 
 function Hud:showOver(sim)

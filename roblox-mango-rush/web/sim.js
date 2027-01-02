@@ -18,7 +18,7 @@ export const Config = {
   // accessoires de la boutique (memes listes que Config.luau)
   CAPES: [
     { id: 'createur', name: 'Cape Creator', price: 0, creator: true, colors: ['#18141e', '#ffc43c'] },
-    { id: 'cc', name: 'Cape CC', price: 0, gift: true, colors: ['#3ce650', '#5a28be'] }, // seulement offerte par le createur
+    { id: 'cc', name: 'Cape CC', short: 'CC', price: 0, gift: true, colors: ['#3ce650', '#5a28be'] }, // seulement offerte par le createur
     { id: 'noire', name: 'Cape noire', price: 300, colors: ['#2c2c32', '#101014'] },
     { id: 'rouge', name: 'Cape rouge', price: 300, colors: ['#c81a22', '#6e0812'] },
     { id: 'camo', name: 'Cape camo', price: 600, colors: ['#70744a', '#343a24'] },
@@ -46,10 +46,11 @@ export const Config = {
     { id: 'lumineux', name: 'Lumineux', price: 3500, colors: ['#ffffff', '#7df0ff'] },
     { id: 'or', name: 'Tout en or', price: 3000, colors: ['#ffd65a', '#be7c14'] },
   ],
+  CREATOR_NAME: 'Noxey', // affiche quand le createur offre quelque chose
   rarity: i => i.creator ? ['Unique', '#ff4c8c'] : i.gift ? ['Vidéaste', '#22c24a'] : i.price >= 1800 ? ['Légendaire', '#ffa81e'] : i.price >= 900 ? ['Épique', '#b04cff'] : i.price >= 400 ? ['Rare', '#2c9cff'] : ['Commun', '#8c94ac'],
 };
 
-const STEP = 1 / 120, STEP_UP = 2, PLAYER_HALF = 1.05, TRIP = 24, STAND_HEIGHT = 4.2, ROLL_HEIGHT = 2;
+const STEP = 1 / 120, STEP_UP = 2, PLAYER_HALF = 1.05, TRIP = 24, LATE_JUMP = 0.08, STAND_HEIGHT = 4.2, ROLL_HEIGHT = 2;
 const COIN_RADIUS = 1.15, LOW_COIN = 1.6, HIGH_COIN = 4.7;
 const TRAIN_APPROACH = 0.5, TRAIN_WAKE = 200;
 const HALF_WIDTH = { train: 4, ramp: 4, low: 3.5, high: 3.5 };
@@ -299,7 +300,7 @@ export class Sim {
 
   // ===== Commandes du joueur =====
   move(dir) { if (!this.dead) this.lane = clamp(this.lane + dir, -1, 1); }
-  jump() { this.jumpBuffer = .2; }
+  jump() { this.jumpBuffer = .3; }
   slide() {
     if (this.dead) return;
     this.roll = this.cfg.ROLL_TIME;
@@ -344,16 +345,23 @@ export class Sim {
   // Train en pleine face : perdu. Train de cote ou barriere ratee : un choc (le deuxieme fait perdre)
   hit(o, lateral) {
     const train = o.kind === 'train' || o.kind === 'ramp';
-    if ((train && !lateral) || ((train || !lateral) && !this.bump())) this.die('crash');
+    if (train && (!lateral || !this.bump())) this.die('crash');
     else if (lateral) {
       const center = o.lane * this.cfg.LANE_WIDTH, side = this.x < center ? -1 : 1;
       this.x = center + side * (HALF_WIDTH[o.kind] + PLAYER_HALF + 0.05);
       this.lane = clamp(o.lane + side, -1, 1);
       this.emit('stumble');
-    } else { // il trebuche par-dessus la barriere et continue
+    } else {
       this.passing = o;
-      if (o.kind === 'low' && this.grounded) { this.vy = TRIP; this.grounded = false; this.sinceGround = 1; }
+      this.late ??= { obj: o, time: this.time }; // un saut tout de suite la pardonne
     }
+  }
+  // Pas de saut a temps : un choc, il trebuche par-dessus la barriere et continue
+  missBarrier() {
+    const o = this.late.obj;
+    this.late = null;
+    if (!this.bump()) this.die('crash');
+    else if (o.kind === 'low' && this.grounded) { this.vy = TRIP; this.grounded = false; this.sinceGround = 1; }
   }
   checkObstacles(prevZ) {
     const height = this.roll > 0 ? ROLL_HEIGHT : STAND_HEIGHT;
@@ -362,9 +370,11 @@ export class Sim {
       if (this.rebound && o.kind === 'train') continue;
       if (o === this.passing) { if (!this.touches(o, near)) this.passing = null; continue; }
       if (!this.touches(o, near)) continue;
-      const blocked = o.kind === 'train' || o.kind === 'ramp'
+      const wall = o.kind === 'train' || o.kind === 'ramp';
+      const blocked = wall
         ? this.y < surfaceOf(o, near, this.z) - STEP_UP
         : this.y < o.top - stepOf(o) && this.y + height > o.bottom;
+      if (blocked && !wall && !this.grounded) { this.passing = o; continue; } // en l'air, on passe au-dessus de toutes les barrieres
       if (blocked) { this.hit(o, prevZ >= this.nearOf(o, prevZ)); return; }
     }
   }
@@ -418,8 +428,10 @@ export class Sim {
     if (this.jumpBuffer > 0 && this.sinceGround < 0.08) {
       this.vy = c.JUMP;
       this.jumpBuffer = 0; this.roll = 0; this.grounded = false; this.sinceGround = 1;
+      this.late = null;
       this.emit('jump');
     }
+    if (this.late && this.time - this.late.time >= LATE_JUMP) { this.missBarrier(); if (this.dead) return; }
     this.checkObstacles(prevZ);
     if (!this.dead) this.checkPickups(prevZ);
   }
