@@ -39,7 +39,8 @@ function Sim.new(config, opts)
     self.grounded, self.sinceGround, self.jumpBuffer = true, 0, 0
     self.roll = 0
     self.dead = false
-    self.bumped = nil -- moment du premier choc contre un train : le suivant fait perdre
+    self.bumped = nil -- moment du dernier choc : un autre avant DANGER_TIME fait perdre
+    self.bumps = 0 -- nombre de chocs de la partie
     self.warned = nil -- moment ou l'ecran devient rouge : la prochaine faute fait perdre
     self.bounces = 0 -- rebonds deja faits sur la lave
     self.rebound = false -- en train de remonter : on traverse les trains pour se poser dessus
@@ -362,7 +363,7 @@ function Sim:generateRow()
     local oldPath = self.path
     local options = {}
     for _, lane in { oldPath - 1, oldPath + 1 } do
-        if lane >= -1 and lane <= 1 and self.busy[lane] <= prev + 6 then
+        if lane >= -1 and lane <= 1 and self.busy[lane] <= prev - 4 then
             table.insert(options, lane)
         end
     end
@@ -527,10 +528,23 @@ function Sim:die(reason)
     self:emit("crash")
 end
 
--- Premier choc : on continue ; au deuxieme, perdu
+-- Bords rouges de l'ecran, de 0 a 1 : un flash, puis rouge jusqu'a ce que le choc soit oublie
+function Sim:danger()
+    if not self.warned then
+        return 0
+    end
+    local strong = 0.34 + 0.66 * math.max(0, 1 - (self.time - self.warned) / 0.9)
+    if self.bumped and self.bounces < self.cfg.LAVA_BOUNCES then -- il s'efface en douceur a la fin
+        strong *= math.clamp((self.cfg.DANGER_TIME - (self.time - self.bumped)) / 0.5, 0, 1)
+    end
+    return strong
+end
+
+-- Un choc : on continue, mais un autre dans les 4 secondes fait perdre
 function Sim:bump()
     if not self.bumped then
         self.bumped, self.warned = self.time, self.time
+        self.bumps += 1
         self:emit("bump")
         return true
     end
@@ -621,6 +635,12 @@ function Sim:tick(dt)
     self.time += dt
     if not self.stopped then
         self.clean += dt
+    end
+    if self.bumped and self.time - self.bumped >= c.DANGER_TIME then -- le choc est oublie
+        self.bumped = nil
+        if self.bounces < c.LAVA_BOUNCES then
+            self.warned = nil
+        end
     end
     self.cruise = math.min(c.MAX_SPEED, c.START_SPEED + self.time * c.ACCEL)
     self.speed = self.cruise

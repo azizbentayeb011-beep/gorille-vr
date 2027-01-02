@@ -12,6 +12,7 @@ local UserService = game:GetService("UserService")
 local MarketplaceService = game:GetService("MarketplaceService")
 
 local Config = require(ReplicatedStorage:WaitForChild("CoinRunner"):WaitForChild("Config"))
+local Trade = require(ReplicatedStorage.CoinRunner:WaitForChild("Trade"))
 
 -- Dans Studio, les DataStores peuvent etre desactives : le jeu marche sans sauvegarde.
 -- boards : un classement par mode. Valeur rangee : temps x 3 + appareil (voir DEVICES).
@@ -45,6 +46,8 @@ local endRun = remote("RemoteFunction", "EndRun")
 local getBoard = remote("RemoteFunction", "GetLeaderboard")
 local admin = remote("RemoteFunction", "Admin") -- menu F2, createur seulement
 local gifted = remote("RemoteEvent", "Gifted")
+local trading = remote("RemoteFunction", "Trade") -- echanges entre joueurs
+local tradeNews = remote("RemoteEvent", "TradeNews")
 local startRun = remote("RemoteEvent", "StartRun")
 local introSeen = remote("RemoteEvent", "IntroSeen")
 
@@ -303,7 +306,9 @@ for _, player in Players:GetPlayers() do
     task.spawn(onPlayer, player)
 end
 
+local leaveTrades -- voir plus bas
 Players.PlayerRemoving:Connect(function(player)
+    leaveTrades(player)
     local profile = profiles[player]
     profiles[player] = nil
     if profile then
@@ -438,6 +443,171 @@ equip.OnServerInvoke = function(player, id)
         profile.dirty = true
     end
     return data
+end
+
+-- ===== Echanges =====
+local trades = {} -- [joueur] = echange en cours (le meme objet pour les deux)
+local invites = {} -- [joueur qui invite] = { to, time }
+local INVITE_TIME = 60
+
+-- Ce que voit un joueur : son offre, celle de l'autre, et qui a accepte
+local function sendTrade(trade)
+    for who, other in trade.other do
+        local has = {}
+        for _, list in { Config.CAPES, Config.SKINS } do
+            for _, item in list do
+                has[item.Id] = Config.owns(profiles[other].data, item.Id) or nil
+            end
+        end
+        tradeNews:FireClient(who, "trade", {
+            Name = other.Name, Version = trade.version, Has = has,
+            Mine = trade.offers[who], Theirs = trade.offers[other],
+            ReadyMine = trade.ready[who] == true, ReadyTheirs = trade.ready[other] == true,
+        })
+    end
+end
+
+-- by : celui qui annule (il le sait deja)
+local function closeTrade(trade, text, done, by)
+    for who in trade.other do
+        trades[who] = nil
+    end
+    for who in trade.other do
+        if profiles[who] then
+            tradeNews:FireClient(who, "close", { Text = if who == by then nil else text, Done = done == true, Data = profiles[who].data })
+        end
+    end
+end
+
+function leaveTrades(player)
+    invites[player] = nil
+    for from, invite in table.clone(invites) do
+        if invite.to == player then
+            invites[from] = nil
+        end
+    end
+    if trades[player] then
+        closeTrade(trades[player], player.Name .. " est parti : échange annulé")
+    end
+end
+
+local function invited(from, to)
+    local invite = invites[from]
+    return invite ~= nil and invite.to == to and not invite.refused and os.clock() - invite.time < INVITE_TIME
+end
+
+local function startTrade(a, b)
+    invites[a], invites[b] = nil, nil
+    local trade = Trade.new(a, b)
+    trades[a], trades[b] = trade, trade
+    sendTrade(trade)
+end
+
+-- Sans sauvegarde chargee, un objet donne reviendrait a la prochaine visite : pas d'echange
+local function canTrade(player)
+    return profiles[player] ~= nil and (profiles[player].canSave or not okStore)
+end
+
+local function playerById(id)
+    return if type(id) == "number" and id == math.floor(id) then Players:GetPlayerByUserId(id) else nil
+end
+
+local tradeActions = {
+    -- Les autres joueurs de la partie
+    list = function(player)
+        local list = {}
+        for _, other in Players:GetPlayers() do
+            if other ~= player and canTrade(other) then
+                table.insert(list, { Id = other.UserId, Name = other.Name, Busy = trades[other] ~= nil, Asked = invited(player, other), Asks = invited(other, player) })
+            end
+        end
+        return list
+    end,
+    invite = function(player, id)
+        local other = playerById(id)
+        if not other or other == player or not canTrade(other) then
+            return "Ce joueur n'est plus là"
+        elseif not canTrade(player) then
+            return "Échanges indisponibles pour l'instant"
+        elseif trades[player] or trades[other] then
+            return other.Name .. " est déjà en échange"
+        elseif invited(other, player) then -- il m'a deja invite : on commence
+            startTrade(player, other)
+            return nil
+        end
+        local last = invites[player]
+        if last and os.clock() - last.time < (if last.to == other then 15 else 3) then
+            return "Attends un peu avant de réinviter"
+        end
+        invites[player] = { to = other, time = os.clock() }
+        tradeNews:FireClient(other, "invite", { Id = player.UserId, Name = player.Name })
+        return "Invitation envoyée à " .. other.Name
+    end,
+    answer = function(player, id, yes)
+        local other = playerById(id)
+        if not other or not invited(other, player) then
+            return "Cette invitation est finie"
+        elseif yes ~= true then
+            invites[other].refused = true -- la demande compte encore pour l'attente
+            tradeNews:FireClient(other, "refused", { Name = player.Name })
+            return nil
+        elseif trades[player] or trades[other] or not canTrade(player) or not canTrade(other) then
+            return other.Name .. " est déjà en échange"
+        end
+        startTrade(player, other)
+        return nil
+    end,
+    offer = function(player, items, coins)
+        local trade = trades[player]
+        if trade then
+            Trade.offer(Config, trade, player, items, coins, profiles[player].data, profiles[trade.other[player]].data)
+            sendTrade(trade)
+        end
+        return nil
+    end,
+    accept = function(player, yes, version)
+        local trade = trades[player]
+        if not trade then
+            return nil
+        end
+        local agreed, round = Trade.accept(trade, player, yes, version), (trade.round or 0) + 1
+        trade.round = round
+        sendTrade(trade)
+        if agreed then -- encore 3 secondes pour changer d'avis
+            task.delay(Trade.COUNTDOWN, function()
+                if trades[player] ~= trade or trade.round ~= round or not Trade.agreed(trade) then
+                    return
+                end
+                local datas, people = {}, {}
+                for who in trade.other do
+                    datas[who] = profiles[who].data
+                    table.insert(people, who)
+                end
+                local done = Trade.finish(Config, trade, datas)
+                closeTrade(trade, if done then "Échange réussi !" else "Échange annulé : une offre n'est plus possible", done)
+                for _, who in if done then people else {} do
+                    profiles[who].dirty = true
+                    refreshStats(who, profiles[who])
+                    task.spawn(save, who, profiles[who]) -- tout de suite, pour les deux
+                end
+            end)
+        end
+        return nil
+    end,
+    cancel = function(player)
+        if trades[player] then
+            closeTrade(trades[player], player.Name .. " a annulé l'échange", false, player)
+        end
+        return nil
+    end,
+}
+
+trading.OnServerInvoke = function(player, action, ...)
+    local run = type(action) == "string" and tradeActions[action]
+    if run and profiles[player] then
+        return run(player, ...)
+    end
+    return nil
 end
 
 -- ===== Menu du createur (F2) =====

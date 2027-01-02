@@ -34,7 +34,8 @@ Pour tester la sauvegarde et le classement dans Studio, publie le jeu, puis acti
 - Toucher une piece : le minuteur s'arrete, mais tu continues a courir. Saute les pieces basses, glisse sous les hautes, change de
   voie devant les murs de pieces. Il y a toujours un passage.
 - Chaque seconde au minuteur rapporte 5 pieces a depenser dans la boutique.
-- Percuter un obstacle de face : perdu. Cogner un cote : tu es juste repousse dans ta voie.
+- Percuter un train de face : perdu. Le cogner de cote ou rater une barriere : un choc, l'ecran devient rouge 4 secondes.
+  Un autre choc pendant ce temps : perdu.
 - Les rampes jaunes menent sur le toit des trains.
 
 ## Graphismes
@@ -68,9 +69,13 @@ durees...). Le decor est dans **StarterPlayer** -> **StarterPlayerScripts** ->
 - Menu Creator : touche F2 ou « Creator » en bas de l'accueil, seulement pour le createur. Il cherche un pseudo et offre
   (ou reprend) capes, skins et pieces, meme si le joueur est absent. La cape CC,
   pour ceux qui font des lives et des videos, ne s'obtient que par ce menu.
+- Echanges : bouton « Echanges » de l'accueil, entre deux joueurs de la meme partie. Regles dans `src/shared/Trade.luau`, appliquees
+  par le serveur. Les capes Creator et CC, les cadeaux et les objets payes en Robux ne s'echangent pas. Sur le site
+  (`web/echange.js`), c'est un essai avec un robot.
+- Un choc est oublie apres `Config.DANGER_TIME` secondes : les bords rouges s'effacent.
 - `src/first` : ecran de chargement, affiche avant le reste du jeu.
 - `src/client` : affichage, commandes, camera. `src/server` : pieces, boutique, sauvegarde.
-- Tests : `luau tests/sim.test.luau` (un robot verifie que les pistes sont franchissables).
+- Tests : `luau tests/trade.test.luau` et `luau tests/sim.test.luau` (un robot verifie que les pistes sont franchissables).
 - Apres une modification dans `src` : `rojo build -o CoinRunner.rbxlx`.
 
 ## Version navigateur

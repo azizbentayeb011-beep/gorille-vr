@@ -1,4 +1,5 @@
 // Coin Runner, version navigateur : affichage, commandes, interface et sons.
+import { Echange } from './echange.js';
 import * as T from 'three';
 import { Sim, Config } from './sim.js';
 import { Lava } from './lave.js';
@@ -321,13 +322,14 @@ async function start() {
   }
 
   // ===== Interface =====
-  const screens = ['menu', 'intro', 'course', 'boutique', 'inventaire', 'classement', 'pausee', 'fin'];
+  const screens = ['menu', 'intro', 'course', 'boutique', 'inventaire', 'classement', 'echange', 'pausee', 'fin'];
   function show(name) {
     for (const s of screens) $(s).hidden = !(s === name || (s === 'course' && name === 'pausee'));
     if (name === 'menu') { mode = 'menu'; newSim(); }
     tried = {};
     if (name === 'boutique' || name === 'inventaire') { tab = name === 'boutique' ? 'cape' : 'skin'; picked = chosen(tab); drawShop(); }
     dress();
+    if (name === 'echange') swaps.open(); else swaps.stop();
     if (name === 'classement') { ranking.watch(save.mode); drawRanking(); }
     refresh();
   }
@@ -428,6 +430,9 @@ async function start() {
       drawItems();
       again('essai', id);
     } else if (b) take(items().find(i => i.id === b.dataset.prendre));
+  });
+  const swaps = new Echange($('echange'), {
+    Config, number, has, coins: () => save.coins, owned: id => save.owned.includes(id) && !save.gifts[id], sound: () => sound(600, 1200, .2),
   });
   let device = 'tous'; // filtre du classement : tous, mobile, pc
   function drawRanking() {
@@ -583,8 +588,8 @@ async function start() {
     $('chrono').classList.toggle('stop', sim.stopped || sim.dead);
     const best = bestOf(save.mode);
     $('chrono').classList.toggle('bat', best > 0 && h > best);
-    // bords rouges apres un premier choc : un flash, puis ils restent pour prevenir
-    $('danger').style.opacity = sim.warned === null ? 0 : .34 + .66 * Math.max(0, 1 - (sim.time - sim.warned) / .9);
+    // bords rouges apres un premier choc : un flash, puis ils restent jusqu'a ce que le choc soit oublie
+    $('danger').style.opacity = sim.danger();
     wordLeft -= dt;
     $('mot').hidden = wordLeft <= 0;
     if (sim.time > 4 || sim.dead) $('aide').hidden = true;
@@ -682,7 +687,7 @@ async function start() {
   addEventListener('keydown', unlockSound, true);
   addEventListener('keydown', e => {
     if (e.code === 'F2' || (e.code === 'Escape' && !$('admin').hidden)) { e.preventDefault(); if (!e.repeat) toggleAdmin(); return; }
-    if (!$('admin').hidden) return;
+    if (!$('admin').hidden || !$('echange').hidden) return;
     if (e.target.tagName === 'INPUT') { if (e.key === 'Enter') e.target.blur(); return; }
     if (e.code === 'KeyR' && !e.ctrlKey && !e.metaKey && !e.altKey) { if (!e.repeat) restart(); return; }
     if (mode === 'intro') {

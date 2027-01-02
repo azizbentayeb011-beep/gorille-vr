@@ -103,16 +103,16 @@ h1::after{content:attr(data-t);position:absolute;inset:0;background:linear-gradi
 /* carte : fond de la couleur de rarete, rayons, image de l'objet, nom et prix */
 #cadeau{position:fixed;z-index:6;top:1.6rem;left:50%;translate:-50%;max-width:94vw;padding:1.2rem 2.4rem;border-radius:2rem;background:linear-gradient(#5ee46a,#2eb83c);box-shadow:0 0 0 .5rem #0e0a14;font-size:2.4rem;text-align:center;pointer-events:none;animation:coup .4s cubic-bezier(.2,1.6,.5,1)}
 /* classement : plein ecran, sombre, texte simple */
-#classement{background:#07080cf8;pointer-events:auto}#classement,:is(#boutique,#inventaire,#admin){font-family:Menu,sans-serif;color:#f4f5fa;overflow:hidden;--bord:max(3rem,8vw,env(safe-area-inset-left))}
+#classement{background:#07080cf8;pointer-events:auto}#classement,:is(#boutique,#inventaire,#admin,#echange){font-family:Menu,sans-serif;color:#f4f5fa;overflow:hidden;--bord:max(3rem,8vw,env(safe-area-inset-left))}
 #fond-mode{position:absolute;inset:0;display:grid;place-items:center;font-weight:700;font-size:26vw;line-height:1;white-space:nowrap;text-transform:uppercase;color:#ffffff08;filter:blur(.4rem);pointer-events:none}
 .top{position:absolute;inset:0;padding:max(2rem,env(safe-area-inset-top)) var(--bord) max(1.6rem,env(safe-area-inset-bottom));display:flex;flex-direction:column;min-height:0}
-#classement button,:is(#boutique,#inventaire,#admin) button{all:unset;cursor:pointer;pointer-events:auto;touch-action:manipulation;color:#aeb4c4;font-weight:700;white-space:nowrap;transition:color .15s}
-#classement button:hover,:is(#boutique,#inventaire,#admin) button:hover{color:#fff}#classement button:focus-visible,:is(#boutique,#inventaire,#admin) button:focus-visible,#liste:focus-visible{outline:.2rem solid #fff;outline-offset:.3rem}
+#classement button,:is(#boutique,#inventaire,#admin,#echange) button{all:unset;cursor:pointer;pointer-events:auto;touch-action:manipulation;color:#aeb4c4;font-weight:700;white-space:nowrap;transition:color .15s}
+#classement button:hover,:is(#boutique,#inventaire,#admin,#echange) button:hover{color:#fff}#classement button:focus-visible,:is(#boutique,#inventaire,#admin,#echange) button:focus-visible,#liste:focus-visible{outline:.2rem solid #fff;outline-offset:.3rem}
 .top header{display:flex;align-items:center;gap:2.4rem;height:5.6rem;flex:none}.top h2{margin:0;font-size:4.4rem;line-height:1}
 .top header p{margin:0;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:2.1rem;color:#aeb4c4}.top header p::before{content:"";display:inline-block;width:2.4rem;height:.3rem;margin-right:1.2rem;vertical-align:middle;background:#ec322c}
-:is(#classement,#boutique,#inventaire,#admin) header button{font-size:2.6rem;line-height:max(4.8rem,44px)}.top header i{display:inline-block;width:1rem;height:1rem;margin:0 1.2rem .35rem 0;border:solid currentColor;border-width:0 0 .3rem .3rem;rotate:45deg}
+:is(#classement,#boutique,#inventaire,#admin,#echange) header button{font-size:2.6rem;line-height:max(4.8rem,44px)}.top header i{display:inline-block;width:1rem;height:1rem;margin:0 1.2rem .35rem 0;border:solid currentColor;border-width:0 0 .3rem .3rem;rotate:45deg}
 #onglets{display:flex;justify-content:space-between;gap:0 4rem;margin:.8rem 0 1.2rem;flex:none}#onglets>div{display:flex;gap:2.6rem;overflow:auto hidden;scrollbar-width:none;touch-action:pan-x;min-width:0}
-#onglets>div:first-child{flex:none}:is(#classement,#boutique,#inventaire,#admin) [role=tab]{flex:none;font-size:2.5rem;line-height:max(4.6rem,44px);box-shadow:inset 0 0 #0000}#classement [aria-selected=true],:is(#boutique,#inventaire,#admin) [aria-selected=true]{color:#fff;background:linear-gradient(#ec322c,#ec322c) no-repeat 0 calc(100% - .2rem)/100% .3rem}
+#onglets>div:first-child{flex:none}:is(#classement,#boutique,#inventaire,#admin,#echange) [role=tab]{flex:none;font-size:2.5rem;line-height:max(4.6rem,44px);box-shadow:inset 0 0 #0000}#classement [aria-selected=true],:is(#boutique,#inventaire,#admin,#echange) [aria-selected=true]{color:#fff;background:linear-gradient(#ec322c,#ec322c) no-repeat 0 calc(100% - .2rem)/100% .3rem}
 #liste{list-style:none;margin:0;padding:0 1.2rem 0 0;flex:1;min-height:0;overflow:hidden auto;touch-action:pan-y;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#8a8f9c #0000}
 #liste li,#toi{display:grid;grid-template-columns:6.4rem 1fr auto;align-items:center;height:5.4rem;padding:0 2.2rem 0 1.8rem;margin-bottom:.7rem;border-radius:.3rem;background:#171a22;font-size:2.5rem;font-variant-numeric:tabular-nums}
 #liste span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#liste li:nth-child(n+4) b:first-child{font-weight:400;color:#aeb4c4}
@@ -121,20 +121,20 @@ h1::after{content:attr(data-t);position:absolute;inset:0;background:linear-gradi
 #toi{flex:none;margin:.5rem 1.2rem 0 0;background:#343b4b}#toi[hidden]{display:none}#toi b:first-child{font-weight:400;color:#c6cad6}#toi span{display:flex;align-items:center;gap:1.6rem;min-width:0}
 #toi input{all:unset;flex:1;min-width:0;max-width:26rem;height:max(3.8rem,36px);padding:0 1rem;border-radius:.3rem;background:#07080c80;color:#fff;font:max(2.1rem,16px) Menu,sans-serif;user-select:text;-webkit-user-select:text;touch-action:auto}#toi input:focus{outline:.2rem solid #fff}#toi input::placeholder{color:#aeb4c4}
 #etat{flex:none;font-size:2.1rem;line-height:1.3;color:#c6cad6;padding:1rem 0}#etat:empty{display:none}
-@media(orientation:portrait){#classement{--bord:2rem}#classement header p{display:none}.top header{justify-content:space-between}#onglets{flex-direction:column}:is(#classement,#boutique,#inventaire,#admin) [role=tab]{font-size:2.3rem}}
+@media(orientation:portrait){#classement{--bord:2rem}#classement header p{display:none}.top header{justify-content:space-between}#onglets{flex-direction:column}:is(#classement,#boutique,#inventaire,#admin,#echange) [role=tab]{font-size:2.3rem}}
 /* boutique : meme style ; le personnage reste visible a droite (en haut sur un telephone droit) */
-:is(#boutique,#inventaire,#admin){--bord:max(3rem,6vw,env(safe-area-inset-left));background:linear-gradient(90deg,#07080cf5 56%,#07080c73 82%);pointer-events:auto}
-:is(#boutique,#inventaire,#admin) header p{color:#f4f5fa;font-size:2.5rem}:is(#boutique,#inventaire,#admin) header p::before{margin-right:1.4rem}:is(#boutique,#inventaire,#admin) .piece{display:inline-block;width:2rem;height:2rem;margin-right:.8rem;vertical-align:-.3rem;box-shadow:none}
+:is(#boutique,#inventaire,#admin,#echange){--bord:max(3rem,6vw,env(safe-area-inset-left));background:linear-gradient(90deg,#07080cf5 56%,#07080c73 82%);pointer-events:auto}
+:is(#boutique,#inventaire,#admin,#echange) header p{color:#f4f5fa;font-size:2.5rem}:is(#boutique,#inventaire,#admin,#echange) header p::before{margin-right:1.4rem}:is(#boutique,#inventaire,#admin,#echange) .piece{display:inline-block;width:2rem;height:2rem;margin-right:.8rem;vertical-align:-.3rem;box-shadow:none}
 .genres{display:flex;gap:2.6rem;margin:.8rem 0 1.2rem;flex:none}
 .rayon{flex:1;min-height:0;width:64%;display:grid;grid-template-columns:1fr 1fr;grid-auto-rows:max-content;gap:1.2rem;padding:.4rem 1.2rem .4rem .4rem;margin-left:-.4rem;overflow:hidden auto;touch-action:pan-y;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#8a8f9c #0000}
 .objet{display:grid;grid-template-columns:12.4rem 1fr;gap:0 1.2rem;height:13.8rem;padding:.7rem;border-radius:.3rem;background:#171a22}.objet.choisi{background:#2b3140;box-shadow:0 0 0 .2rem #f4f5fa}
 .objet .photo{position:relative;grid-row:1/4;overflow:hidden;border-radius:.2rem;background:linear-gradient(0deg,color-mix(in srgb,var(--r) 30%,#0000),#0000 55%),#0d0f15;box-shadow:inset 0 -.35rem var(--r)}
 .objet .photo b{position:absolute;inset:0;display:grid;place-items:center;font-size:7rem;letter-spacing:-.04em;white-space:nowrap;color:#ffffff24}.objet img{position:absolute;left:50%;bottom:0;height:112%;translate:-50% 6%;pointer-events:none}
 .objet h3{margin:.1rem 0 0;font-size:2.1rem;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.objet h3 small{display:block;font-size:1.6rem;font-weight:400;color:color-mix(in srgb,var(--r) 55%,#fff)}
-:is(#boutique,#inventaire,#admin) .objet button{align-self:end;height:3.9rem;border-radius:.3rem;text-align:center;font-size:2rem;background:#2b303d;color:#f4f5fa}:is(#boutique,#inventaire,#admin) .objet button:hover{background:#3b4254}
-:is(#boutique,#inventaire,#admin) .objet .prendre{background:#f4f5fa;color:#0a0b0f;box-shadow:inset 0 -.3rem #9a9da6}:is(#boutique,#inventaire,#admin) .objet .prendre:hover{background:#fff}:is(#boutique,#inventaire,#admin) .objet .prendre .piece{width:1.7rem;height:1.7rem;margin-right:.6rem;vertical-align:-.25rem}
-:is(#boutique,#inventaire,#admin) .objet .prendre:disabled{background:#5a5f6c;color:#c9ccd5;box-shadow:none;cursor:default}:is(#boutique,#inventaire,#admin) .objet .mis{background:#ec322c;color:#fff;box-shadow:inset 0 -.3rem #9c1a16}:is(#boutique,#inventaire,#admin) .objet .mis:hover{background:#ff4a43}
-@media(orientation:portrait){:is(#boutique,#inventaire,#admin){--bord:2rem;background:linear-gradient(#07080ccc,#07080c00 16% 34%,#07080cf5 50%)}:is(#boutique,#inventaire,#admin) header p{display:block;flex:none;margin-left:auto}:is(#boutique,#inventaire,#admin) header p::before{display:none}.genres{margin-top:33vh}.rayon{width:auto;grid-template-columns:1fr}.objet{height:17.6rem;grid-template-columns:13.4rem 1fr}:is(#boutique,#inventaire,#admin) .objet button{height:max(4.2rem,38px)}}
+:is(#boutique,#inventaire,#admin,#echange) .objet button{align-self:end;height:3.9rem;border-radius:.3rem;text-align:center;font-size:2rem;background:#2b303d;color:#f4f5fa}:is(#boutique,#inventaire,#admin,#echange) .objet button:hover{background:#3b4254}
+:is(#boutique,#inventaire,#admin,#echange) .objet .prendre{background:#f4f5fa;color:#0a0b0f;box-shadow:inset 0 -.3rem #9a9da6}:is(#boutique,#inventaire,#admin,#echange) .objet .prendre:hover{background:#fff}:is(#boutique,#inventaire,#admin,#echange) .objet .prendre .piece{width:1.7rem;height:1.7rem;margin-right:.6rem;vertical-align:-.25rem}
+:is(#boutique,#inventaire,#admin,#echange) .objet .prendre:disabled{background:#5a5f6c;color:#c9ccd5;box-shadow:none;cursor:default}:is(#boutique,#inventaire,#admin,#echange) .objet .mis{background:#ec322c;color:#fff;box-shadow:inset 0 -.3rem #9c1a16}:is(#boutique,#inventaire,#admin,#echange) .objet .mis:hover{background:#ff4a43}
+@media(orientation:portrait){:is(#boutique,#inventaire,#admin,#echange){--bord:2rem;background:linear-gradient(#07080ccc,#07080c00 16% 34%,#07080cf5 50%)}:is(#boutique,#inventaire,#admin,#echange) header p{display:block;flex:none;margin-left:auto}:is(#boutique,#inventaire,#admin,#echange) header p::before{display:none}.genres{margin-top:33vh}.rayon{width:auto;grid-template-columns:1fr}.objet{height:17.6rem;grid-template-columns:13.4rem 1fr}:is(#boutique,#inventaire,#admin,#echange) .objet button{height:max(4.2rem,38px)}}
 /* inventaire : cases, cadenas sur ce qu'on n'a pas, barre pour porter en bas */
 #inventaire{background:linear-gradient(90deg,#07080cf5 42%,#07080c40 72%)}
 #inventaire .cases{width:50%;grid-template-columns:repeat(3,1fr);gap:.9rem}#inventaire header button{margin-left:auto}
@@ -154,6 +154,23 @@ h1::after{content:attr(data-t);position:absolute;inset:0;background:linear-gradi
 #admin #admin-joueurs [aria-pressed=true]{background:#343b4b;box-shadow:inset .4rem 0 #ec322c}
 #admin .sous{flex:none;height:max(5rem,42px);border-radius:.3rem;text-align:center;font-size:2.2rem;background:#f4f5fa;color:#0a0b0f;box-shadow:inset 0 -.3rem #9a9da6}#admin .sous:hover{background:#fff}#admin .sous:disabled{background:#5a5f6c;color:#c9ccd5;box-shadow:none;cursor:default}
 @media(orientation:portrait){#admin{background:#07080cf8}#admin header{flex-wrap:wrap;height:auto;gap:0 2rem}#admin header p{order:3;flex:0 0 100%;margin:0;font-size:2.1rem;line-height:3rem;min-height:3rem}.bureau{display:flex;flex-direction:column}.bureau .qui{flex:none}#admin .genres{margin:1.2rem 0 1rem}#admin-joueurs{flex:none;flex-direction:row;overflow:auto hidden;touch-action:pan-x;scrollbar-width:none}#admin .rayon{grid-template-columns:1fr 1fr;gap:.9rem}#admin .objet{height:auto;grid-template-columns:1fr;gap:.7rem}#admin .objet .photo{grid-row:auto;height:13rem}}
+/* echanges : la liste des joueurs, puis la table (je donne, je recois) et mes objets en dessous */
+#echange{background:#07080cf8}#echange header p{overflow:hidden;text-overflow:ellipsis}
+.salle{display:grid;gap:1rem;max-width:62rem;padding-top:1rem}.salle[hidden],.table[hidden]{display:none}.salle p{margin:.4rem 0 0;font-size:2.1rem;line-height:1.35;color:#aeb4c4}
+.joueur{display:flex;align-items:center;justify-content:space-between;height:6.4rem;padding:0 .9rem 0 1.8rem;border-radius:.3rem;background:#171a22;font-size:2.5rem;font-weight:700}
+#echange .joueur button{width:15rem;height:max(4.6rem,42px);line-height:max(4.6rem,42px);border-radius:.3rem;text-align:center;font-size:2.1rem;background:#f4f5fa;color:#0a0b0f}#echange .joueur button:hover{background:#fff}
+.table{flex:1;min-height:0;display:flex;flex-direction:column;gap:1rem;padding-top:.8rem}
+.cotes{flex:none;display:grid;grid-template-columns:1fr 1fr;gap:1.2rem}.cotes section{min-width:0;height:16.4rem;padding:.8rem 1.2rem;border-radius:.3rem;background:#171a22}.cotes .pret{box-shadow:0 0 0 .2rem #46d052}
+.cotes h3{display:flex;justify-content:space-between;gap:1rem;margin:0 0 .6rem;font-size:2.3rem;line-height:2.8rem;white-space:nowrap}.cotes h3 b{font-size:2.1rem;color:#ffc846}
+.lots{display:grid;grid-template-columns:repeat(4,1fr);gap:.8rem}
+#echange .lot{position:relative;display:block;height:11rem;min-width:0;overflow:hidden;border-radius:.3rem;background:linear-gradient(0deg,color-mix(in srgb,var(--r) 30%,#0000),#0000 60%),#0d0f15;box-shadow:inset 0 -.35rem var(--r)}#echange .lot.choisi{box-shadow:0 0 0 .2rem #f4f5fa;background:#2b3140}
+.lot img{position:absolute;left:50%;top:.3rem;height:8.8rem;translate:-50%;pointer-events:none}.lot span{position:absolute;inset:auto 0 .5rem;padding:1rem .8rem 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:1.6rem;font-weight:700;color:#f4f5fa;text-align:center;background:linear-gradient(#0d0f1500,#0d0f15 70%)}
+.outils{flex:none;display:flex;align-items:center;gap:.8rem;font-size:2.3rem;font-weight:700}.outils span{margin-left:auto;font-size:2.1rem;color:#aeb4c4}
+#echange .outils button{width:8.2rem;height:max(4.2rem,40px);line-height:max(4.2rem,40px);border-radius:.3rem;text-align:center;font-size:2rem;background:#2b303d;color:#f4f5fa}#echange .outils button:hover{background:#3b4254}
+.reserve{flex:1;min-height:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(11.6rem,1fr));grid-auto-rows:max-content;gap:.8rem;padding:.3rem;margin:-.3rem;overflow:hidden auto;touch-action:pan-y;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#8a8f9c #0000}.reserve p{grid-column:1/-1;margin:0;font-size:2.1rem;color:#aeb4c4}
+.accord{flex:none;display:grid;grid-template-columns:1fr 24rem;align-items:center;gap:1.4rem;font-size:2.2rem;font-weight:700;line-height:1.15}
+#echange .accord button{height:max(5.8rem,46px);border-radius:.3rem;text-align:center;font-size:2.6rem;background:#f4f5fa;color:#0a0b0f;box-shadow:inset 0 -.35rem #9a9da6}#echange .accord .non{background:#ec322c;color:#fff;box-shadow:inset 0 -.35rem #9c1a16}#echange .accord button:disabled{background:#5a5f6c;color:#c9ccd5;box-shadow:none;cursor:default}
+@media(orientation:portrait){#echange{background:#07080cf8}#echange header{flex-wrap:wrap;height:auto;gap:0 2rem}#echange header p{order:3;flex:0 0 100%;margin:0;font-size:2.1rem;line-height:3rem}.cotes section{height:27rem}.cotes h3{font-size:2.1rem}.cotes h3 b{font-size:1.8rem}.lots{grid-template-columns:1fr 1fr}.accord{grid-template-columns:1fr 20rem}#menu nav{display:grid;grid-template-columns:repeat(3,max-content);gap:0 2.6rem;line-height:4.4rem;bottom:10.6rem}#modes{bottom:20.4rem}}
 /* ecran de chargement : image du jeu, titre en haut, barre en bas */
 #charge{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:7vh 2rem;background:#623ed6 url(accueil.webp) 50% 30%/cover;text-align:center;font-size:2.4rem;transition:opacity .35s}
 #charge::before{content:"";position:absolute;inset:0;background:linear-gradient(#2a148c55,transparent 35%,transparent 55%,#1c0d5ce0)}
@@ -170,7 +187,7 @@ h1::after{content:attr(data-t);position:absolute;inset:0;background:linear-gradi
 
 <section class="ecran" id="menu" hidden>
   <div id="modes" role="radiogroup" aria-label="Mode de jeu"></div>
-  <nav><button data-va="boutique">Boutique</button><button data-va="inventaire">Inventaire</button><button data-va="classement">Top</button><button id="createur" hidden>Creator</button></nav>
+  <nav><button data-va="boutique">Boutique</button><button data-va="inventaire">Inventaire</button><button data-va="classement">Top</button><button data-va="echange">Échanges</button><button id="createur" hidden>Creator</button></nav>
   <p class="bourse"><b data-pieces>0</b>pièces</p>
   <button id="jouer">Jouer</button>
 </section>
@@ -217,6 +234,14 @@ h1::after{content:attr(data-t);position:absolute;inset:0;background:linear-gradi
   <div id="temps">0:00.00</div>
   <div class="cases2"><div><span>Pièces gagnées</span><b><i class="piece"></i><em id="gain">+0</em></b></div><div id="case-record"><span id="mot-record">Record</span><b id="detail"></b></div></div>
   <button id="rejouer">Rejouer</button><button data-va="menu">Menu</button></div></section>
+
+<section class="ecran" id="echange" hidden><div class="top">
+  <header><h2>Échanges</h2><p data-avec aria-live="polite"></p><button data-va="menu"><i></i>Retour</button></header>
+  <div class="salle"><div class="joueur">Robot d'essai<button data-inviter="robot">Inviter</button></div>
+  <p>Ici c'est un essai avec un robot : tu ne perds rien et tu ne gagnes rien. Dans Roblox, tu verras les vrais joueurs de la partie.</p></div>
+  <div class="table" hidden><div class="cotes"><section data-cote="mine"></section><section data-cote="theirs"></section></div>
+  <div class="outils">Mes objets<span>Pièces</span><button data-pas="-100">−100</button><button data-pas="100">+100</button><button data-pas="1000">+1 000</button></div>
+  <div class="reserve"></div><div class="accord"><div class="etat" aria-live="polite"></div><button data-accord>J'accepte</button></div></div></div></section>
 
 <section class="ecran" id="admin" hidden><div class="top">
   <header><h2>Menu Creator</h2><p id="admin-note" aria-live="polite"></p><button id="admin-fermer"><i></i>Retour</button></header>

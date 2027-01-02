@@ -37,7 +37,7 @@ local function test(name, fn)
     print("ok  " .. name)
 end
 
-local function missed(s) return s.dead or s.bumped ~= nil end
+local function missed(s) return s.dead or s.bumps > 0 end
 
 test("la barriere basse cogne, sauf si on saute", function()
     for _, mode in { "rien", "glisse", "saut" } do
@@ -128,6 +128,16 @@ test("la rampe mene sur le toit, puis on retombe", function()
     s:addObstacle("ramp", 0, 40, 16, 0, 11); s:addObstacle("train", 0, 56, 80, 0, 11)
     run(s, 2); assert(not s.dead and math.abs(s.y - 11) < 0.01, s.y)
     run(s, 2.5); assert(not s.dead and s.y == 0)
+end)
+
+test("le rouge part 4 secondes apres un choc, et le choc est oublie", function()
+    local s = empty(newSim(1))
+    local function low() s:addObstacle("low", 0, s.z + 30, Config.BARRIER_LENGTH, 0, Config.LOW_TOP) end
+    low(); run(s, 1); assert(s.bumped and s.warned and not s.dead)
+    run(s, 2.8); assert(s.warned); run(s, 1.3); assert(not s.bumped and not s.warned, "encore rouge")
+    low(); run(s, 1); assert(not s.dead and s.warned and s.bumps == 2); low(); run(s, 1); assert(s.dead)
+    -- lave : apres le dernier rebond, ca reste rouge
+    s = empty(newSim(1)); s.bounces = Config.LAVA_BOUNCES; low(); run(s, 6); assert(not s.bumped and s.warned)
 end)
 
 test("cogner un train de cote : une fois on continue, deux fois on perd", function()
@@ -249,7 +259,7 @@ test("tous les modes accelerent pendant la course", function()
         local seen, s = mode.START_SPEED, nil
         for k = 1, 3 do
             s = playBot(1, 10 * k, 0.25, mode)
-            assert(s.speed >= seen + 7, mode.Name .. " " .. s.speed); seen = s.speed
+            assert(s.speed >= seen + 6, mode.Name .. " " .. s.speed); seen = s.speed
         end
         print(("  %s : %d -> %d en 30 s, maximum %d"):format(mode.Name, mode.START_SPEED, s.speed, mode.MAX_SPEED))
     end
@@ -301,7 +311,7 @@ test("obstacles difficiles : de plus en plus de murs et de doubles barrieres, da
             for z, n in rows do if n == 3 then walls[if z < 4500 then 1 else 2] += 1 end end
         end
         print("  murs de barrieres, " .. mode.Name .. " :", walls[1], "puis", walls[2])
-        assert(walls[1] > 60 and walls[2] > walls[1] * 1.2)
+        assert(walls[1] > 60 and walls[2] > walls[1] * 1.1)
     end
 end)
 

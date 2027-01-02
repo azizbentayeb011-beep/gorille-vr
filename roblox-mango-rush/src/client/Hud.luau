@@ -2,6 +2,7 @@
     COIN RUNNER - interface : menu, boutique, classement, minuteur, fin de course
 ]]
 local Preview = require(script.Parent:WaitForChild("Preview"))
+local Trade = require(game:GetService("ReplicatedStorage"):WaitForChild("CoinRunner"):WaitForChild("Trade"))
 
 local Hud = {}
 Hud.__index = Hud
@@ -165,6 +166,7 @@ function Hud.new(playerGui, config, actions)
     self:buildPause()
     self:buildIntro()
     self:buildAdmin()
+    self:buildTrade()
 
     local function resize()
         local size = self.gui.AbsoluteSize
@@ -176,6 +178,7 @@ function Hud.new(playerGui, config, actions)
         self:placeBoard(size.Y > size.X, size)
         self:placeWardrobes(size.Y > size.X, size)
         self:placeAdmin(size.Y > size.X, size)
+        self:placeTrade(size.Y > size.X, size)
         self:placeOver(size.Y > size.X, size)
         self:drawItems()
     end
@@ -198,6 +201,12 @@ end
 
 -- Petits rebonds elastiques, a chaque image
 function Hud:animate(dt)
+    if self.invite then
+        self:drawInvite()
+    end
+    if self.trade then
+        self:drawTradeBar()
+    end
     dt = math.min(dt, 1 / 30)
     self.clock += dt
     if self.flash.Visible then
@@ -317,8 +326,8 @@ function Hud:updateRun(dt, sim)
     self.timerBox.BackgroundColor3 = if stopped then ACCENT else DARK
     self.target.TextColor3 = if stopped then WHITE else DIM
     self.timer.TextColor3 = if self.bestTime > 0 and hundredths > self.bestTime and not stopped then C(255, 194, 58) else WHITE
-    -- un flash, puis les bords restent rouges pour prevenir
-    local strong = if sim.warned then 0.34 + 0.66 * math.max(0, 1 - (sim.time - sim.warned) / 0.9) else 0
+    -- un flash, puis les bords restent rouges jusqu'a ce que le choc soit oublie
+    local strong = sim:danger()
     for _, side in self.danger do
         side.frame.Visible = strong > 0
         if strong ~= self.dangerShown then
@@ -372,6 +381,9 @@ function Hud:buildMenu()
     link("Top", 62, function()
         self:show("board")
         self:loadBoard(self.modeId)
+    end)
+    self.tradeButton = link("Échanges", 120, function()
+        self:openTrade()
     end)
     self.creatorButton = link("Creator", 110, function()
         self.actions.openAdmin()
@@ -435,10 +447,14 @@ function Hud:placeMenu(tall, size)
     local wide = if tall then (size.X - 2 * edge) / k else 200
     self.start.Size = UDim2.fromOffset(wide, 74)
     put(self.start, -edge, -24, 1, 1)
+    -- telephone droit : Echanges et Creator passent sur une deuxieme ligne
+    self.nav.Size = UDim2.fromOffset(330, if tall then 94 else 50)
+    self.tradeButton.Position = UDim2.fromOffset(if tall then 0 else 308, if tall then 44 else 0)
+    self.creatorButton.Position = UDim2.fromOffset(if tall then 129 else 428, if tall then 44 else 0)
     if tall then
-        put(self.nav, edge, -24 - 88 * k, 0, 1)
+        put(self.nav, edge, -24 - 82 * k, 0, 1)
         put(self.purse, -edge, -24 - 84 * k, 1, 1)
-        put(self.modeList, edge, -24 - 156 * k, 0, 1)
+        put(self.modeList, edge, -24 - 190 * k, 0, 1)
     else
         put(self.nav, edge, -24 - 12 * k, 0, 1)
         put(self.purse, -edge - 220 * k, -24 - 7 * k, 1, 1)
@@ -906,6 +922,333 @@ function Hud:adminGive(what, value)
     end
 end
 
+-- Echanges : la liste des joueurs de la partie, puis la table (ce que je donne, ce que je recois,
+-- et mes objets en dessous). Le serveur verifie tout.
+function Hud:buildTrade()
+    local root = frame(self.gui, UDim2.fromScale(1, 1), UDim2.new())
+    self.screens.trade = root
+    frame(root, UDim2.new(1, 0, 1, 120), UDim2.fromOffset(0, -120), nil, C(7, 8, 12)).BackgroundTransparency = 0.03
+    local f = self:scaled(frame(root, UDim2.fromOffset(900, 560), UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5)))
+    plain(f, "Échanges", 42, UDim2.fromOffset(190, 52), UDim2.new(), WHITE, true)
+    local dash = frame(f, UDim2.fromOffset(24, 3), UDim2.fromOffset(190, 26), nil, ACCENT)
+    local note = plain(f, "", 24, UDim2.fromOffset(400, 52), UDim2.fromOffset(228, 0), LIGHT, true)
+    note.TextTruncate = Enum.TextTruncate.AtEnd
+    plain(f, "‹  Retour", 27, UDim2.fromOffset(110, 52), UDim2.new(1, -110, 0, 0), DIM, true, Enum.TextXAlignment.Right, function()
+        self.actions.menu()
+    end).Name = "Retour_trade"
+    local function scroll(parent)
+        return make("ScrollingFrame", {
+            BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 5, ScrollBarImageColor3 = C(138, 143, 156),
+            CanvasSize = UDim2.new(), ScrollingDirection = Enum.ScrollingDirection.Y,
+        }, parent)
+    end
+    local t = { frame = f, dash = dash, note = note, panels = {}, cards = {}, rows = {} }
+    self.tradeParts, self.tradePlayers, self.tradeOffer, self.tradePending, self.tradeLock = t, {}, { Items = {}, Coins = 0 }, 0, 0
+
+    -- 1. choisir un joueur
+    t.lobby = frame(f, UDim2.fromScale(1, 1), UDim2.new())
+    t.people = scroll(t.lobby)
+    t.alone = plain(t.lobby, "Personne d'autre dans la partie pour l'instant.", 24, UDim2.new(1, 0, 0, 40), UDim2.fromOffset(0, 76), DIM)
+
+    -- 2. la table
+    t.table = frame(f, UDim2.fromScale(1, 1), UDim2.new())
+    for i, name in { "mine", "theirs" } do
+        local p = frame(t.table, UDim2.new(), UDim2.new(), nil, LINE, 3)
+        t.panels[name] = {
+            frame = p, edge = make("UIStroke", { Thickness = 2, Color = C(70, 208, 82), Enabled = false }, p),
+            title = plain(p, if i == 1 then "Tu donnes" else "Tu reçois", 23, UDim2.new(1, -24, 0, 30), UDim2.fromOffset(12, 7), LIGHT, true),
+            coins = plain(p, "", 22, UDim2.new(1, -24, 0, 30), UDim2.fromOffset(12, 7), C(255, 200, 70), true, Enum.TextXAlignment.Right),
+            slots = frame(p, UDim2.new(1, -20, 1, -50), UDim2.fromOffset(10, 42)),
+            tiles = {},
+        }
+    end
+    t.mine = plain(t.table, "Mes objets", 24, UDim2.fromOffset(120, 42), UDim2.new(), LIGHT, true)
+    t.coins = frame(t.table, UDim2.fromOffset(330, 42), UDim2.new())
+    plain(t.coins, "Pièces", 22, UDim2.fromOffset(62, 42), UDim2.new(), DIM, true)
+    for i, step in { -100, 100, 1000 } do
+        flat(t.coins, if step < 0 then "−100" else "+" .. Hud.format(step), 20, UDim2.fromOffset(82, 42), UDim2.fromOffset(66 + (i - 1) * 89, 0), TILE, LIGHT, function()
+            local offer = self.tradeOffer
+            self:tradeSend(offer.Items, math.clamp(offer.Coins + step, 0, self.data.Coins))
+        end).Name = "TradePieces_" .. step
+    end
+    t.shelf = scroll(t.table)
+    t.none = plain(t.table, "Achète un skin ou une cape pour pouvoir l'échanger.", 21, UDim2.fromOffset(460, 40), UDim2.new(), DIM)
+    for kind, list in { Cape = self.cfg.CAPES, Skin = self.cfg.SKINS } do
+        for _, item in list do
+            if not item.Creator and not item.Gift and item.Price > 0 then
+                local hit, view = self:tradeTile(t.shelf, item, function()
+                    self:tradeToggle(item.Id)
+                end)
+                hit.Name = "Trade_" .. item.Id
+                view.edge = make("UIStroke", { Thickness = 2, Color = LIGHT, Enabled = false, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, hit)
+                view.kind = kind
+                t.cards[item.Id] = view
+            end
+        end
+    end
+    t.status = plain(t.table, "", 21, UDim2.fromOffset(300, 58), UDim2.new(), LIGHT, true)
+    t.status.TextWrapped = true
+    t.accept = flat(t.table, "J'accepte", 26, UDim2.fromOffset(240, 58), UDim2.new(), LIGHT, INK, function()
+        local trade = self.trade
+        if trade and os.clock() >= self.tradeLock then
+            self.actions.trade("accept", not trade.ReadyMine, trade.Version)
+        end
+    end)
+    t.accept.Name = "TradeAccepter"
+
+    -- invitation recue : visible dans les menus, jamais pendant la course
+    local box = self:scaled(frame(self.gui, UDim2.fromOffset(470, 104), UDim2.new(0.5, 0, 0, 14), Vector2.new(0.5, 0), DARK, 4))
+    box.ZIndex, box.Visible = 8, false
+    make("UIStroke", { Thickness = 2, Color = LIGHT }, box)
+    frame(box, UDim2.new(0, 5, 1, 0), UDim2.new(), nil, ACCENT)
+    self.inviteBox, self.inviteText = box, plain(box, "", 23, UDim2.new(1, -36, 0, 34), UDim2.fromOffset(20, 8), LIGHT, true)
+    self.inviteText.TextTruncate = Enum.TextTruncate.AtEnd
+    for i, name in { "Accepter", "Refuser" } do
+        flat(box, name, 21, UDim2.fromOffset(210, 44), UDim2.fromOffset(20 + (i - 1) * 220, 48), if i == 1 then LIGHT else TILE, if i == 1 then INK else LIGHT, function()
+            local invite = self.invite
+            self.invite = nil
+            self:drawInvite()
+            if invite then
+                local problem = self.actions.trade("answer", invite.Id, i == 1)
+                if problem then
+                    self:toast(problem)
+                end
+            end
+        end).Name = "Invite_" .. name
+    end
+    self:drawTrade()
+end
+
+-- Case d'un objet : image, et son nom en bas
+function Hud:tradeTile(parent, item, onClick)
+    local _, color = self.cfg.rarity(item)
+    local hit = flat(parent, "", 18, UDim2.fromOffset(100, 110), UDim2.new(), if onClick then LINE else TILE, LIGHT, onClick or function() end)
+    hit.AutoButtonColor = false
+    local box, picture, swatch = photo(hit, item, UDim2.new(1, -14, 1, -36), color)
+    box:FindFirstChildWhichIsA("TextLabel").Visible = false
+    picture.Size = UDim2.fromOffset(74, 81)
+    local name = plain(hit, item.Name, 16, UDim2.new(1, -12, 0, 22), UDim2.new(0, 7, 1, -25), LIGHT, true)
+    name.TextTruncate = Enum.TextTruncate.AtEnd
+    return hit, { hit = hit, picture = picture, swatch = swatch, name = name }
+end
+
+-- Envoie mon offre ; l'ecran suit la reponse du serveur
+function Hud:tradeSend(items, coins)
+    if not self.trade then
+        return
+    end
+    self.tradeOffer = { Items = items, Coins = coins }
+    self.tradePending += 1
+    self:drawTrade()
+    self.actions.trade("offer", items, coins)
+    self.tradePending -= 1
+    if self.tradePending == 0 and self.trade then
+        self.tradeOffer = { Items = self.trade.Mine.Items, Coins = self.trade.Mine.Coins }
+        self:drawTrade()
+    end
+end
+
+function Hud:tradeToggle(id)
+    local items = table.clone(self.tradeOffer.Items)
+    local at = table.find(items, id)
+    if at then
+        table.remove(items, at)
+    elseif #items < Trade.MAX_ITEMS and not self.trade.Has[id] then
+        table.insert(items, id)
+    else
+        return
+    end
+    self:tradeSend(items, self.tradeOffer.Coins)
+end
+
+-- Nouvelles du serveur : etat de l'echange
+function Hud:setTrade(trade)
+    local old = self.trade
+    self.trade = trade
+    if not old then
+        self.tradeOffer, self.tradePending, self.tradeLock = { Items = {}, Coins = 0 }, 0, 0
+        self.invite = nil
+        self.tradeParts.shelf.CanvasPosition = Vector2.zero
+        self:show("trade")
+    elseif old.Theirs.Coins ~= trade.Theirs.Coins or table.concat(old.Theirs.Items, ",") ~= table.concat(trade.Theirs.Items, ",") then
+        self.tradeLock = os.clock() + 1.5 -- son offre vient de changer : le temps de regarder avant d'accepter
+    end
+    if self.tradePending == 0 then
+        self.tradeOffer = { Items = trade.Mine.Items, Coins = trade.Mine.Coins }
+    end
+    self.tradeEnd = if trade.ReadyMine and trade.ReadyTheirs then os.clock() + Trade.COUNTDOWN else nil
+    self:drawTrade()
+end
+
+function Hud:closeTrade(text)
+    self.trade = nil
+    if self.screens.trade.Visible then
+        self:openTrade(text)
+    elseif text then
+        self:toast(text)
+    end
+end
+
+function Hud:openTrade(text)
+    self:show("trade")
+    self.tradePlayers = {}
+    self:drawTrade(text or "Recherche...")
+    local list = self.actions.trade("list") or {}
+    if not self.trade and self.screens.trade.Visible then
+        self.tradePlayers = list
+        self:drawTrade(text)
+    end
+end
+
+function Hud:drawInvite()
+    local invite = self.invite
+    if invite and os.clock() > invite.limit then
+        self.invite, invite = nil, nil
+    end
+    local free = not (self.screens.run.Visible or self.screens.intro.Visible or self.screens.admin.Visible) and self.trade == nil
+    self.inviteBox.Visible = invite ~= nil and free
+    if invite then
+        self.inviteText.Text = invite.Name .. " veut faire un échange"
+    end
+end
+
+-- Texte du bas et bouton : suit le compte a rebours
+function Hud:drawTradeBar()
+    local t, trade = self.tradeParts, self.trade
+    if not trade then
+        return
+    end
+    local empty = function(offer)
+        return #offer.Items == 0 and offer.Coins == 0
+    end
+    local locked = os.clock() < self.tradeLock
+    local nothing = empty(trade.Mine) and empty(trade.Theirs)
+    local text
+    if self.tradeEnd then
+        text = "Échange dans " .. math.max(1, math.ceil(self.tradeEnd - os.clock())) .. "..."
+    elseif locked then
+        text = "Son offre a changé : regarde bien"
+    elseif trade.ReadyMine then
+        text = "On attend " .. trade.Name
+    elseif nothing then
+        text = "Touche tes objets pour les proposer"
+    elseif empty(trade.Theirs) then
+        text = "Attention : tu ne reçois rien"
+    elseif trade.ReadyTheirs then
+        text = trade.Name .. " accepte. À toi !"
+    else
+        text = "D'accord tous les deux ?"
+    end
+    t.status.Text = text
+    t.accept.Text = if trade.ReadyMine then "Attends !" else "J'accepte"
+    local off = locked or nothing
+    t.accept.BackgroundColor3 = if off then C(90, 95, 108) elseif trade.ReadyMine then ACCENT else LIGHT
+    t.accept.TextColor3 = if off then C(201, 204, 213) elseif trade.ReadyMine then WHITE else INK
+end
+
+function Hud:drawTrade(text)
+    local t, trade = self.tradeParts, self.trade
+    t.lobby.Visible, t.table.Visible = trade == nil, trade ~= nil
+    t.note.Text = if trade then "avec " .. trade.Name else text or "Choisis un joueur"
+    if not trade then
+        for _, row in t.rows do
+            row:Destroy()
+        end
+        t.rows = {}
+        for i, other in self.tradePlayers do
+            local row = frame(t.people, UDim2.new(1, -14, 0, 62), UDim2.fromOffset(2, (i - 1) * 70), nil, LINE, 3)
+            plain(row, other.Name, 25, UDim2.new(1, -190, 1, 0), UDim2.fromOffset(18, 0), LIGHT, true).TextTruncate = Enum.TextTruncate.AtEnd
+            local off = other.Busy or other.Asked
+            flat(row, if other.Busy then "En échange" elseif other.Asked then "Invité" elseif other.Asks then "Accepter" else "Inviter", 21, UDim2.fromOffset(150, 44), UDim2.new(1, -159, 0, 9),
+                if off then TILE else LIGHT, if off then DIM else INK, function()
+                    if not off then
+                        self:openTrade(self.actions.trade("invite", other.Id))
+                    end
+                end).Name = "Inviter_" .. other.Id
+            t.rows[i] = row
+        end
+        t.people.CanvasSize = UDim2.fromOffset(0, #self.tradePlayers * 70)
+        t.alone.Visible = #self.tradePlayers == 0 and text ~= "Recherche..."
+        return
+    end
+    for name, offer in { mine = self.tradeOffer, theirs = trade.Theirs } do
+        local p, ready = t.panels[name], if name == "mine" then trade.ReadyMine else trade.ReadyTheirs
+        p.edge.Enabled = ready
+        p.title.Text = (if name == "mine" then "Tu donnes" else "Tu reçois") .. (if ready then "  ✓" else "")
+        p.coins.Text = if offer.Coins > 0 then Hud.format(offer.Coins) .. " pièces" else ""
+        for id, view in p.tiles do
+            view.hit.Visible = table.find(offer.Items, id) ~= nil
+        end
+        for i, id in offer.Items do
+            local item, kind = self.cfg.item(id)
+            local view = p.tiles[id]
+            if not view then -- une case par objet, gardee pour la prochaine fois
+                local _
+                _, view = self:tradeTile(p.slots, item, if name == "mine" then function()
+                    self:tradeToggle(id)
+                end else nil)
+                view.hit.BackgroundColor3 = TILE
+                p.tiles[id] = view
+                Preview.show(view, kind, id)
+            end
+            view.hit.Size = UDim2.fromOffset(t.slotWide - 8, t.slotHigh - 6)
+            view.hit.Position = UDim2.fromOffset((i - 1) % t.slotColumns * t.slotWide, (i - 1) // t.slotColumns * t.slotHigh)
+        end
+    end
+    local n = 0
+    for _, list in { self.cfg.SKINS, self.cfg.CAPES } do
+        for _, item in list do
+            local view = t.cards[item.Id]
+            if view then
+                local mine, has = Trade.allowed(self.cfg, self.data, item.Id), trade.Has[item.Id]
+                view.hit.Visible = mine
+                if mine then
+                    local on = table.find(self.tradeOffer.Items, item.Id) ~= nil
+                    view.hit.Position = UDim2.fromOffset(2 + n % t.columns * (t.cell + 8), 2 + n // t.columns * 118)
+                    view.hit.Size = UDim2.fromOffset(t.cell, 110)
+                    view.edge.Enabled, view.hit.BackgroundColor3 = on, if on then TILE else LINE
+                    view.name.Text, view.picture.ImageColor3 = if has then "Déjà à lui" else item.Name, if has then C(90, 90, 100) else WHITE
+                    n += 1
+                    Preview.show(view, view.kind, item.Id)
+                end
+            end
+        end
+    end
+    t.none.Visible = n == 0
+    t.shelf.CanvasSize = UDim2.fromOffset(0, math.ceil(n / t.columns) * 118)
+    self:drawTradeBar()
+end
+
+function Hud:placeTrade(tall, size)
+    local t, k = self.tradeParts, self.base
+    local edge = if tall then 20 else math.max(30, size.X * 0.06)
+    local width, height = (size.X - 2 * edge) / k, (size.Y - 32) / k
+    t.frame.Size = UDim2.fromOffset(width, height)
+    t.dash.Visible = not tall
+    t.note.Position, t.note.Size = UDim2.fromOffset(if tall then 0 else 228, if tall then 46 else 0), UDim2.fromOffset(if tall then width else width - 350, if tall then 30 else 52)
+    local top = if tall then 88 else 64
+    t.people.Position, t.people.Size = UDim2.fromOffset(0, top), UDim2.fromOffset(math.min(width, 620), height - top)
+    t.alone.Position = UDim2.fromOffset(0, top)
+    local half, high = (width - 12) / 2, if tall then 270 else 164
+    t.slotColumns = if tall then 2 else 4
+    t.slotWide, t.slotHigh = (half - 12) / t.slotColumns, if tall then 110 else 116
+    t.panels.mine.frame.Position, t.panels.theirs.frame.Position = UDim2.fromOffset(0, top), UDim2.fromOffset(half + 12, top)
+    for _, p in t.panels do
+        p.frame.Size = UDim2.fromOffset(half, high)
+    end
+    local y = top + high + 12
+    t.mine.Position, t.coins.Position = UDim2.fromOffset(0, y), UDim2.fromOffset(width - 330, y)
+    t.columns = math.max(3, math.floor(width / 128))
+    t.cell = (width - 14 - (t.columns - 1) * 8) / t.columns
+    t.shelf.Position, t.shelf.Size = UDim2.fromOffset(0, y + 50), UDim2.fromOffset(width, height - y - 50 - 70)
+    t.none.Position = UDim2.fromOffset(0, y + 50)
+    t.accept.Position = UDim2.fromOffset(width - 240, height - 58)
+    t.status.Position, t.status.Size = UDim2.fromOffset(0, height - 58), UDim2.fromOffset(width - 256, 58)
+    if self.data then
+        self:drawTrade()
+    end
+end
+
 -- Petit message en haut de l'ecran, dans n'importe quel menu
 function Hud:toast(text)
     local function close(box)
@@ -1150,12 +1493,17 @@ function Hud:show(name)
     if self:trying() and name ~= "shop" and name ~= "bag" then
         self.actions.try(nil) -- remet la tenue choisie
     end
+    if self.trade and name ~= "trade" then
+        self.trade = nil
+        task.spawn(self.actions.trade, "cancel") -- sortir de l'ecran annule l'echange
+    end
     for id, screen in self.screens do
         screen.Visible = id == name or (id == "run" and (name == "pause"))
     end
     if self.popups[name] then
         bounce(self.popups[name], 0.7) -- la fenetre arrive en rebondissant
     end
+    self:drawInvite()
 end
 
 function Hud:showOver(sim)

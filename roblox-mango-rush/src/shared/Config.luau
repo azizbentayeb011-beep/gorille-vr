@@ -11,8 +11,8 @@ Config.VIEW = 450 -- distance generee devant le joueur
 
 -- Vitesse
 Config.START_SPEED = 45
-Config.MAX_SPEED = 150 -- jamais plus de 165 : on traverserait les barrieres
-Config.ACCEL = 1.5 -- vitesse gagnee chaque seconde
+Config.MAX_SPEED = 110 -- jamais plus de 165 : on traverserait les barrieres
+Config.ACCEL = 0.8 -- vitesse gagnee chaque seconde
 
 -- Sons : les fichiers du dossier "sons" une fois envoyes sur ton compte Roblox.
 -- Mets leurs numeros ici (exemple : steps = { 123, 456 }). Vide = sons de base de Roblox.
@@ -26,9 +26,9 @@ Config.BARRIERS, Config.HURDLES, Config.HARD = 0.4, 0.8, 0.2
 Config.FIGURES = 0.22 -- part des figures au debut (elle monte avec la distance) : plusieurs rangees d'obstacles a la suite (voir Sim.generateFigure)
 Config.MODES = {
     { Id = "normal", Name = "Normal", Info = "De plus en plus vite" },
-    { Id = "lave", Name = "Sol en lave", Info = "Reste sur les trains !", LAVA = true, MAX_SPEED = 120, ACCEL = 1.1 },
-    { Id = "blitz", Name = "Blitz", Info = "Très vite dès le départ", START_SPEED = 80, MAX_SPEED = 160, ACCEL = 1.8, HARD = 0.3 },
-    { Id = "impossible", Name = "Impossible", Info = "À fond, des pièces partout", START_SPEED = 110, MAX_SPEED = 165, ACCEL = 1.6, HARD = 0.25, FIGURES = 0.08, BARRIERS = 0.3, HURDLES = 1, WALL = 1, DENSE = true },
+    { Id = "lave", Name = "Sol en lave", Info = "Reste sur les trains !", LAVA = true, MAX_SPEED = 95, ACCEL = 0.7 },
+    { Id = "blitz", Name = "Blitz", Info = "Très vite dès le départ", START_SPEED = 65, MAX_SPEED = 130, ACCEL = 1, HARD = 0.3 },
+    { Id = "impossible", Name = "Impossible", Info = "À fond, des pièces partout", START_SPEED = 85, MAX_SPEED = 140, ACCEL = 1, HARD = 0.25, FIGURES = 0.08, BARRIERS = 0.3, HURDLES = 1, WALL = 1, DENSE = true },
 }
 
 -- Mouvements
@@ -36,6 +36,9 @@ Config.LANE_CHANGE_SPEED = 64
 Config.GRAVITY = 122
 Config.JUMP = 46 -- pas plus : on monterait sur un train sans rampe
 Config.ROLL_TIME = 0.6
+
+-- Apres un choc, les bords sont rouges : un autre choc pendant ce temps fait perdre
+Config.DANGER_TIME = 4
 
 -- Tailles des obstacles
 Config.TRAIN_HEIGHT = 11

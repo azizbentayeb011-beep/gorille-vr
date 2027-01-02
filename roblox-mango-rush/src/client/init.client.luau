@@ -278,6 +278,10 @@ hud = Hud.new(player:WaitForChild("PlayerGui"), Config, {
         local ok, result = pcall(remotes.Admin.InvokeServer, remotes.Admin, ...)
         return ok and result or nil
     end,
+    trade = function(...)
+        local ok, result = pcall(remotes.Trade.InvokeServer, remotes.Trade, ...)
+        return if ok then result else nil
+    end,
     leaderboard = function(id)
         local ok, list = pcall(remotes.GetLeaderboard.InvokeServer, remotes.GetLeaderboard, id)
         return ok and list or {}
@@ -294,6 +298,38 @@ remotes.Gifted.OnClientEvent:Connect(function(data, news)
     if #news > 0 then
         playSound("power", 1.3)
         hud:toast("🎁 Cadeau : " .. table.concat(news, ", "))
+    end
+end)
+
+-- Echanges : invitation recue, offre qui change, fin
+remotes.TradeNews.OnClientEvent:Connect(function(kind, news)
+    if kind == "invite" then
+        hud.invite = { Id = news.Id, Name = news.Name, limit = os.clock() + 55 }
+        hud:drawInvite()
+        if mode ~= "run" then
+            playSound("coin", 1.2)
+        end
+    elseif kind == "refused" then
+        if mode ~= "run" then
+            hud:toast(news.Name .. " ne veut pas échanger")
+        end
+    elseif kind == "trade" then
+        if loading or mode == "run" or mode == "pause" or mode == "intro" then -- en pleine course : pas maintenant
+            remotes.Trade:InvokeServer("cancel")
+        else
+            hud:setTrade(news)
+        end
+    elseif kind == "close" then
+        tried = {}
+        setState(news.Data)
+        if mode ~= "run" then
+            if news.Done then
+                playSound("power", 1.3)
+            end
+            hud:closeTrade(news.Text)
+        else
+            hud.trade = nil
+        end
     end
 end)
 
@@ -336,7 +372,7 @@ UserInputService.InputBegan:Connect(function(input, processed)
         toggleAdmin()
         return
     end
-    if processed or loading or hud.screens.admin.Visible then
+    if processed or loading or hud.screens.admin.Visible or hud.screens.trade.Visible then
         return
     end
     if input.KeyCode == K.R or input.KeyCode == K.ButtonY then
