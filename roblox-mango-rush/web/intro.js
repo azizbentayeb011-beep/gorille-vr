@@ -72,35 +72,35 @@ export class Intro {
     this.shift = -1;
     if (t < 2.8) { // du ciel jusqu'au perso
       const k = smooth(0, 2.7, t);
-      this.eye = mix3([0, 36, 62], [-1.4, 4.4, 12.5], k);
-      this.look = mix3([0, 14, -40], [0, 3.6, 0], k);
+      this.eye = mix3([0, 36, 62], [-1.4, 3.6, 10], k);
+      this.look = mix3([0, 14, -40], [0, 2.9, 0], k);
       this.fov = mix(60, 42, k);
     } else if (t < 4.3) { // gros plan
       const k = smooth(2.8, 4.3, t);
-      this.eye = mix3([1, 4.7, 9.2], [.7, 4.6, 8], k);
-      this.look = [-.8, 4.3, 0];
+      this.eye = mix3([.9, 3.7, 6.6], [.6, 3.6, 5.6], k);
+      this.look = [-.7, 3, 0];
       this.fov = 46;
     } else if (t < 6.1) { // ce qu'il voit
       const k = smooth(4.3, 6.1, t);
-      this.eye = mix3([-3.2, 6.1, -9.6], [-2.9, 5.5, -8], k);
-      this.look = [1.6, 4.2, 20];
+      this.eye = mix3([-2.8, 5, -8], [-2.4, 4.4, -6.5], k);
+      this.look = [1.6, 3.6, 20];
       this.fov = 58;
       this.shift = -4;
     } else if (!this.jumped) { // il fonce vers nous
-      this.eye = [4.8, 3.2, -13.5];
-      this.look = [.9, 3.3, 6];
+      this.eye = [4.6, 2.6, -11];
+      this.look = [.9, 2.7, 6];
       this.fov = 56;
       this.shift = -4;
     } else if (!this.landed) { // salto vu de cote
       const k = smooth(1, 1.75, this.run);
-      this.eye = mix3([12.5, 3.4, -7.5], [11.5, 5.6, 8.5], k);
-      this.look = [0, 3.3 + sim.viewY * .85, 0];
+      this.eye = mix3([10, 3, -6], [9, 5, 7], k);
+      this.look = [0, 2.6 + sim.viewY * .75, 0];
       this.fov = 54;
       this.shift = -2;
     } else { // on passe derriere lui : la camera du jeu
       const k = smooth(0, 1, this.end);
-      this.eye = mix3([11.5, 5.6, 8.5], [0, 9.2, 13.5], k);
-      this.look = mix3([0, 3.3, 0], [0, 3, -22], k);
+      this.eye = mix3([9, 5, 7], [0, 9.2, 13.5], k);
+      this.look = mix3([0, 2.6, 0], [0, 3, -22], k);
       this.fov = mix(54, 64, k);
     }
     this.text = t > .5 && t < 2.6 ? 'Une ville tranquille…'

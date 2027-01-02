@@ -301,7 +301,7 @@ function Human:place(base, fixedHeight, float)
     local function solve(height)
         b.root = CFrame.new(0, height, 0) * CFrame.Angles(0, p.yaw, 0) * CFrame.Angles(p.pitch, 0, p.roll)
         for side, s in { L = -1, R = 1 } do
-            b["thigh" .. side] = b.root * CFrame.new(s * 0.27 * g, -0.12, 0) * CFrame.Angles(0, 0, s * p.apart) * CFrame.Angles(p["hip" .. side], 0, 0)
+            b["thigh" .. side] = b.root * CFrame.new(s * 0.35 * g, -0.12, 0) * CFrame.Angles(0, 0, s * p.apart) * CFrame.Angles(p["hip" .. side], 0, 0)
             b["shin" .. side] = b["thigh" .. side] * CFrame.new(0, -1.36 * long.thigh, 0) * CFrame.Angles(-p["knee" .. side], 0, 0)
             b["foot" .. side] = b["shin" .. side] * CFrame.new(0, -1.25 * long.shin, 0) * CFrame.Angles(p["ankle" .. side], 0, -s * p.apart)
         end
@@ -320,7 +320,7 @@ function Human:place(base, fixedHeight, float)
     end
     solve(height)
     b.spine = b.root * CFrame.new(0, 0.28, 0) * CFrame.Angles(p.spine, p.twist, p.bend)
-    b.head = b.spine * CFrame.new(0, 1.95, -0.02) * CFrame.Angles(p.nod, p.look, 0)
+    b.head = b.spine * CFrame.new(0, 1.9, -0.02) * CFrame.Angles(p.nod, p.look, 0)
     for side, s in { L = -1, R = 1 } do
         b["arm" .. side] = b.spine * CFrame.new(s * 0.66 * g, 1.27 * long.spine, 0.02) * CFrame.Angles(0, 0, s * p["out" .. side]) * CFrame.Angles(p["arm" .. side], 0, 0)
         b["fore" .. side] = b["arm" .. side] * CFrame.new(0, -0.98 * long.arm, 0) * CFrame.Angles(p["elbow" .. side], 0, 0)
@@ -329,7 +329,7 @@ function Human:place(base, fixedHeight, float)
     if #self.cape > 0 then
         -- la cape pend des epaules, contre le dos au moins, et jamais sous le sol
         local band = Body.CAPE_LENGTH / #self.bands
-        local at = (b.spine * CFrame.new(0, 1.42 * long.spine, 0.7)).Position
+        local at = (b.spine * CFrame.new(0, 1.42 * long.spine, 0.6)).Position
         local back = -(p.pitch + p.spine) + 0.04
         local facing = (p.yaw + p.twist) * (1 - 0.75 * math.min(1, self.wind)) -- le vent la ramene dans l'axe
         for i, angle in self.bands do

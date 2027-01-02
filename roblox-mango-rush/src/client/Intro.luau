@@ -114,32 +114,32 @@ function Intro:update(dt)
     self.shift = -1
     if t < 2.8 then -- du ciel jusqu'au perso
         local k = smooth(0, 2.7, t)
-        self.eye = V(0, 36, 62):Lerp(V(-1.4, 4.4, 12.5), k)
-        self.look = V(0, 14, -40):Lerp(V(0, 3.6, 0), k)
+        self.eye = V(0, 36, 62):Lerp(V(-1.4, 3.6, 10), k)
+        self.look = V(0, 14, -40):Lerp(V(0, 2.9, 0), k)
         self.fov = mix(60, 42, k)
     elseif t < 4.3 then -- gros plan
-        self.eye = V(1, 4.7, 9.2):Lerp(V(0.7, 4.6, 8), smooth(2.8, 4.3, t))
-        self.look = V(-0.8, 4.3, 0)
+        self.eye = V(0.9, 3.7, 6.6):Lerp(V(0.6, 3.6, 5.6), smooth(2.8, 4.3, t))
+        self.look = V(-0.7, 3, 0)
         self.fov = 46
     elseif t < 6.1 then -- ce qu'il voit
-        self.eye = V(-3.2, 6.1, -9.6):Lerp(V(-2.9, 5.5, -8), smooth(4.3, 6.1, t))
-        self.look = V(1.6, 4.2, 20)
+        self.eye = V(-2.8, 5, -8):Lerp(V(-2.4, 4.4, -6.5), smooth(4.3, 6.1, t))
+        self.look = V(1.6, 3.6, 20)
         self.fov = 58
         self.shift = -4
     elseif not self.jumped then -- il fonce vers nous
-        self.eye = V(4.8, 3.2, -13.5)
-        self.look = V(0.9, 3.3, 6)
+        self.eye = V(4.6, 2.6, -11)
+        self.look = V(0.9, 2.7, 6)
         self.fov = 56
         self.shift = -4
     elseif not self.landed then -- salto vu de cote
-        self.eye = V(12.5, 3.4, -7.5):Lerp(V(11.5, 5.6, 8.5), smooth(1, 1.75, self.run))
-        self.look = V(0, 3.3 + sim.viewY * 0.85, 0)
+        self.eye = V(10, 3, -6):Lerp(V(9, 5, 7), smooth(1, 1.75, self.run))
+        self.look = V(0, 2.6 + sim.viewY * 0.75, 0)
         self.fov = 54
         self.shift = -2
     else -- on passe derriere lui : la camera du jeu
         local k = smooth(0, 1, self.ending)
-        self.eye = V(11.5, 5.6, 8.5):Lerp(V(0, 9.2, 13.5), k)
-        self.look = V(0, 3.3, 0):Lerp(V(0, 3, -22), k)
+        self.eye = V(9, 5, 7):Lerp(V(0, 9.2, 13.5), k)
+        self.look = V(0, 2.6, 0):Lerp(V(0, 3, -22), k)
         self.fov = mix(54, 64, k)
     end
 

@@ -156,7 +156,7 @@ local function playBot(seed, seconds, delay, config)
             if row.kind == "low" then s:jump() elseif row.kind == "high" then s:slide() end
         end
         s:step(1 / 60)
-        assert(#s.obstacles < 80 and #s.pickups < 400, "trop d'objets")
+        assert(#s.obstacles < 80 and #s.pickups < (if s.cfg.DENSE then 700 else 400), "trop d'objets")
         s:drainEvents()
     end
     return s
@@ -298,6 +298,23 @@ test("sol en lave : beaucoup de pieces a esquiver", function()
     end
     print(("  %.1f pieces tous les 100 metres"):format(coins / far * 100))
     assert(coins / far * 100 > 9)
+end)
+
+test("impossible : bien plus de pieces que les autres modes", function()
+    local function density(mode)
+        local coins = 0
+        local s = newSim(5, mode)
+        while s.z < 12000 do
+            s.obstacles = {}; s:step(1 / 30)
+            for _, e in s:drainEvents() do
+                if e.kind == "spawn" and e.obj.kind == "coin" then coins += 1 end
+            end
+        end
+        return coins / s.z * 100
+    end
+    local hard, normal = density(Config.mode("impossible")), density(Config.mode("normal"))
+    print(("  %.1f pieces tous les 100 metres (normal : %.1f)"):format(hard, normal))
+    assert(hard > normal * 1.8 and hard > 20, hard)
 end)
 
 test("sans bouger, on perd vite", function()

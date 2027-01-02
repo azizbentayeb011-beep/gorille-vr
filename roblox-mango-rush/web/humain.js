@@ -117,7 +117,7 @@ export class Human {
     const solve = height => {
       b.root = mul(move(0, height, 0), turn(0, p.yaw, 0), turn(p.pitch, 0, p.roll));
       for (const [S, s] of [['L', -1], ['R', 1]]) {
-        b['thigh' + S] = mul(b.root, move(s * .27 * g, -.12, 0), turn(0, 0, s * p.apart), turn(p['hip' + S], 0, 0));
+        b['thigh' + S] = mul(b.root, move(s * .35 * g, -.12, 0), turn(0, 0, s * p.apart), turn(p['hip' + S], 0, 0));
         b['shin' + S] = mul(b['thigh' + S], move(0, -1.36 * L.thigh, 0), turn(-p['knee' + S], 0, 0));
         b['foot' + S] = mul(b['shin' + S], move(0, -1.25 * L.shin, 0), turn(p['ankle' + S], 0, -s * p.apart));
       }
@@ -132,7 +132,7 @@ export class Human {
     }
     solve(height);
     b.spine = mul(b.root, move(0, .28, 0), turn(p.spine, p.twist, p.bend));
-    b.head = mul(b.spine, move(0, 1.95, -.02), turn(p.nod, p.look, 0));
+    b.head = mul(b.spine, move(0, 1.9, -.02), turn(p.nod, p.look, 0));
     for (const [S, s] of [['L', -1], ['R', 1]]) {
       b['arm' + S] = mul(b.spine, move(s * .66 * g, 1.27 * L.spine, .02), turn(0, 0, s * p['out' + S]), turn(p['arm' + S], 0, 0));
       b['fore' + S] = mul(b['arm' + S], move(0, -.98 * L.arm, 0), turn(p['elbow' + S], 0, 0));
@@ -141,7 +141,7 @@ export class Human {
     if (this.parts.cape.cape1) {
       // la cape pend des epaules, contre le dos au moins, et jamais sous le sol
       const long = CAPE_LENGTH / CAPE_BANDS, back = -(p.pitch + p.spine) + .04, facing = (p.yaw + p.twist) * (1 - .75 * Math.min(1, this.wind));
-      const at = new T.Vector3(0, 1.42 * L.spine, .7).applyMatrix4(b.spine);
+      const at = new T.Vector3(0, 1.42 * L.spine, .6).applyMatrix4(b.spine);
       this.bands.forEach((angle, i) => {
         const f = (i + 1) / CAPE_BANDS, room = (at.y - .1) / long;
         angle = Math.max(angle, back * (1 - .4 * f));

@@ -16,7 +16,7 @@ local COIN_RADIUS = 1.15
 local LOW_COIN, HIGH_COIN = 1.6, 4.7 -- hauteur des pieces a sauter / sous lesquelles glisser
 local TRAIN_APPROACH = 0.5 -- un train mobile avance de 0.5 stud par stud couru
 local TRAIN_WAKE = 200 -- il demarre quand le joueur est a cette distance
-local HALF_WIDTH = { train = 4, ramp = 4, low = 4, high = 4 }
+local HALF_WIDTH = { train = 4, ramp = 4, low = 3.5, high = 3.5 }
 
 -- opts : rng() -> [0,1[
 function Sim.new(config, opts)
@@ -95,15 +95,18 @@ function Sim:addBarrier(lane, z, base)
     return self:addObstacle("high", lane, z, c.BARRIER_LENGTH, base + c.HIGH_BOTTOM, base + c.HIGH_TOP, { base = base })
 end
 
--- Pieces en travers du chemin : il faut sauter ou glisser, comme une barriere
+-- Pieces en travers du chemin : il faut sauter ou glisser, comme une barriere.
+-- Renvoie le geste a faire et l'endroit ou ca commence.
 function Sim:addCoinHurdle(lane, z)
-    if self.rng() < 0.5 then
-        self:addPickup("coin", lane, z, LOW_COIN)
-        return "low"
+    local around = if self.cfg.DENSE then { -4, 0, 4 } else { 0 } -- mode dense : trois rangees au lieu d'une
+    local low = self.rng() < 0.5
+    for _, k in around do
+        self:addPickup("coin", lane, z + k, if low then LOW_COIN else HIGH_COIN)
+        if not low then
+            self:addPickup("coin", lane, z + k, HIGH_COIN + 2.6)
+        end
     end
-    self:addPickup("coin", lane, z, HIGH_COIN)
-    self:addPickup("coin", lane, z, HIGH_COIN + 2.6)
-    return "high"
+    return if low then "low" else "high", z + around[1]
 end
 
 -- Sur un toit : une barriere (barrier : la chance d'en avoir une), ou une rangee de pieces, basse (a sauter) ou
@@ -247,14 +250,14 @@ function Sim:generateRow()
     end
     local path = self.path
 
-    local kind = "none"
+    local kind, from = "none", z
     local choice = rng()
     if choice < self.cfg.BARRIERS then
         kind = self:addBarrier(path, z).kind
     elseif choice < self.cfg.HURDLES then
-        kind = self:addCoinHurdle(path, z)
+        kind, from = self:addCoinHurdle(path, z)
     end
-    table.insert(self.pathLog, { z = z, lane = path, kind = kind })
+    table.insert(self.pathLog, { z = from, lane = path, kind = kind })
 
     local busy = table.clone(self.busy) -- avant les trains de cette rangee
 
@@ -278,19 +281,23 @@ function Sim:generateRow()
     -- 3. Murs de pieces : ils poussent le joueur vers le couloir sur.
     -- Il garde le debut du troncon pour changer de couloir.
     local wall = self.cfg.WALL or math.min(0.9, 0.45 + z / 12000)
-    local start = prev + math.max(33, self.cruise * 0.6)
+    local dense = self.cfg.DENSE
+    local start = prev + math.max(33, self.cruise * (if dense then 0.5 else 0.6))
     for lane = -1, 1 do
         if lane ~= path and rng() < wall then
             -- apres un train, il faut le temps de retomber du toit
             local d = math.max(start, busy[lane] + self.cruise * 0.55)
             while d <= z - 9 do
                 self:addPickup("coin", lane, d, 2.5)
-                d += 6
+                if dense then
+                    self:addPickup("coin", lane, d, 5.1) -- trop haut pour sauter par-dessus
+                end
+                d += if dense then 4 else 6
             end
         end
     end
     self.rowZ = z
-    self.nextRow = z + math.max(55, self.cruise * 1.05)
+    self.nextRow = z + math.max(55, self.cruise * (if dense then 0.95 else 1.05))
 end
 
 function Sim:generate()

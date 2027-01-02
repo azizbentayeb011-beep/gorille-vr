@@ -9,6 +9,7 @@ local RunService = game:GetService("RunService")
 local DataStoreService = game:GetService("DataStoreService")
 local MessagingService = game:GetService("MessagingService")
 local UserService = game:GetService("UserService")
+local MarketplaceService = game:GetService("MarketplaceService")
 
 local Config = require(ReplicatedStorage:WaitForChild("CoinRunner"):WaitForChild("Config"))
 
@@ -51,7 +52,7 @@ local introSeen = remote("RemoteEvent", "IntroSeen")
 local profiles = {} -- [player] = { data, canSave, dirty, runStart, busy }
 
 local function newData()
-    return { Coins = 0, BestTime = 0, Best = {}, Devices = {}, Intro = false, Owned = { ninja = true }, Skin = "ninja", Gifts = {}, Received = { Coins = 0 } }
+    return { Coins = 0, BestTime = 0, Best = {}, Devices = {}, Intro = false, Owned = { ninja = true }, Skin = "ninja", Gifts = {}, Received = { Coins = 0 }, Passes = {} }
 end
 
 -- les bonus n'existent plus : ce qui a ete depense pour eux est rendu
@@ -161,6 +162,33 @@ local function applyGift(player, profile, gift)
     return news
 end
 
+-- Objets achetes en Robux : on redemande a Roblox a chaque arrivee (jamais lu dans la sauvegarde)
+local function readPasses(player)
+    local passes, left = {}, 0
+    for id in Config.PASSES do
+        local pass = Config.pass(id)
+        if pass then
+            left += 1
+            task.spawn(function()
+                for attempt = 1, 3 do
+                    local ok, owned = pcall(MarketplaceService.UserOwnsGamePassAsync, MarketplaceService, player.UserId, pass)
+                    if ok then
+                        passes[id] = owned or nil
+                        break
+                    end
+                    task.wait(attempt)
+                end
+                left -= 1
+            end)
+        end
+    end
+    local limit = os.clock() + 8
+    while left > 0 and os.clock() < limit do
+        task.wait()
+    end
+    return passes
+end
+
 local saving = 0 -- sauvegardes en cours
 
 local function save(player, profile)
@@ -255,6 +283,10 @@ local function onPlayer(player)
     end
     -- si le chargement a echoue, on n'ecrase surtout pas l'ancienne sauvegarde
     local profile = { data = readSave(ok and saved or nil), canSave = ok, dirty = false, ranked = {} }
+    profile.data.Passes = readPasses(player)
+    if not player.Parent then
+        return
+    end
     giveCreatorItems(player, profile.data)
     if okStore and ok then
         local found, gift = pcall(giftStore.GetAsync, giftStore, "u_" .. player.UserId)
@@ -375,6 +407,23 @@ buy.OnServerInvoke = function(player, id)
     refreshStats(player, profile)
     return data
 end
+
+-- Achat en Robux termine : l'objet est a lui, et mis tout de suite
+MarketplaceService.PromptGamePassPurchaseFinished:Connect(function(player, pass, bought)
+    local profile = profiles[player]
+    if not bought or not profile then
+        return
+    end
+    for id in Config.PASSES do
+        if Config.pass(id) == pass then
+            local _, kind = Config.item(id)
+            profile.data.Passes[id] = true
+            profile.data[kind] = id
+            profile.dirty = true
+            gifted:FireClient(player, profile.data, {})
+        end
+    end
+end)
 
 -- Met un accessoire deja achete ; remettre la meme cape l'enleve
 equip.OnServerInvoke = function(player, id)

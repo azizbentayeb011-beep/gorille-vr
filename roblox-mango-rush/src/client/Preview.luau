@@ -98,9 +98,9 @@ local function make(kind, id)
     end
     local bones = Human.still(look, cape)
     -- skin : de trois quarts devant, cadre sur le buste ; cape : de dos, en entier
-    local turn, middle, zoom = if cape then -0.5 else math.pi + 0.42, if cape then 3.1 else 3.43, if cape then 28.3 else 31.9
+    local turn, middle, zoom = if cape then -0.5 else math.pi + 0.42, if cape then 2.9 else 3.25, if cape then 30 else 34.5
     if look.gear or look.locks then -- cornes, oreilles... : un peu plus loin
-        middle, zoom = 3.61, 28.5
+        middle, zoom = 3.35, 33
     end
     local view = CFrame.Angles(0.07, turn, 0) * CFrame.new(0, -middle, 0)
     local pixels = draw(pieces, bones, view, zoom, look)

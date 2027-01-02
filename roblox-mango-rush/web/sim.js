@@ -9,11 +9,10 @@ export const Config = {
     { id: 'normal', name: 'Normal', info: 'De plus en plus vite' },
     { id: 'lave', name: 'Sol en lave', info: 'Reste sur les trains !', LAVA: true, MAX_SPEED: 105, ACCEL: .8 },
     { id: 'blitz', name: 'Blitz', info: 'Très vite dès le départ', START_SPEED: 80, MAX_SPEED: 140, ACCEL: 1.3 },
-    { id: 'pluie', name: 'Pluie de pièces', info: 'Des pièces partout', BARRIERS: 0, HURDLES: 1, WALL: 1 },
-    { id: 'impossible', name: 'Impossible', info: 'À fond, et ça accélère', START_SPEED: 110, MAX_SPEED: 150, WALL: 1 },
+    { id: 'impossible', name: 'Impossible', info: 'À fond, des pièces partout', START_SPEED: 110, MAX_SPEED: 150, BARRIERS: .3, HURDLES: 1, WALL: 1, DENSE: true },
   ],
   LANE_CHANGE_SPEED: 64, GRAVITY: 122, JUMP: 43, ROLL_TIME: 0.6,
-  TRAIN_HEIGHT: 11, LAVA_LEVEL: .6, CAR_LENGTH: 40, RAMP_LENGTH: 16, LOW_TOP: 3.5, HIGH_BOTTOM: 3.2, HIGH_TOP: 5.7, BARRIER_LENGTH: 3,
+  TRAIN_HEIGHT: 11, LAVA_LEVEL: .6, CAR_LENGTH: 40, RAMP_LENGTH: 16, LOW_TOP: 3.5, HIGH_BOTTOM: 3.2, HIGH_TOP: 5.7, BARRIER_LENGTH: 1.4,
   COINS_PER_SECOND: 5,
   // accessoires de la boutique (memes listes que Config.luau)
   CAPES: [
@@ -24,7 +23,11 @@ export const Config = {
     { id: 'camo', name: 'Cape camo', price: 600, colors: ['#70744a', '#343a24'] },
     { id: 'royale', name: 'Cape royale', price: 900, colors: ['#7a143c', '#f0ece2'] },
     { id: 'flammes', name: 'Cape en feu', price: 1200, colors: ['#1e0e0e', '#ff8214'] },
+    { id: 'saphir', name: 'Cape saphir', price: 1500, colors: ['#3032be', '#eef7ff'] },
+    { id: 'rubis', name: 'Cape rubis', price: 1500, colors: ['#b20e2a', '#ffece2'] },
+    { id: 'spectre', name: 'Cape spectre', price: 1800, colors: ['#2e185c', '#e2b4ff'] },
     { id: 'galaxie', name: 'Cape galaxie', price: 2000, colors: ['#181450', '#be46d2'] },
+    { id: 'aurore', name: 'Cape aurore', price: 2500, colors: ['#0a6e78', '#d6ffe8'] },
   ],
   SKINS: [
     { id: 'ninja', name: 'Ninja', price: 0, colors: ['#28282e', '#141418'] },
@@ -47,7 +50,7 @@ export const Config = {
 const STEP = 1 / 120, STEP_UP = 2, PLAYER_HALF = 1.05, STAND_HEIGHT = 4.2, ROLL_HEIGHT = 2;
 const COIN_RADIUS = 1.15, LOW_COIN = 1.6, HIGH_COIN = 4.7;
 const TRAIN_APPROACH = 0.5, TRAIN_WAKE = 200;
-const HALF_WIDTH = { train: 4, ramp: 4, low: 4, high: 4 };
+const HALF_WIDTH = { train: 4, ramp: 4, low: 3.5, high: 3.5 };
 
 function surfaceOf(o, near, z) {
   return o.kind === 'ramp' ? o.top * clamp((z - near) / o.len, 0, 1) : o.top;
@@ -96,13 +99,13 @@ export class Sim {
     return this.addObstacle('high', lane, z, c.BARRIER_LENGTH, base + c.HIGH_BOTTOM, base + c.HIGH_TOP, { base });
   }
   addCoinHurdle(lane, z) {
-    if (this.rng() < 0.5) {
-      this.addPickup('coin', lane, z, LOW_COIN);
-      return 'low';
+    const around = this.cfg.DENSE ? [-4, 0, 4] : [0]; // mode dense : trois rangees au lieu d'une
+    const low = this.rng() < 0.5;
+    for (const k of around) {
+      this.addPickup('coin', lane, z + k, low ? LOW_COIN : HIGH_COIN);
+      if (!low) this.addPickup('coin', lane, z + k, HIGH_COIN + 2.6);
     }
-    this.addPickup('coin', lane, z, HIGH_COIN);
-    this.addPickup('coin', lane, z, HIGH_COIN + 2.6);
-    return 'high';
+    return [low ? 'low' : 'high', z + around[0]];
   }
   // barriere ou pieces sur un toit : renvoie le geste a faire et l'endroit ou ca commence
   addRoofHurdle(lane, z, barrier) {
@@ -184,11 +187,11 @@ export class Sim {
     const options = [oldPath - 1, oldPath + 1].filter(l => l >= -1 && l <= 1 && this.busy[l] <= prev + 6);
     if (options.length && rng() < 0.5) this.path = options[Math.floor(rng() * options.length)];
     const path = this.path;
-    let kind = 'none';
+    let kind = 'none', from = z;
     const choice = rng();
     if (choice < this.cfg.BARRIERS) kind = this.addBarrier(path, z).kind;
-    else if (choice < this.cfg.HURDLES) kind = this.addCoinHurdle(path, z);
-    this.pathLog.push({ z, lane: path, kind });
+    else if (choice < this.cfg.HURDLES) [kind, from] = this.addCoinHurdle(path, z);
+    this.pathLog.push({ z: from, lane: path, kind });
     const busy = { ...this.busy };
     // 2. Les autres couloirs (le milieu d'abord)
     for (const lane of [0, -1, 1]) {
@@ -202,14 +205,17 @@ export class Sim {
     }
     // 3. Murs de pieces dans les mauvais couloirs
     const wall = this.cfg.WALL ?? Math.min(0.9, 0.45 + z / 12000);
-    const start = prev + Math.max(33, this.cruise * 0.6);
+    const dense = this.cfg.DENSE, start = prev + Math.max(33, this.cruise * (dense ? .5 : .6)), gap = dense ? 4 : 6;
     for (let lane = -1; lane <= 1; lane++) {
       if (lane !== path && rng() < wall) {
-        for (let d = Math.max(start, busy[lane] + this.cruise * 0.55); d <= z - 9; d += 6) this.addPickup('coin', lane, d, 2.5);
+        for (let d = Math.max(start, busy[lane] + this.cruise * 0.55); d <= z - 9; d += gap) {
+          this.addPickup('coin', lane, d, 2.5);
+          if (dense) this.addPickup('coin', lane, d, 5.1); // trop haut pour sauter par-dessus
+        }
       }
     }
     this.rowZ = z;
-    this.nextRow = z + Math.max(55, this.cruise * 1.05);
+    this.nextRow = z + Math.max(55, this.cruise * (dense ? .95 : 1.05));
   }
   generate() { while (this.nextRow < this.z + this.cfg.VIEW) this.cfg.LAVA ? this.generateLava() : this.generateRow(); }
 

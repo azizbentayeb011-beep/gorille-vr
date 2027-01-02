@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Coin Runner</title>
-<meta name="claude:search" content="Coin Runner, un jeu de course sans fin en 3D dans le style de Subway Surfers, mais à l'envers : il faut esquiver les pièces. On change de voie, on saute et on glisse entre les trains pendant qu'un minuteur tourne. Toucher une pièce arrête le minuteur, mais la course continue. Quatre modes : Normal, Blitz, Pluie de pièces et Impossible. Interface cartoon, clavier ou doigt.">
+<meta name="claude:search" content="Coin Runner, un jeu de course sans fin en 3D dans le style de Subway Surfers, mais à l'envers : il faut esquiver les pièces. On change de voie, on saute et on glisse entre les trains pendant qu'un minuteur tourne. Toucher une pièce arrête le minuteur, mais la course continue. Quatre modes : Normal, Sol en lave, Blitz et Impossible. Interface cartoon, clavier ou doigt.">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
 <script>window.monde=fetch('world.json')</script>
 <script type="importmap">{"imports":{"three":"./three.min.js"}}</script>
@@ -64,6 +64,11 @@ h1::after{content:attr(data-t);position:absolute;inset:0;background:linear-gradi
 /* course */
 #chrono{position:absolute;top:1.8rem;left:1.8rem;width:27rem;height:7.6rem;border-radius:2.2rem;background:linear-gradient(#fff6 0 34%,#0000 34%) no-repeat .8rem .5rem/calc(100% - 1.6rem) 100%,var(--c,#623ed6);box-shadow:0 0 0 .5rem #0e0a14;display:flex;align-items:center;font:4.5rem/1 Titre,Texte,sans-serif;-webkit-text-stroke:.9rem #0e0a14;paint-order:stroke fill;pointer-events:none}
 #chrono .ico{width:6.6rem;font-size:3.8rem}#chrono span:last-child{padding-top:.9rem}
+#touches{position:absolute;left:2.4rem;bottom:2.4rem;display:grid;grid-template-columns:repeat(3,6rem);gap:.8rem;pointer-events:none}
+#touches kbd{height:6rem;display:grid;place-items:center;border-radius:.6rem;background:#1a1420b8;color:#fff;font:700 2.7rem/1 Menu,Texte,sans-serif;transition:background .18s,color .18s}
+#touches kbd:first-child{grid-column:2}#touches kbd:nth-child(2){grid-column:1}
+#touches kbd.on{background:#fff;color:#14101a;transition:none}
+@media (hover:none) and (pointer:coarse){#touches{display:none}}
 #chrono.stop{--c:#ff4842;animation:choc .45s}@keyframes choc{30%{scale:1.2}}
 #cible{position:absolute;top:10.6rem;left:1.8rem;width:18rem;pointer-events:none}
 #pause{position:absolute;top:1.8rem;right:1.8rem;width:7.2rem;height:7.6rem;--c:#2ca8ff}
@@ -176,6 +181,7 @@ h1::after{content:attr(data-t);position:absolute;inset:0;background:linear-gradi
   <button id="pause" aria-label="Pause"></button>
   <div id="mot" aria-live="polite"></div>
   <div id="aide" hidden></div>
+  <div id="touches" aria-hidden="true"><kbd data-touche="jump">Z</kbd><kbd data-touche="left">Q</kbd><kbd data-touche="slide">S</kbd><kbd data-touche="right">D</kbd></div>
 </section>
 
 <section class="ecran" id="intro" hidden>

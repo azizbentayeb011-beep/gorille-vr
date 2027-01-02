@@ -19,14 +19,14 @@ Config.ACCEL = 1 -- vitesse gagnee chaque seconde
 Config.SOUND_IDS = { steps = {}, roof = {}, jump = {}, land = {}, roll = {}, coin = {} }
 
 -- Modes de jeu : chacun remplace quelques reglages. Seul le premier compte pour le classement.
--- BARRIERS, HURDLES : obstacles du couloir sur (part cumulee) ; WALL : part des couloirs remplis de pieces
+-- BARRIERS, HURDLES : obstacles du couloir sur (part cumulee) ; WALL : part des couloirs remplis de pieces ;
+-- DENSE : rangees de pieces plus longues, murs plus serres et plus hauts
 Config.BARRIERS, Config.HURDLES = 0.4, 0.8
 Config.MODES = {
     { Id = "normal", Name = "Normal", Info = "De plus en plus vite" },
     { Id = "lave", Name = "Sol en lave", Info = "Reste sur les trains !", LAVA = true, MAX_SPEED = 105, ACCEL = 0.8 },
     { Id = "blitz", Name = "Blitz", Info = "Très vite dès le départ", START_SPEED = 80, MAX_SPEED = 140, ACCEL = 1.3 },
-    { Id = "pluie", Name = "Pluie de pièces", Info = "Des pièces partout", BARRIERS = 0, HURDLES = 1, WALL = 1 },
-    { Id = "impossible", Name = "Impossible", Info = "À fond, et ça accélère", START_SPEED = 110, MAX_SPEED = 150, WALL = 1 },
+    { Id = "impossible", Name = "Impossible", Info = "À fond, des pièces partout", START_SPEED = 110, MAX_SPEED = 150, BARRIERS = 0.3, HURDLES = 1, WALL = 1, DENSE = true },
 }
 
 -- Mouvements
@@ -43,7 +43,7 @@ Config.RAMP_LENGTH = 16
 Config.LOW_TOP = 3.5
 Config.HIGH_BOTTOM = 3.2
 Config.HIGH_TOP = 5.7 -- assez bas pour sauter par-dessus
-Config.BARRIER_LENGTH = 3 -- fine, mais on peut encore se poser dessus
+Config.BARRIER_LENGTH = 1.4 -- fine (pas moins : a pleine vitesse on passerait a travers)
 
 -- Accessoires de la boutique. Colors : couleurs du dessin dans la boutique.
 Config.CAPES = {
@@ -54,7 +54,11 @@ Config.CAPES = {
     { Id = "camo", Name = "Cape camo", Price = 600, Colors = { "#70744a", "#343a24" } },
     { Id = "royale", Name = "Cape royale", Price = 900, Colors = { "#7a143c", "#f0ece2" } },
     { Id = "flammes", Name = "Cape en feu", Price = 1200, Colors = { "#1e0e0e", "#ff8214" } },
+    { Id = "saphir", Name = "Cape saphir", Price = 1500, Colors = { "#3032be", "#eef7ff" } },
+    { Id = "rubis", Name = "Cape rubis", Price = 1500, Colors = { "#b20e2a", "#ffece2" } },
+    { Id = "spectre", Name = "Cape spectre", Price = 1800, Colors = { "#2e185c", "#e2b4ff" } },
     { Id = "galaxie", Name = "Cape galaxie", Price = 2000, Colors = { "#181450", "#be46d2" } },
+    { Id = "aurore", Name = "Cape aurore", Price = 2500, Colors = { "#0a6e78", "#d6ffe8" } },
 }
 Config.SKINS = {
     { Id = "ninja", Name = "Ninja", Price = 0, Colors = { "#28282e", "#141418" } },
@@ -71,6 +75,20 @@ Config.SKINS = {
     { Id = "dragon", Name = "Dragon", Price = 2500, Colors = { "#e8301e", "#f6b432" } },
     { Id = "or", Name = "Tout en or", Price = 3000, Colors = { "#ffd65a", "#be7c14" } },
 }
+
+-- Vendre aussi un skin (ou une cape) contre des Robux : cree un "Pass" sur la page du jeu dans
+-- le tableau de bord Roblox, choisis son prix la-bas, puis mets son numero ici a la place du 0.
+-- 0 : pas de bouton Robux, l'objet s'achete seulement avec les pieces du jeu.
+Config.PASSES = {
+    street = 0, casual = 0, soldat = 0, renard = 0, neon = 0, aviateur = 0,
+    ["galaxie-skin"] = 0, lagon = 0, glace = 0, volcan = 0, dragon = 0, ["or"] = 0,
+}
+
+-- Numero du Pass d'un objet, ou nil
+function Config.pass(id)
+    local number = Config.PASSES[id]
+    return if number and number > 0 then number else nil
+end
 
 -- Rarete selon le prix : nom et couleur dans la boutique
 function Config.rarity(item)
@@ -120,7 +138,8 @@ function Config.best(data, id)
 end
 
 function Config.owns(data, id)
-    return id ~= nil and ((data.Owned ~= nil and data.Owned[id] == true) or (data.Gifts ~= nil and data.Gifts[id] == true))
+    return id ~= nil and ((data.Owned ~= nil and data.Owned[id] == true) or (data.Gifts ~= nil and data.Gifts[id] == true)
+        or (data.Passes ~= nil and data.Passes[id] == true))
 end
 
 -- Le but : esquiver les pieces. Le temps tenu rapporte de quoi acheter en boutique.

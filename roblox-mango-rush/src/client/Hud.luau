@@ -240,10 +240,36 @@ function Hud:panel(name, title, height, color)
     return f, heading
 end
 
+-- Texte fin et condense de l'accueil ; avec onClick, c'est un bouton
+local CONDENSED = "rbxasset://fonts/families/RobotoCondensed.json"
+local function plain(parent, text, size, box, pos, color, bold, align, onClick)
+    local l = make(if onClick then "TextButton" else "TextLabel", {
+        Text = text, TextSize = size, Size = box, Position = pos, TextColor3 = color,
+        FontFace = Font.new(CONDENSED, if bold then Enum.FontWeight.Bold else Enum.FontWeight.Regular),
+        TextXAlignment = align or Enum.TextXAlignment.Left, BackgroundTransparency = 1,
+    }, parent)
+    if onClick then
+        l.AutoButtonColor = false
+        l.Activated:Connect(onClick)
+    end
+    return l
+end
+
 -- ===== Pendant la course =====
 function Hud:buildRun()
     local root = frame(self.gui, UDim2.fromScale(1, 1), UDim2.new())
     self.screens.run = root
+
+    -- touches du clavier, en bas a gauche : elles s'allument en blanc quand on appuie
+    self.keys = {}
+    self.keyboard = self:scaled(frame(root, UDim2.fromOffset(196, 128), UDim2.new(0, 22, 1, -22), Vector2.new(0, 1)))
+    self.keyboard.Visible = false
+    for i, key in { { "left", "Q" }, { "slide", "S" }, { "right", "D" }, { "jump", "Z" } } do
+        local cap = plain(self.keyboard, key[2], 28, UDim2.fromOffset(60, 60), if i == 4 then UDim2.fromOffset(68, 0) else UDim2.fromOffset((i - 1) * 68, 68), WHITE, true, Enum.TextXAlignment.Center)
+        cap.Name, cap.BackgroundColor3, cap.BackgroundTransparency, cap.BorderSizePixel = "Touche_" .. key[1], C(26, 20, 32), 0.28, 0
+        round(cap, 6)
+        self.keys[key[1]] = cap
+    end
 
     -- minuteur, tout en haut a gauche
     local top, timerPop = self:scaled(frame(root, UDim2.fromOffset(270, 134), UDim2.fromOffset(18, 18)))
@@ -291,20 +317,6 @@ function Hud:updateRun(dt, sim)
 end
 
 -- ===== Menus =====
--- Texte fin et condense de l'accueil ; avec onClick, c'est un bouton
-local CONDENSED = "rbxasset://fonts/families/RobotoCondensed.json"
-local function plain(parent, text, size, box, pos, color, bold, align, onClick)
-    local l = make(if onClick then "TextButton" else "TextLabel", {
-        Text = text, TextSize = size, Size = box, Position = pos, TextColor3 = color,
-        FontFace = Font.new(CONDENSED, if bold then Enum.FontWeight.Bold else Enum.FontWeight.Regular),
-        TextXAlignment = align or Enum.TextXAlignment.Left, BackgroundTransparency = 1,
-    }, parent)
-    if onClick then
-        l.AutoButtonColor = false
-        l.Activated:Connect(onClick)
-    end
-    return l
-end
 local SOFT, LIGHT = C(196, 198, 212), C(244, 245, 250)
 local DIM, LINE, MINE, INK = C(174, 180, 196), C(23, 26, 34), C(52, 59, 75), C(10, 11, 15)
 local ACCENT = C(236, 50, 44)
@@ -536,7 +548,18 @@ function Hud:buildShop()
                 self:pick(kind, item.Id)
             end)
             try.Name = "Essayer_" .. item.Id
-            shop.cards[item.Id] = { hit = hit, edge = edge, picture = picture, swatch = swatch, get = get, try = try }
+            local view = { hit = hit, edge = edge, picture = picture, swatch = swatch, get = get, try = try }
+            shop.cards[item.Id] = view
+            if self.cfg.pass(item.Id) then -- en vente aussi contre des Robux
+                view.robux = flat(hit, "", 17, UDim2.new(1, -141, 0, 24), UDim2.fromOffset(134, 75), C(0, 150, 92), WHITE, function()
+                    self.actions.robux(item.Id)
+                end)
+                view.robux.Name, view.robux.Visible = "Robux_" .. item.Id, false
+                task.spawn(function() -- le vrai prix est celui choisi sur Roblox
+                    view.price = self.actions.robuxPrice(item.Id)
+                    self:drawItems()
+                end)
+            end
         end
     end
 
@@ -673,6 +696,13 @@ function Hud:drawItems()
                     local poor = not owned and data.Coins < item.Price
                     view.get.Text = if not owned then Hud.format(item.Price) .. " pièces" elseif not worn then "Mettre" elseif kind == "Cape" then "Enlever" else "Sur toi"
                     local off = worn and kind == "Cape"
+                    local robux = view.price ~= nil and not owned
+                    if view.robux then -- trois boutons plus fins : pieces, Robux, essayer
+                        view.robux.Visible, view.robux.Text = robux, tostring(view.price) .. " Robux"
+                        view.get.Position, view.get.Size = UDim2.fromOffset(134, if robux then 49 else 50), UDim2.new(1, -141, 0, if robux then 24 else 36)
+                        view.try.Position, view.try.Size = UDim2.fromOffset(134, if robux then 101 else 89), UDim2.new(1, -141, 0, if robux then 24 else 34)
+                        view.get.TextSize, view.try.TextSize = if robux then 17 else 20, if robux then 17 else 20
+                    end
                     view.get.BackgroundColor3 = if off then ACCENT elseif poor or worn then C(90, 95, 108) else LIGHT
                     view.get.TextColor3 = if off then WHITE elseif poor or worn then C(201, 204, 213) else INK
                 end
@@ -840,7 +870,7 @@ end
 -- Classement : plein ecran, sombre. Onglets a gauche (appareil) et a droite (mode),
 -- une ligne par joueur, et la mienne toujours visible en bas.
 local DEVICES = { { Id = "tous", Name = "Tous" }, { Id = "mobile", Name = "Mobile" }, { Id = "pc", Name = "PC" } }
-local WIDTHS = { tous = 48, mobile = 69, pc = 30, normal = 73, lave = 109, blitz = 46, pluie = 153, impossible = 110 } -- largeur des onglets
+local WIDTHS = { tous = 48, mobile = 69, pc = 30, normal = 73, lave = 109, blitz = 46, impossible = 110 } -- largeur des onglets
 
 local function boardLine(parent, height, color)
     local line = frame(parent, UDim2.new(1, 0, 0, height), UDim2.new(), nil, color, 3)
@@ -1050,6 +1080,13 @@ function Hud:showOver(sim)
     self.overInfo.Text = "+" .. Hud.format(hundredths * self.cfg.COINS_PER_SECOND // 100)
     self.overRecord.Text = ""
     self:show("over")
+end
+
+-- Allume ou eteint une touche affichee
+function Hud:lightKey(name, on)
+    local cap = self.keys[name]
+    cap.BackgroundColor3, cap.BackgroundTransparency = if on then WHITE else C(26, 20, 32), if on then 0 else 0.28
+    cap.TextColor3 = if on then C(20, 16, 26) else WHITE
 end
 
 function Hud:setRecord(isRecord, best)

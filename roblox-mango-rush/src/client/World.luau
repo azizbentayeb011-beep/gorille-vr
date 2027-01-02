@@ -609,40 +609,30 @@ local BUILDERS = {
             end
         end)
     end,
-    -- barrieres fines : on peut sauter par-dessus ou se poser dessus
+    -- barrieres fines : un seul panneau entre deux poteaux, avec un rebord etroit en haut
     low = function(cfg)
         return model(function(m)
-            local h, len = cfg.LOW_TOP, cfg.BARRIER_LENGTH
-            part(m, Vector3.new(8.6, 0.3, len), at(0, h - 0.15, -len / 2), RED, M.SmoothPlastic)
-            fine(m, Vector3.new(7.6, 0.06, len - 1), at(0, h + 0.02, -len / 2), WHITE, M.SmoothPlastic)
-            for _, z in { -0.2, 0.2 - len } do
-                stripes(m, 8.6, 1.45, h - 0.75, z)
-                part(m, Vector3.new(8.2, 0.34, 0.24), at(0, 0.85, z), RED, M.SmoothPlastic)
-            end
+            local h, mid = cfg.LOW_TOP, -cfg.BARRIER_LENGTH / 2
+            part(m, Vector3.new(7.4, 0.24, 0.6), at(0, h - 0.12, mid), RED, M.SmoothPlastic)
+            stripes(m, 7.2, 1.3, h - 0.85, mid)
+            part(m, Vector3.new(7, 0.3, 0.2), at(0, 0.85, mid), RED, M.SmoothPlastic)
             for side = -1, 1, 2 do
-                for _, z in { -0.55, 0.55 - len } do
-                    part(m, Vector3.new(0.42, h - 0.4, 0.42), at(side * 3.7, (h - 0.4) / 2, z), WHITE, M.SmoothPlastic)
-                end
-                part(m, Vector3.new(1.1, 0.3, len + 0.4), at(side * 3.7, 0.15, -len / 2), DARK, M.Metal)
-                cylinder(m, 0.75, 0.5, at(side * 3.7, h + 0.25, -0.5), C(255, 176, 30), M.Neon) -- feu orange
+                part(m, Vector3.new(0.34, h - 0.2, 0.34), at(side * 3.4, (h - 0.2) / 2, mid), WHITE, M.SmoothPlastic)
+                part(m, Vector3.new(0.8, 0.25, 1.5), at(side * 3.4, 0.12, mid), DARK, M.Metal)
+                cylinder(m, 0.55, 0.4, at(side * 3.4, h + 0.2, mid), C(255, 176, 30), M.Neon) -- feu orange
             end
         end)
     end,
     high = function(cfg)
         return model(function(m)
-            local b, t, len = cfg.HIGH_BOTTOM, cfg.HIGH_TOP, cfg.BARRIER_LENGTH
-            part(m, Vector3.new(8.6, 0.3, len), at(0, t - 0.15, -len / 2), RED, M.SmoothPlastic)
-            fine(m, Vector3.new(7.6, 0.06, len - 1), at(0, t + 0.02, -len / 2), WHITE, M.SmoothPlastic)
-            for _, z in { -0.2, 0.2 - len } do
-                stripes(m, 8.6, t - b - 0.1, (b + t) / 2, z)
-            end
+            local b, t, mid = cfg.HIGH_BOTTOM, cfg.HIGH_TOP, -cfg.BARRIER_LENGTH / 2
+            part(m, Vector3.new(7.6, 0.24, 0.6), at(0, t - 0.12, mid), RED, M.SmoothPlastic)
+            stripes(m, 7.4, t - b - 0.3, (b + t) / 2 - 0.1, mid)
             for side = -1, 1, 2 do
-                for _, z in { -0.55, 0.55 - len } do
-                    part(m, Vector3.new(0.42, t - 0.4, 0.42), at(side * 4, (t - 0.4) / 2, z), WHITE, M.SmoothPlastic)
-                    part(m, Vector3.new(0.46, 0.6, 0.46), at(side * 4, 1.6, z), RED, M.SmoothPlastic)
-                end
-                part(m, Vector3.new(0.9, 0.3, len + 0.4), at(side * 4, 0.15, -len / 2), DARK, M.Metal)
-                cylinder(m, 0.75, 0.5, at(side * 3.7, t + 0.25, -0.5), C(255, 176, 30), M.Neon)
+                part(m, Vector3.new(0.34, t - 0.2, 0.34), at(side * 3.6, (t - 0.2) / 2, mid), WHITE, M.SmoothPlastic)
+                part(m, Vector3.new(0.38, 0.5, 0.38), at(side * 3.6, 1.6, mid), RED, M.SmoothPlastic)
+                part(m, Vector3.new(0.8, 0.25, 1.5), at(side * 3.6, 0.12, mid), DARK, M.Metal)
+                cylinder(m, 0.55, 0.4, at(side * 3.6, t + 0.2, mid), C(255, 176, 30), M.Neon)
             end
         end)
     end,

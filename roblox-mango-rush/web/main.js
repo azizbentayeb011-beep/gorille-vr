@@ -678,6 +678,16 @@ async function start() {
       if (!e.repeat) command(KEYS[e.code]);
     } else if (e.code === 'Enter' && e.target === document.body && (mode === 'over' || !$('menu').hidden)) play();
   });
+  // touches affichees en bas a gauche (ordinateur) : elles s'allument en blanc quand on appuie
+  const keycaps = Object.fromEntries([...document.querySelectorAll('[data-touche]')].map(k => [k.dataset.touche, k])), held = new Set();
+  const LETTERS = { KeyW: 'jump', KeyA: 'left', KeyS: 'slide', KeyD: 'right' };
+  const lightKeys = () => { for (const [name, cap] of Object.entries(keycaps)) cap.classList.toggle('on', [...held].some(c => KEYS[c] === name)); };
+  const letter = (code, text) => { if (LETTERS[code] && /^\p{L}$/u.test(text ?? '')) keycaps[LETTERS[code]].textContent = text.toUpperCase(); };
+  if (!/^fr/i.test(navigator.language)) for (const code in LETTERS) letter(code, code[3]);
+  navigator.keyboard?.getLayoutMap?.().then(map => { for (const code in LETTERS) letter(code, map.get(code)); }).catch(() => {});
+  addEventListener('keydown', e => { if (KEYS[e.code]) { held.add(e.code); letter(e.code, e.key); lightKeys(); } });
+  addEventListener('keyup', e => { if (held.delete(e.code)) lightKeys(); });
+  addEventListener('blur', () => { held.clear(); lightKeys(); });
   let swipe;
   addEventListener('pointerdown', e => { if (!e.target.closest('button,input,label')) swipe = { id: e.pointerId, x: e.clientX, y: e.clientY }; });
   addEventListener('pointermove', e => {
@@ -786,9 +796,9 @@ async function start() {
       camera.lookAt(shift, portrait ? 3.3 : 3.6, z);
       if (trying()) { // le personnage a cote de la fenetre
         camera.fov = portrait ? 72 : 52;
-        const side = portrait ? 0 : -3.8 * innerWidth / innerHeight;
-        camera.position.set(side, 4.1, z + (portrait ? 16 : 12.4));
-        camera.lookAt(side, portrait ? -2 : 3, z);
+        const side = portrait ? 0 : -3.05 * innerWidth / innerHeight;
+        camera.position.set(side, 3.3, z + (portrait ? 12.8 : 9.9));
+        camera.lookAt(side, portrait ? -1.6 : 2.4, z);
       }
     } else if (intro) {
       const [ex, ey, ez] = intro.eye, [lx, ly, lz] = intro.look;

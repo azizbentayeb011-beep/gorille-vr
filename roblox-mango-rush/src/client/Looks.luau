@@ -215,16 +215,16 @@ end
 -- corps de dessin anime : grosse tete, buste court, gros poings. Sweat a capuche ample, sangle en travers,
 -- pantalon large, grosses chaussures et cagoule qui ne laisse voir que les yeux. Tous les skins ont la meme forme.
 local BASE = {
-    cartoon = true, handSize = 2.1,
+    cartoon = true, handSize = 1.8,
     -- longueur des membres par rapport a un adulte (voir Human)
-    long = { spine = 0.72, arm = 0.72, fore = 0.72, thigh = 0.62, shin = 0.66 },
-    scale = 1.28, girth = 1.3, shoulders = 1.08, headSize = 1.9, young = true, hood = true, plain = true,
-    topWide = 1.14, pantsWide = 1.12, shoeSize = 1.65,
+    long = { spine = 0.8, arm = 0.74, fore = 0.68, thigh = 0.66, shin = 0.68 },
+    scale = 0.95, girth = 1, shoulders = 1.06, headSize = 1.64, young = true, hood = true, plain = true,
+    topWide = 1.1, pantsWide = 1.16, shoeSize = 1.6,
     skin = C(178, 112, 70), hair = C(44, 28, 24), mask = C(17, 17, 20), trim = C(40, 41, 47), strap = C(52, 53, 60), glove = C(20, 20, 23), eyes = C(92, 50, 28),
     -- tenue full noir : seuls de petits ecarts de noir dessinent les details
-    top = C(29, 29, 33), topDark = C(16, 16, 19), yoke = C(19, 19, 23), accent = C(58, 59, 67),
+    top = C(35, 36, 42), topDark = C(18, 18, 22), yoke = C(19, 19, 23), accent = C(58, 59, 67),
     cord = C(150, 152, 160),
-    pants = C(25, 26, 31), pantsWorn = C(45, 47, 54),
+    pants = C(32, 33, 39), pantsWorn = C(48, 50, 58),
     shoe = C(22, 22, 25), sole = C(66, 68, 76),
 }
 
@@ -328,7 +328,25 @@ local function crown(x, y)
 end
 
 local GOLD, GOLD2 = C(255, 200, 66), C(196, 132, 24)
+
+-- Cape a bord lumineux : tissu satine, voile de lumiere douce en travers, halo pres du bord.
+-- Le bord lui-meme est un ruban qui brille (voir "glow" dans Body.buildCape).
+local function glowing(dark, cloth, light, glow)
+    return { lining = dark, trim = glow, glow = glow, paint = function(u, v, x, y)
+        local color = cloth:Lerp(dark, smooth(0.1, 1, v))
+        local drift = x * 1.5 + y * 0.85 + 1.1 * math.noise(x * 1.3, y * 1.1, 8)
+        local veil = smooth(0.55, 1, math.sin(drift * 2.1 + 0.6)) * (0.45 + 0.9 * math.max(0, 0.5 + math.noise(x * 2.4, y * 1.7, 3)))
+        color = color:Lerp(light, math.min(0.85, veil))
+        color = color:Lerp(glow, 0.8 * smooth(0.82, 1, math.sin(drift * 2.1 + 0.6)) * smooth(0, 0.3, math.noise(x * 3, y * 2.2, 5)))
+        color = color:Lerp(glow, 0.9 * smooth(0.42, 0.97, math.noise(x * 11, y * 11, 2))) -- poussiere d'etoiles
+        return color:Lerp(light, 0.75 * smooth(0.3, 0.08, edge(u, v)))
+    end }
+end
 Looks.capes = {
+    saphir = glowing(C(20, 16, 92), C(48, 50, 190), C(84, 160, 255), C(238, 247, 255)),
+    rubis = glowing(C(70, 4, 20), C(178, 14, 42), C(255, 84, 70), C(255, 236, 226)),
+    spectre = glowing(C(12, 8, 26), C(46, 24, 92), C(160, 70, 255), C(226, 180, 255)),
+    aurore = glowing(C(40, 20, 110), C(10, 110, 120), C(60, 240, 170), C(214, 255, 232)),
     noire = { lining = C(30, 30, 36), trim = C(120, 122, 132), paint = function(u, v)
         return if edge(u, v) < 0.05 then C(70, 71, 80) else C(32, 32, 38)
     end },

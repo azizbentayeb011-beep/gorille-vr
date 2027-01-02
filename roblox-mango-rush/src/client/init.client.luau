@@ -10,6 +10,7 @@ local StarterGui = game:GetService("StarterGui")
 local UserInputService = game:GetService("UserInputService")
 local SoundService = game:GetService("SoundService")
 local GuiService = game:GetService("GuiService")
+local MarketplaceService = game:GetService("MarketplaceService")
 
 local shared = ReplicatedStorage:WaitForChild("CoinRunner")
 local Config = require(shared:WaitForChild("Config"))
@@ -249,6 +250,13 @@ hud = Hud.new(player:WaitForChild("PlayerGui"), Config, {
             buying = false
         end
     end,
+    robux = function(id) -- ouvre la fenetre d'achat de Roblox ; la suite arrive par Gifted
+        MarketplaceService:PromptGamePassPurchase(player, Config.pass(id))
+    end,
+    robuxPrice = function(id)
+        local ok, info = pcall(MarketplaceService.GetProductInfo, MarketplaceService, Config.pass(id), Enum.InfoType.GamePass)
+        return ok and info.IsForSale and info.PriceInRobux or nil
+    end,
     equip = function(id)
         if not buying then
             buying = true
@@ -281,6 +289,7 @@ local loading = true
 
 -- Un cadeau du createur vient d'arriver
 remotes.Gifted.OnClientEvent:Connect(function(data, news)
+    tried = {}
     setState(data)
     if #news > 0 then
         playSound("power", 1.3)
@@ -385,6 +394,33 @@ UserInputService.InputEnded:Connect(function(input)
     end
 end)
 
+-- Touches affichees a l'ecran, avec les vraies lettres du clavier (ZQSD ou WASD)
+local function lightKeys()
+    local lit = {}
+    for _, input in UserInputService:GetKeysPressed() do
+        local name = KEYS[input.KeyCode]
+        if name then
+            lit[name] = true
+        end
+    end
+    for name in hud.keys do
+        hud:lightKey(name, lit[name] == true)
+    end
+end
+local function showKeys()
+    hud.keyboard.Visible = UserInputService.KeyboardEnabled
+    for key, name in { [K.W] = "jump", [K.A] = "left", [K.S] = "slide", [K.D] = "right" } do
+        local ok, text = pcall(UserInputService.GetStringForKeyCode, UserInputService, key)
+        if ok and #text == 1 then
+            hud.keys[name].Text = text:upper()
+        end
+    end
+end
+showKeys()
+UserInputService:GetPropertyChangedSignal("KeyboardEnabled"):Connect(showKeys)
+UserInputService.InputBegan:Connect(lightKeys)
+UserInputService.InputEnded:Connect(lightKeys)
+UserInputService.WindowFocusReleased:Connect(lightKeys)
 UserInputService.WindowFocusReleased:Connect(pause)
 GuiService.MenuOpened:Connect(pause)
 
@@ -443,8 +479,8 @@ local function updateCamera(dt)
         camera.FieldOfView = if portrait then 72 else 52
         camHeight, camX = 0, 0
         if hud:trying() then -- le personnage a cote de la fenetre
-            local side = if portrait then 0 else -3.8 * camera.ViewportSize.X / camera.ViewportSize.Y
-            camera.CFrame = CFrame.lookAt(Vector3.new(side, 4.1, z + (if portrait then 16 else 12.4)), Vector3.new(side, if portrait then -2 else 3, z))
+            local side = if portrait then 0 else -3.05 * camera.ViewportSize.X / camera.ViewportSize.Y
+            camera.CFrame = CFrame.lookAt(Vector3.new(side, 3.3, z + (if portrait then 12.8 else 9.9)), Vector3.new(side, if portrait then -1.6 else 2.4, z))
             return
         end
         -- accueil : le coureur a droite de la liste des modes (au milieu sur un telephone droit)
