@@ -111,7 +111,7 @@ async function start() {
     if (done) break;
     pieces.push(value);
     size += value.length;
-    progress(Math.min(70, size / 3.7e6 * 70));
+    progress(Math.min(70, size / 2.6e6 * 70));
   }
   const data = JSON.parse(await new Blob(pieces).text());
   await fonts;
@@ -154,11 +154,11 @@ async function start() {
     await new Promise(r => setTimeout(r));
   }
   const skin = surface({ side: T.DoubleSide }); // a part : clignote quand on est invincible
-  const runner = new Human(kit, data.runner, skin), guard = new Human(kit, data.guard);
+  const runner = new Human(kit, data.runner, skin);
   const skate = kit.build(kit.bake(data.skate));
   skate.matrixAutoUpdate = false;
   const moves = new Moves(), K = runner.scale / .88; // le skate suit la taille du perso
-  scene.add(runner.group, guard.group, skate);
+  scene.add(runner.group, skate);
 
   // ===== Tenue =====
   let creator = false, gifts, tab = 'board', tried = {}, showYaw = Math.PI; // tried : ce qu'on essaie dans la boutique
@@ -261,7 +261,7 @@ async function start() {
 
   // ===== Etat =====
   let mode = 'menu', intro = null, sim, origin = 0, views = new Map(), pool = {}, baked = {};
-  let landed = 0, guardNear = 0, guardSide = 1, guardPhase = 0, fallen = 0, overIn = 0;
+  let landed = 0, fallen = 0, overIn = 0;
   let camH = 0, camX = 0, wordLeft = 0;
   const worldZ = z => origin - z;
 
@@ -269,7 +269,7 @@ async function start() {
     for (const v of views.values()) release(v);
     views.clear();
     origin = 0;
-    guardNear = fallen = 0;
+    fallen = 0;
     sim = new Sim(Config, { rng: Math.random, boards: save.boards });
   }
   const keyOf = o => o.kind === 'train' ? `train${o.cars}${o.color}${o.moving ? 'm' : ''}` : o.kind;
@@ -579,7 +579,7 @@ async function start() {
   function finish() {
     mode = 'over';
     const { h, won, best } = record();
-    $('raison').textContent = sim.deathReason === 'caught' ? 'Attrapé !' : sim.dead ? 'Aïe !' : 'Terminé';
+    $('raison').textContent = sim.dead ? 'Aïe !' : 'Terminé';
     $('temps').textContent = clock(h);
     $('gain').textContent = '+' + number(won);
     $('detail').textContent = h > best ? 'Nouveau record !' : 'Record : ' + clock(best);
@@ -653,7 +653,7 @@ async function start() {
     roll: () => sample('glisse', .55),
     board: () => { sound(500, 900, .2); say('🛹 Skate !'); },
     boardBreak: () => { sound(180, 50, .35, 'sawtooth', .2); say('Sauvé par le skate !'); },
-    stumble: () => { sound(160, 70, .25, 'sawtooth', .18); say('Attention, il arrive !'); },
+    stumble: () => { sound(160, 70, .25, 'sawtooth', .18); say('Oups !'); },
     crash: () => { overIn = 1.1; say('Aïe !'); },
   };
 
@@ -680,26 +680,6 @@ async function start() {
       } else inst.position.set(o.lane * LW, 0, worldZ(sim.nearOf(o, sim.viewZ)));
     }
     for (const m of coinGroup) { m.count = n; m.instanceMatrix.needsUpdate = true; }
-
-    // l'agent
-    if (intro) {
-      guard.group.visible = !!intro.guard;
-      if (!intro.guard) return;
-      guardPhase += dt * 13;
-      guard.blend(POSES.run(guardPhase, .7), dt, 40);
-      guard.place(at(intro.guard.x, 0, worldZ(sim.viewZ - intro.guard.back)));
-      return;
-    }
-    const wanted = (sim.stumble > 0 || sim.dead || (mode !== 'menu' && sim.time < 2.5));
-    guardNear = Math.max(0, Math.min(1, guardNear + (wanted ? dt * 2.5 : -dt)));
-    guard.group.visible = guardNear > 0;
-    if (guardNear > 0) {
-      const side = sim.viewX > 2 ? -1 : 1;
-      guardSide += (side - guardSide) * (1 - Math.exp(-dt * 6)); // passe de l'autre cote en douceur
-      guardPhase += dt * 13;
-      guard.blend(sim.dead ? POSES.idle(guardPhase * .1) : POSES.run(guardPhase, .5), dt, sim.dead ? 8 : 40);
-      guard.place(at(sim.viewX + guardSide * 3.6, 0, worldZ(sim.viewZ - 24 + guardNear * 20), sim.dead ? side * .8 : 0));
-    }
   }
 
   function updateRunner(dt) {
@@ -763,8 +743,8 @@ async function start() {
       camH += (sim.viewY - camH) * (1 - Math.exp(-dt * 6));
       camX += (sim.viewX * .55 - camX) * (1 - Math.exp(-dt * 8));
       camera.fov = (portrait ? 86 : 64) + 8 * (sim.cruise - 45) / 65;
-      camera.position.set(camX, camH + 9.2, z + 13.5);
-      camera.lookAt(camX, camH + 3, z - 22);
+      camera.position.set(camX, camH + 11.6, z + 14);
+      camera.lookAt(camX, camH + 1.5, z - 22);
     }
     camera.updateProjectionMatrix();
     // l'ombre avance pile d'un pixel d'ombre a la fois, sinon ses bords scintillent

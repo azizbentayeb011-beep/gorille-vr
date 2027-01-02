@@ -83,7 +83,7 @@ function Intro:update(dt)
     self.title = self.ending >= 0.3
     self.done = self.ending > 2
 
-    -- l'agent et la vague de pieces arrivent par derriere
+    -- la vague de pieces arrive par derriere
     local back
     if self.landed then
         back = mix(9, 4, smooth(0, 0.8, self.ending))
@@ -92,8 +92,6 @@ function Intro:update(dt)
     else
         back = mix(15, 9, smooth(0, 1.2, self.run))
     end
-    -- apres le saut il passe du cote oppose a la camera (hors champ)
-    self.guard = if t >= 4.3 then { x = if self.landed then -3.6 else 3.6, back = back } else nil
     for n, c in self.coins do
         local i = n - 1
         if i == 0 then -- la premiere piece tombe du ciel et rebondit

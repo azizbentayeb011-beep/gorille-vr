@@ -431,7 +431,7 @@ local function handle(event)
         hud:say("Sauvé par le skate !")
     elseif kind == "stumble" then
         playSound("hit", 1.5)
-        hud:say("Attention, il arrive !")
+        hud:say("Oups !")
     elseif kind == "crash" then
         hud:say("Aïe !") -- perdu : silence, c'est voulu
         local crashed = sim
@@ -478,7 +478,7 @@ local function updateCamera(dt)
     camHeight += (sim.viewY - camHeight) * (1 - math.exp(-dt * 6))
     camX += (sim.viewX * 0.55 - camX) * (1 - math.exp(-dt * 8))
     camera.FieldOfView = (if portrait then 86 else 64) + 8 * (sim.cruise - Config.START_SPEED) / (Config.MAX_SPEED - Config.START_SPEED)
-    camera.CFrame = CFrame.lookAt(Vector3.new(camX, camHeight + 9.2, z + 13.5), Vector3.new(camX, camHeight + 3, z - 22))
+    camera.CFrame = CFrame.lookAt(Vector3.new(camX, camHeight + 11.6, z + 14), Vector3.new(camX, camHeight + 1.5, z - 22))
 end
 
 local lastStride = 0
@@ -505,7 +505,7 @@ RunService:BindToRenderStep("CoinRunner", Enum.RenderPriority.Camera.Value + 1, 
         handle(event)
     end
     local step = if intro then intro.step else dt -- ralenti du film
-    world:update(step, mode == "pause")
+    world:update(step)
     local sway = math.sin(os.clock() * 0.8)
     local wanted = if hud:trying() == "Cape" then 0.55 + 0.35 * sway elseif hud:trying() then math.pi + 0.5 * sway else math.pi
     showYaw += (wanted - showYaw) * (1 - math.exp(-dt * 5))

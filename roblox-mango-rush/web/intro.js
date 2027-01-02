@@ -52,10 +52,8 @@ export class Intro {
     this.title = this.end >= .3;
     this.done = this.end > 2;
 
-    // l'agent et la vague de pieces arrivent par derriere
+    // la vague de pieces arrive par derriere
     const back = this.landed ? mix(9, 4, smooth(0, .8, this.end)) : t < 6.1 ? mix(70, 15, smooth(4.2, 6.1, t)) : mix(15, 9, smooth(0, 1.2, this.run));
-    // apres le saut il passe du cote oppose a la camera (hors champ)
-    this.guard = t >= 4.3 ? { x: this.landed ? -3.6 : 3.6, back } : null;
     this.coins.forEach((c, i) => {
       if (i === 0) { // la premiere piece tombe du ciel et rebondit
         const k = t - 2.85;

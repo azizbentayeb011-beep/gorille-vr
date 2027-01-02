@@ -35,8 +35,7 @@ Pour tester la sauvegarde et le classement dans Studio, publie le jeu, puis acti
 - Toucher une piece : le minuteur s'arrete, mais tu continues a courir. Saute les pieces basses, glisse sous les hautes, change de
   voie devant les murs de pieces. Il y a toujours un passage.
 - Chaque seconde au minuteur rapporte 5 pieces a depenser dans la boutique.
-- Percuter un obstacle de face : perdu. Cogner un cote : tu trebuches, et si tu
-  recommences dans les 6 secondes, le gardien t'attrape.
+- Percuter un obstacle de face : perdu. Cogner un cote : tu es juste repousse dans ta voie.
 - Les rampes jaunes menent sur le toit des trains.
 - Le skate te sauve une fois (piece ou choc) pendant 30 secondes. Tu en as 3 au depart.
 

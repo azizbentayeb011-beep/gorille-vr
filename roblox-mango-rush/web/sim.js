@@ -32,7 +32,7 @@ export const Config = {
 };
 
 const STEP = 1 / 120, STEP_UP = 2, PLAYER_HALF = 1.05, STAND_HEIGHT = 4.2, ROLL_HEIGHT = 2;
-const COIN_RADIUS = 1.15, LOW_COIN = 1.6, HIGH_COIN = 4.7, STUMBLE_TIME = 6;
+const COIN_RADIUS = 1.15, LOW_COIN = 1.6, HIGH_COIN = 4.7;
 const TRAIN_APPROACH = 0.5, TRAIN_WAKE = 200;
 const HALF_WIDTH = { train: 4, ramp: 4, low: 4, high: 4 };
 
@@ -50,7 +50,7 @@ export class Sim {
       lastX: 0, lastY: 0, lastZ: 0, viewX: 0, viewY: 0, viewZ: 0,
       time: 0, clean: 0, stopped: false, z: 0, cruise: config.START_SPEED, speed: config.START_SPEED,
       lane: 0, x: 0, y: 0, vy: 0, grounded: true, sinceGround: 0, jumpBuffer: 0,
-      roll: 0, invuln: 0, stumble: 0, board: 0,
+      roll: 0, invuln: 0, board: 0,
       dead: false, obstacles: [], pickups: [], events: [], nextId: 0, accumulator: 0,
       path: 0, pathLog: [], busy: { '-1': 0, 0: 0, 1: 0 }, rowZ: 0, nextRow: 150,
     });
@@ -207,8 +207,7 @@ export class Sim {
       this.lane = clamp(o.lane + side, -1, 1);
       if (this.invuln > 0) return;
       if (this.board <= 0) {
-        if (this.stumble > 0) this.die('caught');
-        else { this.stumble = STUMBLE_TIME; this.emit('stumble'); }
+        this.emit('stumble');
         return;
       }
     }
@@ -256,7 +255,7 @@ export class Sim {
     this.z += this.speed * dt;
     const maxMove = c.LANE_CHANGE_SPEED * (0.7 + 0.5 * this.speed / c.MAX_SPEED) * dt;
     this.x += clamp(this.lane * c.LANE_WIDTH - this.x, -maxMove, maxMove);
-    for (const k of ['roll', 'invuln', 'stumble', 'jumpBuffer']) this[k] = Math.max(0, this[k] - dt);
+    for (const k of ['roll', 'invuln', 'jumpBuffer']) this[k] = Math.max(0, this[k] - dt);
     if (this.board > 0) {
       this.board = Math.max(0, this.board - dt);
       if (this.board === 0) this.emit('boardEnd');

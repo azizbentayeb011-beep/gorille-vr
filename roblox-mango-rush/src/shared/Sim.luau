@@ -14,7 +14,6 @@ local STAND_HEIGHT = 4.2
 local ROLL_HEIGHT = 2
 local COIN_RADIUS = 1.15
 local LOW_COIN, HIGH_COIN = 1.6, 4.7 -- hauteur des pieces a sauter / sous lesquelles glisser
-local STUMBLE_TIME = 6
 local TRAIN_APPROACH = 0.5 -- un train mobile avance de 0.5 stud par stud couru
 local TRAIN_WAKE = 200 -- il demarre quand le joueur est a cette distance
 local HALF_WIDTH = { train = 4, ramp = 4, low = 4, high = 4 }
@@ -35,7 +34,7 @@ function Sim.new(config, opts)
     self.cruise, self.speed = config.START_SPEED, config.START_SPEED -- vitesse normale, vitesse reelle
     self.lane, self.x, self.y, self.vy = 0, 0, 0, 0
     self.grounded, self.sinceGround, self.jumpBuffer = true, 0, 0
-    self.roll, self.invuln, self.stumble, self.board = 0, 0, 0, 0
+    self.roll, self.invuln, self.board = 0, 0, 0
     self.dead = false
 
     self.obstacles, self.pickups, self.events = {}, {}, {}
@@ -337,12 +336,7 @@ function Sim:hit(o, lateral)
             return
         end
         if self.board <= 0 then
-            if self.stumble > 0 then
-                self:die("caught")
-            else
-                self.stumble = STUMBLE_TIME
-                self:emit("stumble")
-            end
+            self:emit("stumble")
             return
         end
     end
@@ -432,7 +426,6 @@ function Sim:tick(dt)
     -- minuteurs
     self.roll = math.max(0, self.roll - dt)
     self.invuln = math.max(0, self.invuln - dt)
-    self.stumble = math.max(0, self.stumble - dt)
     self.jumpBuffer = math.max(0, self.jumpBuffer - dt)
     if self.board > 0 then
         self.board = math.max(0, self.board - dt)

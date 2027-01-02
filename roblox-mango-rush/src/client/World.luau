@@ -136,7 +136,6 @@ function World.new(config, sim, isLite, progress)
         progress(i / CHUNKS)
         task.wait() -- laisse respirer l'ecran de chargement
     end
-    self:buildGuard()
     return self
 end
 
@@ -458,16 +457,6 @@ function World:buildChunk(index)
     end)
 end
 
--- L'agent de securite qui te poursuit quand tu trebuches
-function World:buildGuard()
-    self.guardNear, self.guardPhase = 0, 0
-    self.guard = Human.new({
-        skin = C(178, 128, 100), hair = C(36, 30, 28), eyes = C(70, 62, 50), cap = C(28, 36, 54),
-        top = C(30, 38, 56), topDark = C(20, 24, 36), vest = C(186, 196, 52),
-        pants = C(32, 35, 44), pantsWorn = C(44, 48, 58), shoe = C(22, 22, 24), sole = C(40, 40, 42),
-    }, self.folder)
-end
-
 -- ===== Objets de la course =====
 local function buildTrain(cfg, cars, colorIndex, moving)
     local color = TRAIN_COLORS[colorIndex]
@@ -691,13 +680,12 @@ function World:reset(sim)
     self.sim = sim
     self.intro = nil
     self.origin = 0
-    self.guardNear = 0
     for _, chunk in self.chunks do
         chunk.index = nil
     end
 end
 
-function World:update(dt, paused)
+function World:update(dt)
     local sim = self.sim
     local rebased = false
     if sim.viewZ - self.origin > REBASE then
@@ -733,35 +721,6 @@ function World:update(dt, paused)
         end
     end
     workspace:BulkMoveTo(coins, frames, Enum.BulkMoveMode.FireCFrameChanged)
-    self:updateGuard(if paused then 0 else dt)
-end
-
-function World:updateGuard(dt)
-    local sim = self.sim
-    if self.intro then -- pendant le film, c'est lui qui place l'agent
-        local spot = self.intro.guard
-        self.guard.folder.Parent = if spot then self.folder else nil
-        if spot then
-            self.guardPhase += dt * 13
-            self.guard:blend(Human.POSES.run(self.guardPhase, 0.7), dt, 40)
-            self.guard:place(CFrame.new(spot.x, 0, self:toWorld(sim.viewZ - spot.back)))
-        end
-        return
-    end
-    local wanted = (sim.stumble > 0 or sim.dead or (sim.started and sim.time < 2.5))
-    self.guardNear = math.clamp(self.guardNear + (if wanted then dt * 2.5 else -dt), 0, 1)
-    self.guard.folder.Parent = if self.guardNear > 0 then self.folder else nil
-    if self.guardNear <= 0 then
-        return
-    end
-    -- il court a cote du joueur pour ne pas le cacher
-    local side = if sim.viewX > 2 then -1 else 1
-    self.guardSide = (self.guardSide or 1) + (side - (self.guardSide or 1)) * (1 - math.exp(-dt * 6)) -- passe de l'autre cote en douceur
-    local back = 24 - self.guardNear * 20
-    local base = CFrame.new(sim.viewX + self.guardSide * 3.6, 0, self:toWorld(sim.viewZ - back)) * CFrame.Angles(0, if sim.dead then side * 0.8 else 0, 0)
-    self.guardPhase += dt * 13
-    self.guard:blend(if sim.dead then Human.POSES.idle(self.guardPhase * 0.1) else Human.POSES.run(self.guardPhase, 0.5), dt, if sim.dead then 8 else 40)
-    self.guard:place(base)
 end
 
 return World
