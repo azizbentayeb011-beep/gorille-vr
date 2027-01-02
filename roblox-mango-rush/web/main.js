@@ -822,7 +822,7 @@ async function start() {
       camH += (sim.viewY - camH) * (1 - Math.exp(-dt * 6));
       camX += (sim.viewX * .55 - camX) * (1 - Math.exp(-dt * 8));
       camera.fov = (portrait ? 86 : 64) + 8 * Math.min(1.25, (sim.cruise - 45) / 65);
-      camera.position.set(camX, camH + 9.6, z + 14);
+      camera.position.set(camX, camH + 10.4, z + 14);
       camera.lookAt(camX, camH + 1.5, z - 22);
     }
     camera.updateProjectionMatrix();

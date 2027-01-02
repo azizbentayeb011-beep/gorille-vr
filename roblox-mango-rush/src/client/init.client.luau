@@ -507,7 +507,7 @@ local function updateCamera(dt)
     camHeight += (sim.viewY - camHeight) * (1 - math.exp(-dt * 6))
     camX += (sim.viewX * 0.55 - camX) * (1 - math.exp(-dt * 8))
     camera.FieldOfView = (if portrait then 86 else 64) + 8 * math.min(1.25, (sim.cruise - 45) / 65)
-    camera.CFrame = CFrame.lookAt(Vector3.new(camX, camHeight + 9.6, z + 14), Vector3.new(camX, camHeight + 1.5, z - 22))
+    camera.CFrame = CFrame.lookAt(Vector3.new(camX, camHeight + 10.4, z + 14), Vector3.new(camX, camHeight + 1.5, z - 22))
 end
 
 local lastStride = 0

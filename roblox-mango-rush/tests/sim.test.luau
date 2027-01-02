@@ -86,6 +86,23 @@ test("toutes les barrieres se sautent, a toutes les vitesses", function()
     end
 end)
 
+-- Duree pendant laquelle on peut appuyer sur saut et passer, a 60 images par seconde
+test("sauter une barriere est facile : il y a de la marge", function()
+    for _, kind in { "low", "high" } do
+        for _, speed in { 45, 100, 165 } do
+            local good = 0
+            for early = 1, 60 do
+                local s = empty(newSim(1)); s.cfg = setmetatable({ ACCEL = 0, START_SPEED = speed, MAX_SPEED = speed }, { __index = Config }); s.cruise, s.speed = speed, speed
+                s:addObstacle(kind, 0, early / 60 * speed, Config.BARRIER_LENGTH, if kind == "low" then 0 else Config.HIGH_BOTTOM, if kind == "low" then Config.LOW_TOP else Config.HIGH_TOP)
+                s:jump(); run(s, 1.5)
+                good += if s.dead then 0 else 1
+            end
+            print(("  %s a %d : %.2f s de marge"):format(kind, speed, good / 60))
+            assert(good / 60 >= (if kind == "low" then 0.6 else 0.45))
+        end
+    end
+end)
+
 test("la rampe mene sur le toit, puis on retombe", function()
     local s = empty(newSim(1))
     s:addObstacle("ramp", 0, 40, 16, 0, 11); s:addObstacle("train", 0, 56, 80, 0, 11)

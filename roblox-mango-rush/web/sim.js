@@ -12,7 +12,7 @@ export const Config = {
     { id: 'blitz', name: 'Blitz', info: 'Très vite dès le départ', START_SPEED: 80, MAX_SPEED: 160, ACCEL: 1.8, HARD: .3 },
     { id: 'impossible', name: 'Impossible', info: 'À fond, des pièces partout', START_SPEED: 110, MAX_SPEED: 165, ACCEL: 1.6, HARD: .35, BARRIERS: .3, HURDLES: 1, WALL: 1, DENSE: true },
   ],
-  LANE_CHANGE_SPEED: 64, GRAVITY: 122, JUMP: 43, ROLL_TIME: 0.6,
+  LANE_CHANGE_SPEED: 64, GRAVITY: 122, JUMP: 46, ROLL_TIME: 0.6,
   TRAIN_HEIGHT: 11, LAVA_LEVEL: .6, LAVA_BOUNCES: 2, LAVA_JUMP: 61, CAR_LENGTH: 40, RAMP_LENGTH: 16, LOW_TOP: 3.5, HIGH_BOTTOM: 3.2, HIGH_TOP: 5.7, BARRIER_LENGTH: 1.4,
   COINS_PER_SECOND: 5,
   // accessoires de la boutique (memes listes que Config.luau)
@@ -57,8 +57,8 @@ function surfaceOf(o, near, z) {
   return o.kind === 'ramp' ? o.top * clamp((z - near) / o.len, 0, 1) : o.top;
 }
 
-// On se pose aussi sur les barrieres, mais il faut arriver presque au-dessus
-const stepOf = o => o.kind === 'train' || o.kind === 'ramp' ? STEP_UP : 1;
+// On se pose aussi sur les barrieres, des qu'on arrive presque au-dessus
+const stepOf = o => o.kind === 'train' || o.kind === 'ramp' ? STEP_UP : 1.9;
 
 export class Sim {
   constructor(config, { rng }) {
@@ -237,7 +237,7 @@ export class Sim {
 
   // ===== Commandes du joueur =====
   move(dir) { if (!this.dead) this.lane = clamp(this.lane + dir, -1, 1); }
-  jump() { this.jumpBuffer = 0.15; }
+  jump() { this.jumpBuffer = .2; }
   slide() {
     if (this.dead) return;
     this.roll = this.cfg.ROLL_TIME;

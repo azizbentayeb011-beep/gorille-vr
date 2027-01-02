@@ -128,7 +128,7 @@ Config.MODES = {
 -- Mouvements
 Config.LANE_CHANGE_SPEED = 64
 Config.GRAVITY = 122
-Config.JUMP = 43
+Config.JUMP = 46 -- pas plus : on monterait sur un train sans rampe
 Config.ROLL_TIME = 0.6
 
 -- Tailles des obstacles
@@ -267,6 +267,7 @@ Sim.__index = Sim
 
 local STEP = 1 / 120
 local STEP_UP = 2 -- hauteur qu'on peut monter sans se cogner
+local BARRIER_STEP = 1.9 -- pareil pour une barriere : si on arrive presque au-dessus, on se pose dessus
 local PLAYER_HALF = 1.05
 local STAND_HEIGHT = 4.2
 local ROLL_HEIGHT = 2
@@ -607,7 +608,7 @@ function Sim:move(dir)
 end
 
 function Sim:jump()
-    self.jumpBuffer = 0.15
+    self.jumpBuffer = 0.2
 end
 
 function Sim:slide()
@@ -644,9 +645,9 @@ local function surfaceOf(o, near, z)
     return o.top
 end
 
--- On se pose aussi sur les barrieres, mais il faut arriver presque au-dessus
+-- On se pose aussi sur les barrieres, des qu'on arrive presque au-dessus
 local function stepOf(o)
-    return if o.kind == "train" or o.kind == "ramp" then STEP_UP else 1
+    return if o.kind == "train" or o.kind == "ramp" then STEP_UP else BARRIER_STEP
 end
 
 function Sim:touches(o, near)
@@ -2015,7 +2016,7 @@ local function updateCamera(dt)
     camHeight += (sim.viewY - camHeight) * (1 - math.exp(-dt * 6))
     camX += (sim.viewX * 0.55 - camX) * (1 - math.exp(-dt * 8))
     camera.FieldOfView = (if portrait then 86 else 64) + 8 * math.min(1.25, (sim.cruise - 45) / 65)
-    camera.CFrame = CFrame.lookAt(Vector3.new(camX, camHeight + 9.6, z + 14), Vector3.new(camX, camHeight + 1.5, z - 22))
+    camera.CFrame = CFrame.lookAt(Vector3.new(camX, camHeight + 10.4, z + 14), Vector3.new(camX, camHeight + 1.5, z - 22))
 end
 
 local lastStride = 0

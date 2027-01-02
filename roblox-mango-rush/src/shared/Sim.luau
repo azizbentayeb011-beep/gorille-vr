@@ -9,6 +9,7 @@ Sim.__index = Sim
 
 local STEP = 1 / 120
 local STEP_UP = 2 -- hauteur qu'on peut monter sans se cogner
+local BARRIER_STEP = 1.9 -- pareil pour une barriere : si on arrive presque au-dessus, on se pose dessus
 local PLAYER_HALF = 1.05
 local STAND_HEIGHT = 4.2
 local ROLL_HEIGHT = 2
@@ -349,7 +350,7 @@ function Sim:move(dir)
 end
 
 function Sim:jump()
-    self.jumpBuffer = 0.15
+    self.jumpBuffer = 0.2
 end
 
 function Sim:slide()
@@ -386,9 +387,9 @@ local function surfaceOf(o, near, z)
     return o.top
 end
 
--- On se pose aussi sur les barrieres, mais il faut arriver presque au-dessus
+-- On se pose aussi sur les barrieres, des qu'on arrive presque au-dessus
 local function stepOf(o)
-    return if o.kind == "train" or o.kind == "ramp" then STEP_UP else 1
+    return if o.kind == "train" or o.kind == "ramp" then STEP_UP else BARRIER_STEP
 end
 
 function Sim:touches(o, near)

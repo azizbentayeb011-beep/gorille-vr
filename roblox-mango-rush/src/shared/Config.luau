@@ -33,7 +33,7 @@ Config.MODES = {
 -- Mouvements
 Config.LANE_CHANGE_SPEED = 64
 Config.GRAVITY = 122
-Config.JUMP = 43
+Config.JUMP = 46 -- pas plus : on monterait sur un train sans rampe
 Config.ROLL_TIME = 0.6
 
 -- Tailles des obstacles
