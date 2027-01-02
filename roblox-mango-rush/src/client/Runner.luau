@@ -5,27 +5,15 @@
 local Human = require(script.Parent:WaitForChild("Human"))
 local Body = require(script.Parent:WaitForChild("Body"))
 local Moves = require(script.Parent:WaitForChild("Moves"))
+local Looks = require(script.Parent:WaitForChild("Looks"))
 local Config = require(game:GetService("ReplicatedStorage"):WaitForChild("CoinRunner"):WaitForChild("Config"))
 
 local Runner = {}
 Runner.__index = Runner
 
 local C = Color3.fromRGB
--- Change les couleurs ici pour changer de tenue
-local ORANGE, VIOLET = C(255, 106, 32), C(150, 60, 255)
-local LOOK = {
-    -- un adolescent streetwear : sweat oversize, cargo, grosses baskets,
-    -- capuche, casque, masque noir et meche argentee
-    scale = 0.72, girth = 1.26, shoulders = 1.1, headSize = 1.24, young = true, hood = true, cargo = true,
-    topWide = 1.14, pantsWide = 1.08, shoeSize = 1.28,
-    skin = C(208, 156, 124), hair = C(40, 28, 22), eyes = C(84, 58, 38),
-    -- tenue full noir : seuls de petits ecarts de noir dessinent les details
-    top = C(24, 24, 28), topDark = C(13, 13, 16), yoke = C(15, 15, 18), accent = C(58, 59, 67),
-    fringe = C(206, 210, 222), mask = C(20, 20, 24),
-    metal = C(62, 64, 72), cord = C(50, 51, 58),
-    pants = C(20, 20, 24), pantsWorn = C(34, 35, 40),
-    shoe = C(22, 22, 25), sole = C(40, 41, 47),
-}
+local ORANGE, VIOLET = C(255, 106, 32), C(150, 60, 255) -- skate
+local LOOK = Looks.skins.ninja
 
 local K = LOOK.scale / 0.88 -- le skate et le jetpack suivent la taille du perso
 
@@ -42,6 +30,7 @@ function Runner.new(parent)
     self.parent = parent
     self.moves = Moves.new()
     self.human = Human.new(LOOK, parent)
+    self.skin, self.capeId = "ninja", ""
 
     -- skate : planche, grip, bouts releves, roues
     local wood, grip, steel = Color3.fromRGB(150, 104, 62), Color3.fromRGB(30, 30, 32), Color3.fromRGB(150, 154, 160)
@@ -151,6 +140,49 @@ function Runner:effect(kind)
     end
 end
 
+-- Habille le coureur : identifiants de la boutique (cape "" = aucune)
+function Runner:wear(skin, cape)
+    if skin ~= self.skin then
+        self.skin = skin
+        self.human:setLook(Looks.skins[skin] or LOOK)
+    end
+    if cape ~= self.capeId then
+        self.capeId = cape
+        self.human:setCape(Looks.capes[cape])
+        self.human.gust = 1 -- un coup de vent pour la montrer
+    end
+end
+
+-- Etiquette doree au-dessus de la tete, seulement pour le createur du jeu
+function Runner:setCreator(on)
+    if on and not self.tag then
+        local anchor = gadget(Vector3.one * 0.1, ORANGE)
+        anchor.Transparency = 1
+        anchor.Parent = self.parent
+        local gui = Instance.new("BillboardGui")
+        gui.Name = "Creator"
+        gui.Size = UDim2.fromScale(3, 0.75)
+        gui.LightInfluence = 0
+        gui.Adornee = anchor
+        local text = Instance.new("TextLabel")
+        text.Size = UDim2.fromScale(1, 1)
+        text.BackgroundTransparency = 1
+        text.Font = Enum.Font.FredokaOne
+        text.TextScaled = true
+        text.Text = "👑 Creator"
+        text.TextColor3 = C(255, 214, 70)
+        local line = Instance.new("UIStroke")
+        line.Thickness, line.Color = 2.5, C(14, 10, 20)
+        line.Parent = text
+        text.Parent = gui
+        gui.Parent = anchor
+        self.tag = anchor
+    elseif not on and self.tag then
+        self.tag:Destroy()
+        self.tag = nil
+    end
+end
+
 -- mode : "menu", "run", "pause", "over"
 function Runner:update(dt, sim, worldZ, mode, yaw)
     local human, moves = self.human, self.moves
@@ -180,7 +212,16 @@ function Runner:update(dt, sim, worldZ, mode, yaw)
     if not sim.dead then
         self.fallen = 0
     end
+    if mode ~= "pause" then
+        local speed = if mode == "menu" then 0.1 elseif sim.dead then 0 else math.clamp(sim.speed / 95, 0.3, 1)
+        human:updateCape(dt, speed, if sim.grounded or sim.dead then 0 else sim.vy)
+    end
+    human:hideCape(flying) -- le jetpack prend sa place
     human:place(base * moves:spinBody(LOOK.scale), fixed, moves.float)
+
+    if self.tag and human.bones.head then
+        self.tag.CFrame = CFrame.new(human.bones.head.Position + Vector3.new(0, 1.25, 0))
+    end
 
     -- clignote quand on est invincible
     human:setFaded(sim.invuln > 0 and not sim.dead and math.floor(os.clock() * 12) % 2 == 0)

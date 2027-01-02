@@ -6,6 +6,24 @@ export const Config = {
   LANE_CHANGE_SPEED: 64, GRAVITY: 122, JUMP: 43, SUPER_JUMP: 59, ROLL_TIME: 0.6, JET_HEIGHT: 28,
   TRAIN_HEIGHT: 11, CAR_LENGTH: 40, RAMP_LENGTH: 16, LOW_TOP: 3.5, HIGH_BOTTOM: 3.2, HIGH_TOP: 6, BARRIER_LENGTH: 5,
   BOARD_TIME: 30, BOARD_PRICE: 300, START_BOARDS: 3, MAX_LEVEL: 5, SLOW_FACTOR: 0.65, COINS_PER_SECOND: 5,
+  // accessoires de la boutique (memes listes que Config.luau)
+  CAPES: [
+    { id: 'createur', name: 'Cape Creator', price: 0, creator: true, colors: ['#18141e', '#ffc43c'] },
+    { id: 'noire', name: 'Cape noire', price: 300, colors: ['#2c2c32', '#101014'] },
+    { id: 'rouge', name: 'Cape rouge', price: 300, colors: ['#c81a22', '#6e0812'] },
+    { id: 'camo', name: 'Cape camo', price: 600, colors: ['#70744a', '#343a24'] },
+    { id: 'royale', name: 'Cape royale', price: 900, colors: ['#7a143c', '#f0ece2'] },
+    { id: 'flammes', name: 'Cape en feu', price: 1200, colors: ['#1e0e0e', '#ff8214'] },
+    { id: 'galaxie', name: 'Cape galaxie', price: 2000, colors: ['#181450', '#be46d2'] },
+  ],
+  SKINS: [
+    { id: 'ninja', name: 'Ninja', price: 0, colors: ['#28282e', '#141418'] },
+    { id: 'street', name: 'Street rouge', price: 400, colors: ['#ce1e26', '#1e1e24'] },
+    { id: 'casual', name: 'Casual', price: 500, colors: ['#c4c6cc', '#3a5482'] },
+    { id: 'soldat', name: 'Soldat', price: 800, colors: ['#70744a', '#343a24'] },
+    { id: 'galaxie-skin', name: 'Galaxie', price: 1500, colors: ['#301e82', '#c850d2'] },
+    { id: 'or', name: 'Tout en or', price: 3000, colors: ['#ffd65a', '#be7c14'] },
+  ],
   POWERS: [
     { id: 'repel', name: 'Anti-aimant', icon: '🧲', desc: 'Repousse les pièces', base: 8, perLevel: 2, price: 250 },
     { id: 'sneakers', name: 'Super baskets', icon: '👟', desc: 'Saute jusque sur les trains', base: 8, perLevel: 2, price: 250 },

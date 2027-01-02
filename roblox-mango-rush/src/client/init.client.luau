@@ -50,9 +50,9 @@ local runner = Runner.new(world.folder)
 local sounds = {}
 for name, info in {
     coin = { "rbxasset://sounds/electronicpingshort.wav", 0.9 },
-    land = { "rbxasset://sounds/action_jump_land.mp3", 0.6 },
+    land = { "rbxasset://sounds/action_jump_land.mp3", 0.2 },
     steps = { "rbxasset://sounds/action_footsteps_plastic.mp3", 0.65 },
-    jump = { "rbxasset://sounds/action_jump.mp3", 0.9 },
+    jump = { "rbxasset://sounds/action_jump.mp3", 0.3 },
     roll = { "rbxasset://sounds/swoosh.wav", 0.4 },
     power = { "rbxasset://sounds/electronicpingshort.wav", 0.6 },
     hit = { "rbxasset://sounds/collide.wav", 0.8 },
@@ -71,7 +71,7 @@ for name, ids in Config.SOUND_IDS do
     custom[name] = {}
     for _, id in ids do
         local sound = Instance.new("Sound")
-        sound.SoundId, sound.Volume = "rbxassetid://" .. id, if name == "steps" or name == "roof" then 0.6 else 0.9
+        sound.SoundId, sound.Volume = "rbxassetid://" .. id, if name == "steps" or name == "roof" then 0.42 else 0.5
         sound.Parent = SoundService
         table.insert(custom[name], sound)
     end
@@ -97,10 +97,18 @@ end
 
 -- ===== Deroulement =====
 
+-- La tenue choisie, ou celle qu'on essaie dans la boutique
+local tried = {}
+local function dress()
+    runner:wear(tried.Skin or state.Skin or "ninja", tried.Cape or state.Cape or "")
+end
+
 local function setState(data)
     if data then
         state = data
         hud:setState(state)
+        runner:setCreator(state.Creator == true)
+        dress()
     end
 end
 
@@ -219,6 +227,21 @@ hud = Hud.new(player:WaitForChild("PlayerGui"), Config, {
                 playSound("power", 1.3)
             end
             buying = false
+        end
+    end,
+    equip = function(id)
+        if not buying then
+            buying = true
+            tried = {}
+            setState(remotes.Equip:InvokeServer(id))
+            buying = false
+        end
+    end,
+    try = function(kind, id)
+        tried = if kind then { [kind] = id } else {}
+        dress()
+        if kind == "Cape" then
+            runner.human.gust = 1
         end
     end,
     leaderboard = function()
@@ -407,6 +430,11 @@ local function updateCamera(dt)
     if mode == "menu" then
         camera.FieldOfView = if portrait then 70 else 50
         camHeight, camX = 0, 0
+        if hud:trying() then -- le personnage a cote de la fenetre
+            local side = if portrait then 0 else 3.6 * math.min(1.3, camera.ViewportSize.X / camera.ViewportSize.Y / 1.78)
+            camera.CFrame = CFrame.lookAt(Vector3.new(side, 3.6, z + (if portrait then 12.5 else 9.5)), Vector3.new(side, if portrait then -1.7 else 1.9, z))
+            return
+        end
         local angle = math.sin(os.clock() * 0.4) * 0.35
         local eye = Vector3.new(math.sin(angle) * 14, 4.2, z + math.cos(angle) * 14)
         camera.CFrame = CFrame.lookAt(eye, Vector3.new(0, 2, z))
@@ -427,6 +455,7 @@ local function updateCamera(dt)
 end
 
 local lastStride = 0
+local showYaw = math.pi -- le personnage se tourne pour montrer sa cape
 local INTRO_SOUNDS = {
     ting = { "coin", 1.4 }, wave = { "roll", 0.4 }, start = { "roll", 1.2 }, title = { "hit", 0.7 },
 }
@@ -450,7 +479,10 @@ RunService:BindToRenderStep("CoinRunner", Enum.RenderPriority.Camera.Value + 1, 
     end
     local step = if intro then intro.step else dt -- ralenti du film
     world:update(step, mode == "pause")
-    runner:update(step, sim, world:toWorld(sim.viewZ), if intro and intro.still then "menu" else mode, intro and intro.yaw)
+    local sway = math.sin(os.clock() * 0.8)
+    local wanted = if hud:trying() == "Cape" then 0.55 + 0.35 * sway elseif hud:trying() then math.pi + 0.5 * sway else math.pi
+    showYaw += (wanted - showYaw) * (1 - math.exp(-dt * 5))
+    runner:update(step, sim, world:toWorld(sim.viewZ), if intro and intro.still then "menu" else mode, if intro then intro.yaw elseif mode == "menu" then showYaw else nil)
     local running = (mode == "run" or (intro and not intro.still)) and sim.grounded and not sim.dead and sim.roll <= 0 and sim.board <= 0
     if #custom.steps > 0 then -- un son par pas : le pied touche juste avant que les jambes se croisent
         local stride = math.floor((runner.moves.phase + 0.5) / math.pi)

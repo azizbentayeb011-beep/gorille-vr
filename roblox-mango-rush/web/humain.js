@@ -57,20 +57,48 @@ const move = (x, y, z) => new T.Matrix4().makeTranslation(x, y, z);
 const turn = (x, y, z) => new T.Matrix4().makeRotationFromEuler(new T.Euler(x, y, z)); // ordre X, Y, Z comme CFrame.Angles
 const mul = (...m) => m.reduce((a, b) => a.multiply(b), new T.Matrix4());
 
+const CAPE_BANDS = 12, CAPE_LENGTH = 3; // comme dans Body.luau
+
 export class Human {
   constructor(kit, data, material) {
     this.group = new T.Group();
     this.girth = data.girth;
     this.scale = data.scale;
     this.pose = { ...REST };
-    this.parts = {};
-    const byBone = {};
-    for (const p of data.items) (byBone[p[13].bone] ??= []).push(p);
-    for (const [bone, parts] of Object.entries(byBone)) {
-      const o = kit.build(kit.bake(parts), material);
+    this.kit = kit;
+    this.material = material;
+    this.parts = { body: {}, cape: {} };
+    this.bands = Array(CAPE_BANDS).fill(.15);
+    this.wind = this.gust = this.capeTime = 0;
+    this.dress('body', data.items);
+  }
+  // Remplace les morceaux du corps ('body') ou de la cape ('cape')
+  dress(slot, items) {
+    for (const o of Object.values(this.parts[slot])) {
+      this.group.remove(o);
+      o.traverse(m => m.geometry?.dispose());
+    }
+    const byBone = {}, parts = this.parts[slot] = {};
+    for (const p of items) (byBone[p[13].bone] ??= []).push(p);
+    for (const [bone, list] of Object.entries(byBone)) {
+      const o = this.kit.build(this.kit.bake(list), this.material);
       o.matrixAutoUpdate = false;
-      this.parts[bone] = o;
+      parts[bone] = o;
       this.group.add(o);
+    }
+  }
+  // Fait vivre la cape. speed : vent de face (0 a 1) ; rise : vitesse verticale
+  updateCape(dt, speed, rise) {
+    this.wind += (speed - this.wind) * (1 - Math.exp(-dt * 5));
+    this.gust = Math.max(0, this.gust - dt * .9);
+    const wind = Math.min(1, this.wind + this.gust * .7), n = this.bands.length;
+    this.capeTime += dt * (2.4 + 9 * wind);
+    const lift = Math.max(-.3, Math.min(.9, -rise * .018)); // se souleve quand on retombe
+    for (let i = 0; i < n; i++) {
+      const f = (i + 1) / n;
+      const wave = (.035 + .15 * wind) * f * (Math.sin(this.capeTime - f * 5) + .4 * Math.sin(this.capeTime * 1.7 - f * 9));
+      const target = (.1 + .95 * wind + lift) * (.6 + .45 * f) + wave;
+      this.bands[i] += (target - this.bands[i]) * (1 - Math.exp(-dt * (20 - 9 * f))); // le bas suit en retard
     }
   }
   blend(target, dt, rate, add = {}) {
@@ -103,11 +131,23 @@ export class Human {
       b['fore' + S] = mul(b['arm' + S], move(0, -.98, 0), turn(p['elbow' + S], 0, 0));
       b['hand' + S] = mul(b['fore' + S], move(0, -.95, 0));
     }
+    if (this.parts.cape.cape1) {
+      // la cape pend des epaules, contre le dos au moins, et jamais sous le sol
+      const long = CAPE_LENGTH / CAPE_BANDS, back = -(p.pitch + p.spine) + .04, facing = (p.yaw + p.twist) * (1 - .75 * Math.min(1, this.wind));
+      const at = new T.Vector3(0, 1.42, .7).applyMatrix4(b.spine);
+      this.bands.forEach((angle, i) => {
+        const f = (i + 1) / CAPE_BANDS, room = (at.y - .1) / long;
+        angle = Math.max(angle, back * (1 - .4 * f));
+        if (room < 1) angle = Math.max(angle, Math.acos(Math.max(-.5, room)));
+        const m = b['cape' + (i + 1)] = mul(move(at.x, at.y, at.z), turn(0, facing, 0), turn(-angle, 0, 0));
+        at.set(0, -long, 0).applyMatrix4(m);
+      });
+    }
     for (const n in b) {
       const e = b[n].elements;
       e[12] *= this.scale; e[13] *= this.scale; e[14] *= this.scale;
       b[n].premultiply(base);
-      if (this.parts[n]) this.parts[n].matrix.copy(b[n]);
+      for (const slot of ['body', 'cape']) this.parts[slot][n]?.matrix.copy(b[n]);
     }
     this.bones = b;
   }

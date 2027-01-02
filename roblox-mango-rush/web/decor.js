@@ -99,8 +99,11 @@ export async function loadKit(data, images) {
 
   const meshes = {};
   for (const [id, m] of Object.entries(data.meshes)) {
+    if (m.of) continue;
     meshes[id] = { p: Float32Array.from(bytes(m.v, Int16Array), x => x / 4000), n: Float32Array.from(bytes(m.n, Int8Array), x => x / 127), c: bytes(m.c, Uint8Array), f: bytes(m.f, Uint16Array) };
   }
+  // autres couleurs d'un maillage deja connu (skins, capes)
+  for (const [id, m] of Object.entries(data.meshes)) if (m.of) meshes[id] = { ...meshes[m.of], c: bytes(m.c, Uint8Array) };
   const M = new T.Matrix4(), V = new T.Vector3(), R = new T.Matrix3();
   function matrix(p) {
     const r = data.rots[p[12]];

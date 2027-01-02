@@ -63,6 +63,10 @@ durees...). Le decor est dans **StarterPlayer** -> **StarterPlayerScripts** ->
 ## Pour les developpeurs
 
 - `src/shared/Sim.luau` : toute la logique, sans aucun objet Roblox.
+- Boutique : onglets Bonus, Capes et Skins. Les prix sont dans `Config.luau`
+  (`CAPES`, `SKINS`), les couleurs dans `src/client/Looks.luau`.
+- Createur : le compte Roblox qui publie le jeu a l'etiquette "Creator" au-dessus
+  de la tete et la cape Creator. Le serveur verifie, personne d'autre ne peut l'avoir.
 - `src/client` : affichage, commandes, camera. `src/server` : pieces, boutique, sauvegarde.
 - Tests : `luau tests/sim.test.luau` (un robot verifie que les pistes sont franchissables).
 - Apres une modification dans `src` : `rojo build -o CoinRunner.rbxlx`.

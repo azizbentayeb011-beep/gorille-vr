@@ -50,6 +50,37 @@ Config.POWERS = {
 Config.MAX_LEVEL = 5
 Config.SLOW_FACTOR = 0.65 -- vitesse pendant le bonus Ralenti
 
+-- Accessoires de la boutique. Colors : couleurs du dessin dans la boutique.
+Config.CAPES = {
+    { Id = "createur", Name = "Cape Creator", Price = 0, Creator = true, Colors = { "#18141e", "#ffc43c" } },
+    { Id = "noire", Name = "Cape noire", Price = 300, Colors = { "#2c2c32", "#101014" } },
+    { Id = "rouge", Name = "Cape rouge", Price = 300, Colors = { "#c81a22", "#6e0812" } },
+    { Id = "camo", Name = "Cape camo", Price = 600, Colors = { "#70744a", "#343a24" } },
+    { Id = "royale", Name = "Cape royale", Price = 900, Colors = { "#7a143c", "#f0ece2" } },
+    { Id = "flammes", Name = "Cape en feu", Price = 1200, Colors = { "#1e0e0e", "#ff8214" } },
+    { Id = "galaxie", Name = "Cape galaxie", Price = 2000, Colors = { "#181450", "#be46d2" } },
+}
+Config.SKINS = {
+    { Id = "ninja", Name = "Ninja", Price = 0, Colors = { "#28282e", "#141418" } },
+    { Id = "street", Name = "Street rouge", Price = 400, Colors = { "#ce1e26", "#1e1e24" } },
+    { Id = "casual", Name = "Casual", Price = 500, Colors = { "#c4c6cc", "#3a5482" } },
+    { Id = "soldat", Name = "Soldat", Price = 800, Colors = { "#70744a", "#343a24" } },
+    { Id = "galaxie-skin", Name = "Galaxie", Price = 1500, Colors = { "#301e82", "#c850d2" } },
+    { Id = "or", Name = "Tout en or", Price = 3000, Colors = { "#ffd65a", "#be7c14" } },
+}
+
+-- Cherche un accessoire : renvoie l'objet et son type ("Cape" ou "Skin")
+function Config.item(id)
+    for kind, list in { Cape = Config.CAPES, Skin = Config.SKINS } do
+        for _, item in list do
+            if item.Id == id then
+                return item, kind
+            end
+        end
+    end
+    return nil
+end
+
 -- Le but : esquiver les pieces. Le temps tenu rapporte de quoi acheter en boutique.
 Config.COINS_PER_SECOND = 5
 

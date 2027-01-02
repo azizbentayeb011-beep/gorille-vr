@@ -13,7 +13,7 @@ const phone = matchMedia('(pointer:coarse)').matches;
 
 // ===== Sauvegarde (dans ce navigateur seulement) =====
 const KEY = 'coin-runner-v1';
-const save = { coins: 0, boards: Config.START_BOARDS, levels: { repel: 0, sneakers: 0, slow: 0, jet: 0 }, times: [], pseudo: '', film: false };
+const save = { coins: 0, boards: Config.START_BOARDS, levels: { repel: 0, sneakers: 0, slow: 0, jet: 0 }, times: [], pseudo: '', film: false, owned: ['ninja'], skin: 'ninja', cape: null };
 try {
   const old = JSON.parse(localStorage.getItem(KEY) ?? '{}');
   Object.assign(save, old, { levels: { ...save.levels, ...old.levels } });
@@ -95,7 +95,7 @@ async function start() {
     if (done) break;
     pieces.push(value);
     size += value.length;
-    progress(Math.min(70, size / 26e5 * 70));
+    progress(Math.min(70, size / 39e5 * 70));
   }
   const data = JSON.parse(await new Blob(pieces).text());
   await Promise.allSettled(['20px Tag', '20px Titre', '20px Texte'].map(f => document.fonts.load(f)));
@@ -156,6 +156,46 @@ async function start() {
   });
   scene.add(runner.group, guard.group, skate, jet);
 
+  // ===== Tenue =====
+  let creator = false, tab = 'bonus', tried = {}, showYaw = Math.PI; // tried : ce qu'on essaie dans la boutique
+  const worn = { skin: 'ninja', cape: '' };
+  const has = id => save.owned.includes(id) || (creator && id === 'createur');
+  // la cape Creator est mise d'office tant que le createur n'a rien choisi
+  const chosen = kind => kind === 'skin' ? (has(save.skin) ? save.skin : 'ninja') : has(save.cape) ? save.cape : save.cape === null && creator ? 'createur' : '';
+  function dress() {
+    const skinId = tried.skin ?? chosen('skin'), cape = tried.cape ?? chosen('cape');
+    if (skinId !== worn.skin) runner.dress('body', data.skins[worn.skin = skinId]);
+    if (cape !== worn.cape) { runner.dress('cape', data.capes[worn.cape = cape] ?? []); runner.gust = 1; }
+  }
+  // etiquette doree au-dessus de la tete, seulement pour le createur du jeu
+  const label = (() => {
+    const c = document.createElement('canvas'), g = c.getContext('2d');
+    c.width = 512; c.height = 128;
+    g.font = '74px Texte,sans-serif';
+    g.textBaseline = 'middle';
+    g.lineJoin = 'round';
+    const w = g.measureText('Creator').width, left = (512 - w - 92) / 2;
+    const crown = new Path2D(`M${left} 92h70l8-50-22 18-21-32-21 32-22-18z`);
+    const gold = g.createLinearGradient(0, 24, 0, 104);
+    gold.addColorStop(.1, '#fff0a0'); gold.addColorStop(.9, '#ffab1e');
+    g.strokeStyle = '#0e0a14'; g.fillStyle = gold; g.lineWidth = 16;
+    g.stroke(crown); g.strokeText('Creator', left + 92, 68);
+    g.fill(crown); g.fillText('Creator', left + 92, 68);
+    const map = new T.CanvasTexture(c);
+    map.colorSpace = T.SRGBColorSpace;
+    const s = new T.Sprite(new T.SpriteMaterial({ map, toneMapped: false, fog: false, depthWrite: false }));
+    s.scale.set(2.8, .7, 1);
+    s.visible = false;
+    scene.add(s);
+    return s;
+  })();
+  // Seul le proprietaire de la page est le createur : c'est Claude qui le dit, pas le joueur
+  (async () => {
+    const user = await window.claude?.use('user');
+    creator = (await user?.isOwner()) === true;
+    if (creator) { dress(); if (!$('boutique').hidden) drawShop(); }
+  })().catch(e => console.warn(e));
+
   // pieces : un seul dessin pour toutes
   const coinGroup = kit.bake(data.objs.coin).map(({ g }) => {
     const m = new T.InstancedMesh(g, kit.solid, 400);
@@ -189,7 +229,7 @@ async function start() {
 
   // ===== Etat =====
   let mode = 'menu', intro = null, sim, origin = 0, views = new Map(), pool = {}, baked = {};
-  let landed = 0, groundY = 0, guardNear = 0, guardSide = 1, guardPhase = 0, fallen = 0, overIn = 0;
+  let landed = 0, guardNear = 0, guardSide = 1, guardPhase = 0, fallen = 0, overIn = 0;
   let camH = 0, camX = 0, wordLeft = 0;
   const worldZ = z => origin - z;
 
@@ -220,7 +260,9 @@ async function start() {
   function show(name) {
     for (const s of screens) $(s).hidden = !(s === name || (s === 'course' && name === 'pausee'));
     if (name === 'menu') { mode = 'menu'; newSim(); }
-    if (name === 'boutique') drawShop();
+    tried = {};
+    if (name === 'boutique') { tab = 'bonus'; drawShop(); }
+    dress();
     if (name === 'classement') drawRanking();
     refresh();
   }
@@ -233,7 +275,16 @@ async function start() {
     wordLeft = seconds;
     $('mot').animate?.([{ scale: .5 }, { scale: 1.15 }, { scale: 1 }], 260);
   }
+  // Onglets : bonus, capes, skins. Une cape ou un skin s'essaie avant d'acheter.
+  let picked = null;
   function drawShop() {
+    for (const b of document.querySelectorAll('[data-onglet]')) {
+      b.className = b.dataset.onglet === tab ? 'orange' : 'gris';
+      b.setAttribute('aria-pressed', b.dataset.onglet === tab);
+    }
+    $('boutique').classList.toggle('essai', tab !== 'bonus');
+    $('achat').hidden = tab === 'bonus';
+    if (tab !== 'bonus') { drawItems(); return; }
     const rows = [...Config.POWERS.map(p => ({ ...p, level: save.levels[p.id] })), { id: 'board', name: 'Skate', icon: '🛹' }];
     $('rayon').innerHTML = rows.map(p => {
       const price = p.id === 'board' ? Config.BOARD_PRICE : p.level < Config.MAX_LEVEL ? p.price * 2 ** p.level : 0;
@@ -242,7 +293,50 @@ async function start() {
       return `<div class="ligne"><i>${p.icon}</i><div>${p.name} ${p.id === 'board' ? '×' + save.boards : `${p.level}/${Config.MAX_LEVEL}`}<small>${info}</small></div><button class="${color}" data-id="${p.id}" data-prix="${price}">${price ? `<span class="piece"></span>${number(price)}` : 'MAX'}</button></div>`;
     }).join('');
   }
+  const items = () => (tab === 'cape' ? Config.CAPES : Config.SKINS).filter(i => !i.creator || creator);
+  function drawItems() {
+    const on = chosen(tab), list = items(), item = list.find(i => i.id === picked);
+    $('rayon').innerHTML = `<div class="grille">${list.map(i => `<button class="carte${i.id === picked ? ' choisi' : ''}" data-essai="${i.id}"><i style="background:linear-gradient(90deg,${i.colors})"></i>${i.name}<small>${i.id === on ? 'Sur toi' : has(i.id) ? 'À toi' : `<span class="piece"></span>${number(i.price)}`}</small></button>`).join('')}</div>`;
+    const [text, color] = !item ? [tab === 'cape' ? 'Choisis une cape' : 'Choisis une tenue', 'gris']
+      : !has(item.id) ? [`Acheter : ${number(item.price)}`, save.coins >= item.price ? 'vert' : 'gris']
+      : item.id !== on ? ['Mettre', 'vert'] : tab === 'cape' ? ['Enlever', 'rouge'] : ['Sur toi', 'jaune'];
+    $('achat').textContent = text;
+    $('achat').className = color;
+  }
+  for (const b of document.querySelectorAll('[data-onglet]')) b.onclick = () => {
+    tab = b.dataset.onglet;
+    tried = {};
+    picked = tab === 'bonus' ? null : chosen(tab);
+    dress();
+    drawShop();
+  };
+  $('achat').onclick = () => {
+    const item = items().find(i => i.id === picked);
+    if (!item) return;
+    if (!has(item.id)) {
+      if (save.coins < item.price) return;
+      save.coins -= item.price;
+      save.owned.push(item.id);
+      save[tab] = item.id;
+    } else save[tab] = tab === 'cape' && chosen('cape') === item.id ? '' : item.id;
+    store();
+    sound(600, 1200, .2);
+    tried = {};
+    dress();
+    drawShop();
+    refresh();
+  };
   $('rayon').addEventListener('click', e => {
+    const card = e.target.closest('[data-essai]');
+    if (card) {
+      picked = card.dataset.essai;
+      tried = { [tab]: picked };
+      dress();
+      runner.gust = 1;
+      drawItems();
+      $('rayon').querySelector(`[data-essai="${picked}"]`).focus({ preventScroll: true });
+      return;
+    }
     const b = e.target.closest('button'), price = +b?.dataset.prix;
     if (!price || save.coins < price) return;
     save.coins -= price;
@@ -434,9 +528,9 @@ async function start() {
     remove: o => { const v = views.get(o.id); if (v) { release(v); views.delete(o.id); } },
     coin: () => { sample('piece', .9); burst(30, '#ffcd50', 14, 1.4); },
     timerStop: () => { say('Pièce touchée ! Minuteur arrêté', 2); },
-    land: () => { landed = performance.now(); if (sim.board > 0) sample('bois', .9, .85); else { sample('chute', .9); if (sim.y > 1) sample('bois', .6, .9); } burst(6, '#b8a898', 5, 2.2); },
+    land: () => { landed = performance.now(); if (sim.board > 0) sample('bois', .35, .85); else sample('chute', .5); burst(6, '#b8a898', 5, 2.2); },
     power: o => { const p = Config.POWERS.find(p => p.id === o.power); sound(400, 1100, .3); say(`${p.icon} ${p.name} !`); },
-    jump: () => { sample('saut', .9); if (sim.board > 0 || groundY > 1) sample('bois', .6, 1.1); },
+    jump: () => { sample('saut', .5); },
     roll: () => sample('glisse', .75),
     board: () => { sound(500, 900, .2); say('🛹 Skate !'); },
     boardBreak: () => { sound(180, 50, .35, 'sawtooth', .2); say('Sauvé par le skate !'); },
@@ -496,22 +590,27 @@ async function start() {
 
   function updateRunner(dt) {
     const flying = sim.powers.jet > 0, boarding = sim.board > 0 && !flying, z = worldZ(sim.viewZ), menu = mode === 'menu' || !!intro?.still;
-    if (sim.grounded) groundY = sim.viewY;
     if (dt) {
       // le pied touche le sol juste avant que les jambes se croisent
       const step = () => Math.floor((moves.phase + .5) / Math.PI), stride = step();
       moves.update(runner, dt, sim, menu, Config.GRAVITY);
       if (moves.state === 'run' && step() !== stride && performance.now() - landed > 130) {
-        sample(sim.viewY > 1 ? 'bois' : 'pas', .6, 1, step() % 2 ? -.18 : .18); // gauche, droite
+        sample(sim.viewY > 1 ? 'bois' : 'pas', .42, 1, step() % 2 ? -.18 : .18); // gauche, droite
       }
     }
     let fixed = null;
     if (flying) fixed = 2.6;
     else if (sim.dead && !menu) { fixed = Math.max(.42, 2.7 - fallen * 7); fallen += dt; }
     else if (sim.roll > 0 && sim.grounded && !boarding) fixed = .58;
-    const { lean } = moves;
-    runner.place(at(sim.viewX, sim.viewY + (boarding ? .62 * K : 0), z, intro ? intro.yaw - lean : menu ? Math.PI : -lean, -lean * .6).multiply(moves.spinBody(runner.scale)), fixed, moves.float);
+    const { lean } = moves, showing = mode === 'menu' && !$('boutique').hidden && tab !== 'bonus' ? tab : '';
+    const sway = Math.sin(performance.now() / 1250), wanted = showing === 'cape' ? .55 + .35 * sway : Math.PI + (showing ? .5 * sway : 0);
+    showYaw += (wanted - showYaw) * (1 - Math.exp(-dt * 5)); // se tourne pour montrer sa cape
+    runner.updateCape(dt, menu ? .1 : sim.dead ? 0 : Math.max(.3, Math.min(1, sim.speed / 95)), sim.grounded || sim.dead ? 0 : sim.vy);
+    runner.place(at(sim.viewX, sim.viewY + (boarding ? .62 * K : 0), z, intro ? intro.yaw - lean : menu ? showYaw : -lean, -lean * .6).multiply(moves.spinBody(runner.scale)), fixed, moves.float);
     runner.group.visible = !(sim.invuln > 0 && !sim.dead && Math.floor(performance.now() / 83) % 3 === 0);
+    for (const n in runner.parts.cape) runner.parts.cape[n].visible = !flying; // le jetpack prend sa place
+    label.visible = creator;
+    label.position.setFromMatrixPosition(runner.bones.head).y += 1.3;
     skate.visible = boarding;
     skate.matrix.copy(at(sim.viewX, sim.viewY + .54 * K, z, -lean * 1.6, -lean * 1.2)).multiply(moves.spinBoard());
     jet.visible = flying;
@@ -538,6 +637,11 @@ async function start() {
       camH = camX = 0;
       camera.position.set(Math.sin(a) * 14, 4.2, z + Math.cos(a) * 14);
       camera.lookAt(0, 2, z);
+      if (!$('boutique').hidden && tab !== 'bonus') { // le personnage a cote de la fenetre
+        const side = portrait ? 0 : 3.6 * Math.min(1.3, innerWidth / innerHeight / 1.78);
+        camera.position.set(side, 3.6, z + (portrait ? 12.5 : 9.5));
+        camera.lookAt(side, portrait ? -1.7 : 1.9, z);
+      }
     } else if (intro) {
       const [ex, ey, ez] = intro.eye, [lx, ly, lz] = intro.look;
       camera.fov = intro.fov * (portrait ? 1.34 : 1);
@@ -606,6 +710,6 @@ async function start() {
   renderer.compile(scene, camera);
   $('charge').hidden = true;
   renderer.setAnimationLoop(frame);
-  if (location.hostname === 'localhost') window.jeu = { get sim() { return sim; }, get mode() { return mode; }, sons: () => audio, get intro() { return intro; }, info: () => renderer.info.render };
+  if (location.hostname === 'localhost') window.jeu = { save, runner, get sim() { return sim; }, get mode() { return mode; }, sons: () => audio, get intro() { return intro; }, info: () => renderer.info.render };
 }
 start().catch(fail);

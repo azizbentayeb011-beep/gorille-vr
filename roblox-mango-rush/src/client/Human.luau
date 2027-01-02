@@ -63,17 +63,27 @@ function Human.new(look, parent)
     self.girth = (look.girth or 1) * (look.shoulders or 1)
     self.sole = 0.31
     self.scale = look.scale or 1
-    local scale, headScale = self.scale, (look.scale or 1) * (look.headSize or 1)
+    self.body, self.cape = {}, {}
+    self.version = { body = 0, cape = 0 }
+    self.bands, self.wind, self.gust = table.create(Body.CAPE_BANDS, 0.15), 0, 0
+    self:setLook(look)
+    return self
+end
 
-    local function add(p, bone, offset)
-        prepare(p)
-        p.Parent = self.folder
-        table.insert(self.items, { part = p, bone = bone, offset = offset })
-    end
+-- Construit des morceaux en arriere-plan, puis remplace les anciens d'un coup.
+-- slot : "body" ou "cape"
+function Human:swap(slot, makePieces, scaleOf, after)
+    self.version[slot] += 1
+    local version = self.version[slot]
     task.spawn(function()
+        local list = {}
+        local function add(p, bone, offset)
+            prepare(p)
+            table.insert(list, { part = p, bone = bone, offset = offset })
+        end
         local useMesh = true
-        for _, piece in Body.build(look) do
-            local size = if piece.bone == "head" then headScale else scale
+        for _, piece in makePieces() do
+            local size = scaleOf(piece)
             local p, offset
             if useMesh then
                 p, offset = meshPart(piece, size)
@@ -96,7 +106,39 @@ function Human.new(look, parent)
             end
             task.wait() -- etale le travail sur plusieurs images
         end
-        self.ready = true
+        if after then
+            after(add)
+        end
+        if version ~= self.version[slot] then -- une autre tenue a ete choisie entre-temps
+            for _, item in list do
+                item.part:Destroy()
+            end
+            return
+        end
+        for _, item in self[slot] do
+            item.part:Destroy()
+        end
+        self[slot] = list
+        self.items = table.clone(self.body)
+        table.move(self.cape, 1, #self.cape, #self.items + 1, self.items)
+        for _, item in list do
+            item.part.Parent = self.folder
+        end
+        self.faded, self.capeHidden = nil, nil
+        if slot == "body" then
+            self.ready = true
+        end
+    end)
+end
+
+-- Change de tenue (meme taille et meme corpulence)
+function Human:setLook(look)
+    local headScale = self.scale * (look.headSize or 1)
+    self:swap("body", function()
+        return Body.build(look)
+    end, function(piece)
+        return if piece.bone == "head" then headScale else self.scale
+    end, function(add)
         -- yeux
         for side = -1, 1, 2 do
             for _, eye in {
@@ -113,7 +155,32 @@ function Human.new(look, parent)
             end
         end
     end)
-    return self
+end
+
+-- Met une cape (voir Looks.capes), ou l'enleve avec nil
+function Human:setCape(style)
+    self:swap("cape", function()
+        return if style then Body.buildCape(style) else {}
+    end, function()
+        return self.scale
+    end)
+end
+
+-- Fait vivre la cape. speed : vent de face (0 a 1) ; rise : vitesse verticale
+function Human:updateCape(dt, speed, rise)
+    self.wind += (speed - self.wind) * (1 - math.exp(-dt * 5))
+    self.gust = math.max(0, self.gust - dt * 0.9)
+    local wind = math.min(1, self.wind + self.gust * 0.7)
+    self.capeTime = (self.capeTime or 0) + dt * (2.4 + 9 * wind)
+    -- elle se souleve quand on retombe, se plaque quand on monte
+    local lift = math.clamp(-rise * 0.018, -0.3, 0.9)
+    local n = #self.bands
+    for i = 1, n do
+        local f = i / n
+        local wave = (0.035 + 0.15 * wind) * f * (math.sin(self.capeTime - f * 5) + 0.4 * math.sin(self.capeTime * 1.7 - f * 9))
+        local target = (0.1 + 0.95 * wind + lift) * (0.6 + 0.45 * f) + wave
+        self.bands[i] += (target - self.bands[i]) * (1 - math.exp(-dt * (20 - 9 * f))) -- le bas suit en retard
+    end
 end
 
 -- ===== Poses =====
@@ -230,6 +297,23 @@ function Human:place(base, fixedHeight, float)
         b["fore" .. side] = b["arm" .. side] * CFrame.new(0, -0.98, 0) * CFrame.Angles(p["elbow" .. side], 0, 0)
         b["hand" .. side] = b["fore" .. side] * CFrame.new(0, -0.95, 0)
     end
+    if #self.cape > 0 then
+        -- la cape pend des epaules, contre le dos au moins, et jamais sous le sol
+        local long = Body.CAPE_LENGTH / #self.bands
+        local at = (b.spine * CFrame.new(0, 1.42, 0.7)).Position
+        local back = -(p.pitch + p.spine) + 0.04
+        local facing = (p.yaw + p.twist) * (1 - 0.75 * math.min(1, self.wind)) -- le vent la ramene dans l'axe
+        for i, angle in self.bands do
+            local f = i / #self.bands
+            angle = math.max(angle, back * (1 - 0.4 * f))
+            local room = (at.Y - 0.1) / long
+            if room < 1 then
+                angle = math.max(angle, math.acos(math.clamp(room, -0.5, 1)))
+            end
+            b["cape" .. i] = CFrame.new(at) * CFrame.Angles(0, facing, 0) * CFrame.Angles(-angle, 0, 0)
+            at = (b["cape" .. i] * CFrame.new(0, -long, 0)).Position
+        end
+    end
     -- le squelette est calcule a taille adulte, puis reduit
     for name, cf in b do
         self.bones[name] = base * (cf.Rotation + cf.Position * self.scale)
@@ -246,6 +330,16 @@ function Human:setFaded(faded)
         self.faded = faded
         for _, item in self.items do
             item.part.LocalTransparencyModifier = if faded then 0.6 else 0
+        end
+        self.capeHidden = nil
+    end
+end
+
+function Human:hideCape(hidden)
+    if hidden ~= self.capeHidden then
+        self.capeHidden = hidden
+        for _, item in self.cape do
+            item.part.LocalTransparencyModifier = if hidden then 1 elseif self.faded then 0.6 else 0
         end
     end
 end

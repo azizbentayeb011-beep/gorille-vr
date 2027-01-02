@@ -5,6 +5,7 @@
 ]]
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local DataStoreService = game:GetService("DataStoreService")
 
 local Config = require(ReplicatedStorage:WaitForChild("CoinRunner"):WaitForChild("Config"))
@@ -30,6 +31,7 @@ end
 
 local getState = remote("RemoteFunction", "GetState")
 local buy = remote("RemoteFunction", "Buy")
+local equip = remote("RemoteFunction", "Equip")
 local endRun = remote("RemoteFunction", "EndRun")
 local getBoard = remote("RemoteFunction", "GetLeaderboard")
 local startRun = remote("RemoteEvent", "StartRun")
@@ -44,7 +46,7 @@ local function newData()
     for _, power in Config.POWERS do
         levels[power.Id] = 0
     end
-    return { Coins = 0, BestTime = 0, Boards = Config.START_BOARDS, Levels = levels, Intro = false }
+    return { Coins = 0, BestTime = 0, Boards = Config.START_BOARDS, Levels = levels, Intro = false, Owned = { ninja = true }, Skin = "ninja" }
 end
 
 -- anciens noms des bonus dans les sauvegardes
@@ -57,12 +59,53 @@ local function readSave(saved)
         data.BestTime = tonumber(saved.BestTime) or data.BestTime
         data.Boards = tonumber(saved.Boards) or data.Boards
         data.Intro = saved.Intro == true
+        for id, owned in if type(saved.Owned) == "table" then saved.Owned else {} do
+            local item = Config.item(id)
+            if owned == true and item and not item.Creator then
+                data.Owned[id] = true
+            end
+        end
+        for _, kind in { "Cape", "Skin" } do
+            local _, found = Config.item(saved[kind])
+            if found == kind or (kind == "Cape" and saved.Cape == "") then
+                data[kind] = saved[kind]
+            end
+        end
         for id in data.Levels do
             local levels = saved.Levels or {}
             data.Levels[id] = math.clamp(tonumber(levels[id] or levels[OLD_IDS[id]]) or 0, 0, Config.MAX_LEVEL)
         end
     end
     return data
+end
+
+-- Le createur du jeu : le compte Roblox qui a publie le jeu (ou le chef du groupe).
+-- Dans Studio, avant la publication, c'est toi.
+local function isCreator(player)
+    if game.CreatorId == 0 then
+        return RunService:IsStudio()
+    elseif game.CreatorType == Enum.CreatorType.Group then
+        local ok, rank = pcall(player.GetRankInGroup, player, game.CreatorId)
+        return ok and rank == 255
+    end
+    return player.UserId == game.CreatorId
+end
+
+-- La cape speciale n'est qu'a lui ; elle est mise d'office la premiere fois
+local function giveCreatorItems(player, data)
+    data.Creator = isCreator(player)
+    if data.Creator then
+        data.Owned.createur = true
+        data.Cape = data.Cape or "createur"
+    elseif data.Cape == "createur" then
+        data.Cape = ""
+    end
+    if data.Cape ~= "" and not data.Owned[data.Cape or ""] then
+        data.Cape = ""
+    end
+    if not data.Owned[data.Skin] then
+        data.Skin = "ninja"
+    end
 end
 
 local saving = 0 -- sauvegardes en cours
@@ -155,6 +198,7 @@ local function onPlayer(player)
     end
     -- si le chargement a echoue, on n'ecrase surtout pas l'ancienne sauvegarde
     local profile = { data = readSave(ok and saved or nil), canSave = ok, dirty = false }
+    giveCreatorItems(player, profile.data)
     profiles[player] = profile
     refreshStats(player, profile)
 end
@@ -267,6 +311,14 @@ buy.OnServerInvoke = function(player, id)
             data.Boards += 1
             profile.dirty = true
         end
+    elseif Config.item(id) then
+        local item, kind = Config.item(id)
+        if not item.Creator and not data.Owned[id] and data.Coins >= item.Price then
+            data.Coins -= item.Price
+            data.Owned[id] = true
+            data[kind] = id
+            profile.dirty = true
+        end
     else
         for _, power in Config.POWERS do
             if power.Id == id and data.Levels[id] < Config.MAX_LEVEL then
@@ -283,6 +335,21 @@ buy.OnServerInvoke = function(player, id)
     return data
 end
 
+-- Met un accessoire deja achete ; remettre la meme cape l'enleve
+equip.OnServerInvoke = function(player, id)
+    local profile = profiles[player]
+    if not profile then
+        return nil
+    end
+    local data = profile.data
+    local item, kind = Config.item(id)
+    if item and data.Owned[id] then
+        data[kind] = if kind == "Cape" and data.Cape == id then "" else id
+        profile.dirty = true
+    end
+    return data
+end
+
 -- Classement mondial, relu au plus une fois par minute
 local cache, cacheTime, names = {}, -math.huge, {}
 getBoard.OnServerInvoke = function()
@@ -295,7 +362,7 @@ getBoard.OnServerInvoke = function()
                     local found, name = pcall(Players.GetNameFromUserIdAsync, Players, tonumber(entry.key))
                     names[entry.key] = found and name or nil
                 end
-                table.insert(list, { Name = names[entry.key] or "???", Score = entry.value })
+                table.insert(list, { Name = names[entry.key] or "???", Score = entry.value, Creator = game.CreatorType == Enum.CreatorType.User and tonumber(entry.key) == game.CreatorId })
             end
             cache = list
         end)

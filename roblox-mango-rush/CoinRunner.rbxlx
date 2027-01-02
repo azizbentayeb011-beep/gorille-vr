@@ -76,6 +76,37 @@ Config.POWERS = {
 Config.MAX_LEVEL = 5
 Config.SLOW_FACTOR = 0.65 -- vitesse pendant le bonus Ralenti
 
+-- Accessoires de la boutique. Colors : couleurs du dessin dans la boutique.
+Config.CAPES = {
+    { Id = "createur", Name = "Cape Creator", Price = 0, Creator = true, Colors = { "#18141e", "#ffc43c" } },
+    { Id = "noire", Name = "Cape noire", Price = 300, Colors = { "#2c2c32", "#101014" } },
+    { Id = "rouge", Name = "Cape rouge", Price = 300, Colors = { "#c81a22", "#6e0812" } },
+    { Id = "camo", Name = "Cape camo", Price = 600, Colors = { "#70744a", "#343a24" } },
+    { Id = "royale", Name = "Cape royale", Price = 900, Colors = { "#7a143c", "#f0ece2" } },
+    { Id = "flammes", Name = "Cape en feu", Price = 1200, Colors = { "#1e0e0e", "#ff8214" } },
+    { Id = "galaxie", Name = "Cape galaxie", Price = 2000, Colors = { "#181450", "#be46d2" } },
+}
+Config.SKINS = {
+    { Id = "ninja", Name = "Ninja", Price = 0, Colors = { "#28282e", "#141418" } },
+    { Id = "street", Name = "Street rouge", Price = 400, Colors = { "#ce1e26", "#1e1e24" } },
+    { Id = "casual", Name = "Casual", Price = 500, Colors = { "#c4c6cc", "#3a5482" } },
+    { Id = "soldat", Name = "Soldat", Price = 800, Colors = { "#70744a", "#343a24" } },
+    { Id = "galaxie-skin", Name = "Galaxie", Price = 1500, Colors = { "#301e82", "#c850d2" } },
+    { Id = "or", Name = "Tout en or", Price = 3000, Colors = { "#ffd65a", "#be7c14" } },
+}
+
+-- Cherche un accessoire : renvoie l'objet et son type ("Cape" ou "Skin")
+function Config.item(id)
+    for kind, list in { Cape = Config.CAPES, Skin = Config.SKINS } do
+        for _, item in list do
+            if item.Id == id then
+                return item, kind
+            end
+        end
+    end
+    return nil
+end
+
 -- Le but : esquiver les pieces. Le temps tenu rapporte de quoi acheter en boutique.
 Config.COINS_PER_SECOND = 5
 
@@ -637,6 +668,7 @@ return Sim
 ]]
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local DataStoreService = game:GetService("DataStoreService")
 
 local Config = require(ReplicatedStorage:WaitForChild("CoinRunner"):WaitForChild("Config"))
@@ -662,6 +694,7 @@ end
 
 local getState = remote("RemoteFunction", "GetState")
 local buy = remote("RemoteFunction", "Buy")
+local equip = remote("RemoteFunction", "Equip")
 local endRun = remote("RemoteFunction", "EndRun")
 local getBoard = remote("RemoteFunction", "GetLeaderboard")
 local startRun = remote("RemoteEvent", "StartRun")
@@ -676,7 +709,7 @@ local function newData()
     for _, power in Config.POWERS do
         levels[power.Id] = 0
     end
-    return { Coins = 0, BestTime = 0, Boards = Config.START_BOARDS, Levels = levels, Intro = false }
+    return { Coins = 0, BestTime = 0, Boards = Config.START_BOARDS, Levels = levels, Intro = false, Owned = { ninja = true }, Skin = "ninja" }
 end
 
 -- anciens noms des bonus dans les sauvegardes
@@ -689,12 +722,53 @@ local function readSave(saved)
         data.BestTime = tonumber(saved.BestTime) or data.BestTime
         data.Boards = tonumber(saved.Boards) or data.Boards
         data.Intro = saved.Intro == true
+        for id, owned in if type(saved.Owned) == "table" then saved.Owned else {} do
+            local item = Config.item(id)
+            if owned == true and item and not item.Creator then
+                data.Owned[id] = true
+            end
+        end
+        for _, kind in { "Cape", "Skin" } do
+            local _, found = Config.item(saved[kind])
+            if found == kind or (kind == "Cape" and saved.Cape == "") then
+                data[kind] = saved[kind]
+            end
+        end
         for id in data.Levels do
             local levels = saved.Levels or {}
             data.Levels[id] = math.clamp(tonumber(levels[id] or levels[OLD_IDS[id]]) or 0, 0, Config.MAX_LEVEL)
         end
     end
     return data
+end
+
+-- Le createur du jeu : le compte Roblox qui a publie le jeu (ou le chef du groupe).
+-- Dans Studio, avant la publication, c'est toi.
+local function isCreator(player)
+    if game.CreatorId == 0 then
+        return RunService:IsStudio()
+    elseif game.CreatorType == Enum.CreatorType.Group then
+        local ok, rank = pcall(player.GetRankInGroup, player, game.CreatorId)
+        return ok and rank == 255
+    end
+    return player.UserId == game.CreatorId
+end
+
+-- La cape speciale n'est qu'a lui ; elle est mise d'office la premiere fois
+local function giveCreatorItems(player, data)
+    data.Creator = isCreator(player)
+    if data.Creator then
+        data.Owned.createur = true
+        data.Cape = data.Cape or "createur"
+    elseif data.Cape == "createur" then
+        data.Cape = ""
+    end
+    if data.Cape ~= "" and not data.Owned[data.Cape or ""] then
+        data.Cape = ""
+    end
+    if not data.Owned[data.Skin] then
+        data.Skin = "ninja"
+    end
 end
 
 local saving = 0 -- sauvegardes en cours
@@ -787,6 +861,7 @@ local function onPlayer(player)
     end
     -- si le chargement a echoue, on n'ecrase surtout pas l'ancienne sauvegarde
     local profile = { data = readSave(ok and saved or nil), canSave = ok, dirty = false }
+    giveCreatorItems(player, profile.data)
     profiles[player] = profile
     refreshStats(player, profile)
 end
@@ -899,6 +974,14 @@ buy.OnServerInvoke = function(player, id)
             data.Boards += 1
             profile.dirty = true
         end
+    elseif Config.item(id) then
+        local item, kind = Config.item(id)
+        if not item.Creator and not data.Owned[id] and data.Coins >= item.Price then
+            data.Coins -= item.Price
+            data.Owned[id] = true
+            data[kind] = id
+            profile.dirty = true
+        end
     else
         for _, power in Config.POWERS do
             if power.Id == id and data.Levels[id] < Config.MAX_LEVEL then
@@ -915,6 +998,21 @@ buy.OnServerInvoke = function(player, id)
     return data
 end
 
+-- Met un accessoire deja achete ; remettre la meme cape l'enleve
+equip.OnServerInvoke = function(player, id)
+    local profile = profiles[player]
+    if not profile then
+        return nil
+    end
+    local data = profile.data
+    local item, kind = Config.item(id)
+    if item and data.Owned[id] then
+        data[kind] = if kind == "Cape" and data.Cape == id then "" else id
+        profile.dirty = true
+    end
+    return data
+end
+
 -- Classement mondial, relu au plus une fois par minute
 local cache, cacheTime, names = {}, -math.huge, {}
 getBoard.OnServerInvoke = function()
@@ -927,7 +1025,7 @@ getBoard.OnServerInvoke = function()
                     local found, name = pcall(Players.GetNameFromUserIdAsync, Players, tonumber(entry.key))
                     names[entry.key] = found and name or nil
                 end
-                table.insert(list, { Name = names[entry.key] or "???", Score = entry.value })
+                table.insert(list, { Name = names[entry.key] or "???", Score = entry.value, Creator = game.CreatorType == Enum.CreatorType.User and tonumber(entry.key) == game.CreatorId })
             end
             cache = list
         end)
@@ -1006,9 +1104,9 @@ local runner = Runner.new(world.folder)
 local sounds = {}
 for name, info in {
     coin = { "rbxasset://sounds/electronicpingshort.wav", 0.9 },
-    land = { "rbxasset://sounds/action_jump_land.mp3", 0.6 },
+    land = { "rbxasset://sounds/action_jump_land.mp3", 0.2 },
     steps = { "rbxasset://sounds/action_footsteps_plastic.mp3", 0.65 },
-    jump = { "rbxasset://sounds/action_jump.mp3", 0.9 },
+    jump = { "rbxasset://sounds/action_jump.mp3", 0.3 },
     roll = { "rbxasset://sounds/swoosh.wav", 0.4 },
     power = { "rbxasset://sounds/electronicpingshort.wav", 0.6 },
     hit = { "rbxasset://sounds/collide.wav", 0.8 },
@@ -1027,7 +1125,7 @@ for name, ids in Config.SOUND_IDS do
     custom[name] = {}
     for _, id in ids do
         local sound = Instance.new("Sound")
-        sound.SoundId, sound.Volume = "rbxassetid://" .. id, if name == "steps" or name == "roof" then 0.6 else 0.9
+        sound.SoundId, sound.Volume = "rbxassetid://" .. id, if name == "steps" or name == "roof" then 0.42 else 0.5
         sound.Parent = SoundService
         table.insert(custom[name], sound)
     end
@@ -1053,10 +1151,18 @@ end
 
 -- ===== Deroulement =====
 
+-- La tenue choisie, ou celle qu'on essaie dans la boutique
+local tried = {}
+local function dress()
+    runner:wear(tried.Skin or state.Skin or "ninja", tried.Cape or state.Cape or "")
+end
+
 local function setState(data)
     if data then
         state = data
         hud:setState(state)
+        runner:setCreator(state.Creator == true)
+        dress()
     end
 end
 
@@ -1175,6 +1281,21 @@ hud = Hud.new(player:WaitForChild("PlayerGui"), Config, {
                 playSound("power", 1.3)
             end
             buying = false
+        end
+    end,
+    equip = function(id)
+        if not buying then
+            buying = true
+            tried = {}
+            setState(remotes.Equip:InvokeServer(id))
+            buying = false
+        end
+    end,
+    try = function(kind, id)
+        tried = if kind then { [kind] = id } else {}
+        dress()
+        if kind == "Cape" then
+            runner.human.gust = 1
         end
     end,
     leaderboard = function()
@@ -1363,6 +1484,11 @@ local function updateCamera(dt)
     if mode == "menu" then
         camera.FieldOfView = if portrait then 70 else 50
         camHeight, camX = 0, 0
+        if hud:trying() then -- le personnage a cote de la fenetre
+            local side = if portrait then 0 else 3.6 * math.min(1.3, camera.ViewportSize.X / camera.ViewportSize.Y / 1.78)
+            camera.CFrame = CFrame.lookAt(Vector3.new(side, 3.6, z + (if portrait then 12.5 else 9.5)), Vector3.new(side, if portrait then -1.7 else 1.9, z))
+            return
+        end
         local angle = math.sin(os.clock() * 0.4) * 0.35
         local eye = Vector3.new(math.sin(angle) * 14, 4.2, z + math.cos(angle) * 14)
         camera.CFrame = CFrame.lookAt(eye, Vector3.new(0, 2, z))
@@ -1383,6 +1509,7 @@ local function updateCamera(dt)
 end
 
 local lastStride = 0
+local showYaw = math.pi -- le personnage se tourne pour montrer sa cape
 local INTRO_SOUNDS = {
     ting = { "coin", 1.4 }, wave = { "roll", 0.4 }, start = { "roll", 1.2 }, title = { "hit", 0.7 },
 }
@@ -1406,7 +1533,10 @@ RunService:BindToRenderStep("CoinRunner", Enum.RenderPriority.Camera.Value + 1, 
     end
     local step = if intro then intro.step else dt -- ralenti du film
     world:update(step, mode == "pause")
-    runner:update(step, sim, world:toWorld(sim.viewZ), if intro and intro.still then "menu" else mode, intro and intro.yaw)
+    local sway = math.sin(os.clock() * 0.8)
+    local wanted = if hud:trying() == "Cape" then 0.55 + 0.35 * sway elseif hud:trying() then math.pi + 0.5 * sway else math.pi
+    showYaw += (wanted - showYaw) * (1 - math.exp(-dt * 5))
+    runner:update(step, sim, world:toWorld(sim.viewZ), if intro and intro.still then "menu" else mode, if intro then intro.yaw elseif mode == "menu" then showYaw else nil)
     local running = (mode == "run" or (intro and not intro.still)) and sim.grounded and not sim.dead and sim.roll <= 0 and sim.board <= 0
     if #custom.steps > 0 then -- un son par pas : le pied touche juste avant que les jambes se croisent
         local stride = math.floor((runner.moves.phase + 0.5) / math.pi)
@@ -1872,6 +2002,15 @@ function Body.build(look)
     local pieces = {}
     local function add(mesh)
         computeNormals(mesh)
+        if look.paint and mesh.material == M.Fabric and mesh.name ~= "Hair" and mesh.name ~= "Fringe" and mesh.name ~= "Mask" then
+            for i, color in mesh.colors do
+                mesh.colors[i] = look.paint(mesh.verts[i], color)
+            end
+            for _, b in mesh.blobs do
+                b.color = look.paint(b.cf.Position, b.color)
+            end
+        end
+        mesh.material = look.material or mesh.material
         table.insert(pieces, mesh)
         return mesh
     end
@@ -2055,6 +2194,90 @@ function Body.build(look)
         end
         add(foot)
     end
+    return pieces
+end
+
+-- ===== Cape =====
+-- Un tissu fait de bandes horizontales articulees ("cape1" en haut) : Human les
+-- fait onduler. Chaque bande part de son bord haut, -Y vers le bas, +Z = dehors.
+Body.CAPE_BANDS = 12
+Body.CAPE_LENGTH = 3
+function Body.buildCape(style)
+    girth = 1
+    local bands, sub, columns = Body.CAPE_BANDS, 4, 44
+    local rows = bands * sub
+    local seg = (columns + 1) * 2
+    -- le tissu entier, a plat, pour des ombres continues d'une bande a l'autre
+    local cloth = newMesh("Cape", "cape", Enum.Material.Fabric)
+    for r = 0, rows do
+        local v = r / rows
+        local y = -v * Body.CAPE_LENGTH
+        local half = 0.74 + 0.46 * v ^ 0.8
+        for s = 0, seg - 1 do
+            local inside = s > columns
+            local u = if inside then (s - columns - 1) / columns * 2 - 1 else 1 - s / columns * 2
+            local wave = math.cos(u * 15 + 0.9 * math.sin(u * 4 + 1) + 0.5 * v)
+            local depth = (0.025 + 0.085 * v) * wave - 0.1 * u * u * (1 - v) ^ 2
+            table.insert(cloth.verts, V(u * half, y, depth - (if inside then 0.03 else 0)))
+            local color = if inside then style.lining else style.paint(u, v, u * half, y)
+            table.insert(cloth.colors, shade(color, 0.9 + (if inside then -0.16 else 0.16) * wave))
+        end
+    end
+    stitch(cloth, 1, rows + 1, seg)
+    computeNormals(cloth)
+
+    local pieces = {}
+    for band = 1, bands do
+        local piece = newMesh("Cape" .. band, "cape" .. band, Enum.Material.Fabric)
+        piece.normals = {}
+        local drop = V(0, (band - 1) / bands * Body.CAPE_LENGTH, 0)
+        local from = (band - 1) * sub * seg
+        for i = from + 1, from + (sub + 1) * seg do
+            -- le bas de la bande passe un peu sous la suivante : aucun trou a la pliure
+            local under = if band < bands and i > from + sub * seg then V(0, -0.035, -0.008) else Vector3.zero
+            table.insert(piece.verts, cloth.verts[i] + drop + under)
+            table.insert(piece.normals, cloth.normals[i])
+            table.insert(piece.colors, cloth.colors[i])
+        end
+        stitch(piece, 1, sub + 1, seg)
+        local v = (band - 0.5) / bands
+        table.insert(piece.blobs, {
+            cf = CFrame.new(0, -Body.CAPE_LENGTH / bands / 2, 0),
+            size = V(1.5 + 0.9 * v, 0.42, 0.12), color = style.paint(0.3, v, 0.3, -v * Body.CAPE_LENGTH),
+        })
+        table.insert(pieces, piece)
+    end
+
+    -- col roule autour des epaules, deux attaches devant
+    local collar = newMesh("CapeCollar", "spine", Enum.Material.Fabric)
+    local around, tube = 48, 12
+    for i = 0, around do
+        local a = i / around * TAU
+        local out = V(math.cos(a), 0, math.sin(a))
+        local fold = 1 + 0.14 * math.sin(a * 11 + 2 * math.sin(a * 3))
+        for s = 0, tube - 1 do
+            local b = s / tube * TAU
+            local center = V(out.X * 0.64, 1.5 + 0.06 * out.Z, out.Z * 0.47 + 0.1)
+            table.insert(collar.verts, center + out * (math.cos(b) * 0.13 * fold) + V(0, math.sin(b) * 0.13 * fold, 0))
+            table.insert(collar.colors, shade(style.paint(0.5, 0.12, 0.35, -0.36), 0.75 + 0.3 * fold - 0.1))
+        end
+        if i % 4 == 0 then
+            table.insert(collar.blobs, { cf = CFrame.new(out.X * 0.64, 1.5, out.Z * 0.47 + 0.1), size = V(0.3, 0.26, 0.3), color = style.paint(0.5, 0.12, 0.35, -0.36) })
+        end
+    end
+    stitch(collar, 1, around + 1, tube)
+    computeNormals(collar)
+    table.insert(pieces, collar)
+    local clasp = newMesh("CapeClasp", "spine", Enum.Material.Metal)
+    for side = -1, 1, 2 do
+        loft(clasp, { { 0.03, 0.07, 0.07 }, { 0, 0.1, 0.1 }, { -0.03, 0.07, 0.07 } }, {
+            seg = 16, sub = 2, cf = CFrame.new(side * 0.3, 1.46, -0.45) * CFrame.Angles(math.pi / 2, 0, 0), color = function()
+                return style.trim
+            end,
+        })
+    end
+    computeNormals(clasp)
+    table.insert(pieces, clasp)
     return pieces
 end
 
@@ -2246,7 +2469,7 @@ function Hud.format(n)
     return result
 end
 
--- actions : play, menu, pause, resume, buy(id), leaderboard() -> liste
+-- actions : play, menu, pause, resume, buy(id), equip(id), try(type, id), leaderboard() -> liste
 function Hud.new(playerGui, config, actions)
     local self = setmetatable({}, Hud)
     self.cfg, self.actions = config, actions
@@ -2420,6 +2643,7 @@ function Hud:buildMenu()
     self.startScale = make("UIScale", {}, start.hit)
     button(bottom, "Boutique", 30, UDim2.fromOffset(222, 72), UDim2.fromOffset(0, 118), ORANGE, function()
         self:show("shop")
+        self:openTab("Bonus")
     end)
     button(bottom, "Classement", 30, UDim2.fromOffset(222, 72), UDim2.fromOffset(238, 118), BLUE, function()
         self:show("board")
@@ -2428,12 +2652,22 @@ function Hud:buildMenu()
     self.popups.menu = titlePop
 end
 
+-- Trois onglets : bonus, capes, skins. Une cape ou un skin s'essaie avant d'acheter.
 function Hud:buildShop()
     local f = self:panel("shop", "Boutique", 540, ORANGE)
-    self.shopCoins = counter(f, UDim2.fromOffset(180, 42), UDim2.new(0.5, 0, 0, 50), Vector2.new(0.5, 0))
+    self.shop = f
+    self.tabs, self.pages = {}, {}
+    for i, tab in { { "Bonus", "Bonus" }, { "Cape", "Capes" }, { "Skin", "Skins" } } do
+        local id = tab[1]
+        self.tabs[id] = button(f, tab[2], 24, UDim2.fromOffset(146, 50), UDim2.fromOffset(20 + (i - 1) * 157, 44), GREY, function()
+            self:openTab(id)
+        end)
+        self.pages[id] = frame(f, UDim2.fromOffset(460, 356), UDim2.fromOffset(20, 106))
+    end
+
     self.shopRows = {}
     local function row(i, id, icon, name, desc)
-        local r = card(f, UDim2.fromOffset(460, 62), UDim2.fromOffset(20, 104 + (i - 1) * 72), nil, ROW, 16, 3)
+        local r = card(self.pages.Bonus, UDim2.fromOffset(460, 62), UDim2.fromOffset(0, (i - 1) * 70), nil, ROW, 16, 3)
         local badge = card(r, UDim2.fromOffset(48, 48), UDim2.fromOffset(8, 7), nil, PINK, 14, 3)
         label(badge, icon, 29, UDim2.fromScale(1, 1), UDim2.new())
         label(r, name, 23, UDim2.fromOffset(250, 28), UDim2.fromOffset(66, 5), WHITE, Enum.TextXAlignment.Left)
@@ -2448,9 +2682,103 @@ function Hud:buildShop()
         row(i, power.Id, power.Icon, power.Name, power.Desc)
     end
     row(#self.cfg.POWERS + 1, "board", "🛹", "Skate", "Te protège une fois")
-    button(f, "Retour", 27, UDim2.fromOffset(240, 58), UDim2.fromOffset(130, 468), RED, function()
+
+    -- capes et skins : une grille de cartes et un gros bouton
+    self.itemCards, self.picked, self.itemButton = {}, {}, {}
+    for kind, list in { Cape = self.cfg.CAPES, Skin = self.cfg.SKINS } do
+        local page = self.pages[kind]
+        for _, item in list do
+            local hit = make("TextButton", { Text = item.Name, TextTransparency = 1, Size = UDim2.fromOffset(146, 84), BackgroundTransparency = 1, AutoButtonColor = false }, page)
+            local box = card(hit, UDim2.fromScale(1, 1), UDim2.new(), nil, ROW, 14, 3)
+            local swatch = card(box, UDim2.fromOffset(130, 28), UDim2.fromOffset(8, 8), nil, WHITE, 9, 2)
+            gradient(swatch, Color3.fromHex(item.Colors[1]), Color3.fromHex(item.Colors[2]), 0)
+            label(box, item.Name, 18, UDim2.fromOffset(146, 22), UDim2.fromOffset(0, 37))
+            local note = label(box, "", 17, UDim2.fromOffset(146, 20), UDim2.fromOffset(0, 60), YELLOW)
+            hit.Activated:Connect(function()
+                self.picked[kind] = item.Id
+                self:drawItems()
+                self.actions.try(kind, item.Id)
+            end)
+            self.itemCards[item.Id] = { hit = hit, box = box, note = note }
+        end
+        self.itemButton[kind] = button(page, "", 27, UDim2.fromOffset(460, 62), UDim2.fromOffset(0, 290), GREEN, function()
+            local id, data = self.picked[kind], self.data
+            if not id then
+                return
+            elseif not data.Owned[id] then
+                self.actions.buy(id)
+            elseif kind == "Cape" or data.Skin ~= id then
+                self.actions.equip(id)
+            end
+        end)
+    end
+    self.shopCoins = counter(f, UDim2.fromOffset(190, 46), UDim2.fromOffset(20, 474))
+    button(f, "Retour", 27, UDim2.fromOffset(240, 58), UDim2.fromOffset(240, 468), RED, function()
         self:show("menu")
     end)
+end
+
+function Hud:openTab(id)
+    self.tab = id
+    for name, page in self.pages do
+        page.Visible = name == id
+        self.tabs[name].paint(if name == id then ORANGE else GREY)
+    end
+    -- la fenetre se pousse pour laisser voir le personnage
+    local size = self.gui.AbsoluteSize
+    if id == "Bonus" then
+        self.shop.AnchorPoint, self.shop.Position = Vector2.new(0.5, 0.5), UDim2.new(0.5, 0, 0.5, 16)
+    elseif size.Y > size.X then
+        self.shop.AnchorPoint, self.shop.Position = Vector2.new(0.5, 1), UDim2.new(0.5, 0, 1, -18)
+    else
+        self.shop.AnchorPoint, self.shop.Position = Vector2.new(1, 0.5), UDim2.new(1, -24, 0.5, 16)
+    end
+    if id ~= "Bonus" then
+        local worn = self.data and self.data[id]
+        self.picked[id] = if worn and worn ~= "" then worn else nil
+        self:drawItems()
+    end
+    self.actions.try(nil)
+end
+
+-- "Cape" ou "Skin" quand on essaie des accessoires, sinon nil
+function Hud:trying()
+    return if self.screens.shop.Visible and self.tab ~= "Bonus" then self.tab else nil
+end
+
+function Hud:drawItems()
+    local data = self.data
+    if not (data and data.Owned) then
+        return
+    end
+    for kind, list in { Cape = self.cfg.CAPES, Skin = self.cfg.SKINS } do
+        local place = 0
+        for _, item in list do
+            local view = self.itemCards[item.Id]
+            view.hit.Visible = not item.Creator or data.Creator == true
+            if view.hit.Visible then
+                view.hit.Position = UDim2.fromOffset(place % 3 * 157, place // 3 * 95)
+                place += 1
+            end
+            view.note.Text = if data[kind] == item.Id then "Sur toi" elseif data.Owned[item.Id] then "À toi" else Hud.format(item.Price)
+            view.box.BackgroundColor3 = if self.picked[kind] == item.Id then ORANGE else ROW
+        end
+        local b, id = self.itemButton[kind], self.picked[kind]
+        local item = id and self.cfg.item(id)
+        if not item then
+            b.setText("Choisis une " .. (if kind == "Cape" then "cape" else "tenue"))
+            b.paint(GREY)
+        elseif not data.Owned[id] then
+            b.setText("Acheter : " .. Hud.format(item.Price))
+            b.paint(if data.Coins >= item.Price then GREEN else GREY)
+        elseif data[kind] ~= id then
+            b.setText("Mettre")
+            b.paint(GREEN)
+        else
+            b.setText(if kind == "Cape" then "Enlever" else "Sur toi")
+            b.paint(if kind == "Cape" then RED else YELLOW)
+        end
+    end
 end
 
 function Hud:buildBoard()
@@ -2477,7 +2805,7 @@ function Hud:loadBoard()
     local list = self.actions.leaderboard()
     for i, line in self.boardLines do
         local entry = list[i]
-        line.name.Text = if entry then entry.Name elseif i == 1 then "Pas encore de record" else ""
+        line.name.Text = if entry then (if entry.Creator then "👑 " else "") .. entry.Name elseif i == 1 then "Pas encore de record" else ""
         line.score.Text = if entry then self.cfg.formatTime(entry.Score) else ""
     end
 end
@@ -2527,6 +2855,9 @@ function Hud:updateIntro(film)
 end
 
 function Hud:show(name)
+    if self.screens.shop.Visible and name ~= "shop" then
+        self.actions.try(nil) -- remet la tenue choisie
+    end
     for id, screen in self.screens do
         screen.Visible = id == name or (id == "run" and (name == "pause"))
     end
@@ -2549,6 +2880,8 @@ function Hud:setRecord(isRecord, best)
 end
 
 function Hud:setState(data)
+    self.data = data
+    self:drawItems()
     self.wallet.Text = Hud.format(data.Coins)
     self.bestTime = data.BestTime
     self.best.Text = if data.BestTime > 0 then self.cfg.formatTime(data.BestTime) else "-"
@@ -2642,17 +2975,27 @@ function Human.new(look, parent)
     self.girth = (look.girth or 1) * (look.shoulders or 1)
     self.sole = 0.31
     self.scale = look.scale or 1
-    local scale, headScale = self.scale, (look.scale or 1) * (look.headSize or 1)
+    self.body, self.cape = {}, {}
+    self.version = { body = 0, cape = 0 }
+    self.bands, self.wind, self.gust = table.create(Body.CAPE_BANDS, 0.15), 0, 0
+    self:setLook(look)
+    return self
+end
 
-    local function add(p, bone, offset)
-        prepare(p)
-        p.Parent = self.folder
-        table.insert(self.items, { part = p, bone = bone, offset = offset })
-    end
+-- Construit des morceaux en arriere-plan, puis remplace les anciens d'un coup.
+-- slot : "body" ou "cape"
+function Human:swap(slot, makePieces, scaleOf, after)
+    self.version[slot] += 1
+    local version = self.version[slot]
     task.spawn(function()
+        local list = {}
+        local function add(p, bone, offset)
+            prepare(p)
+            table.insert(list, { part = p, bone = bone, offset = offset })
+        end
         local useMesh = true
-        for _, piece in Body.build(look) do
-            local size = if piece.bone == "head" then headScale else scale
+        for _, piece in makePieces() do
+            local size = scaleOf(piece)
             local p, offset
             if useMesh then
                 p, offset = meshPart(piece, size)
@@ -2675,7 +3018,39 @@ function Human.new(look, parent)
             end
             task.wait() -- etale le travail sur plusieurs images
         end
-        self.ready = true
+        if after then
+            after(add)
+        end
+        if version ~= self.version[slot] then -- une autre tenue a ete choisie entre-temps
+            for _, item in list do
+                item.part:Destroy()
+            end
+            return
+        end
+        for _, item in self[slot] do
+            item.part:Destroy()
+        end
+        self[slot] = list
+        self.items = table.clone(self.body)
+        table.move(self.cape, 1, #self.cape, #self.items + 1, self.items)
+        for _, item in list do
+            item.part.Parent = self.folder
+        end
+        self.faded, self.capeHidden = nil, nil
+        if slot == "body" then
+            self.ready = true
+        end
+    end)
+end
+
+-- Change de tenue (meme taille et meme corpulence)
+function Human:setLook(look)
+    local headScale = self.scale * (look.headSize or 1)
+    self:swap("body", function()
+        return Body.build(look)
+    end, function(piece)
+        return if piece.bone == "head" then headScale else self.scale
+    end, function(add)
         -- yeux
         for side = -1, 1, 2 do
             for _, eye in {
@@ -2692,7 +3067,32 @@ function Human.new(look, parent)
             end
         end
     end)
-    return self
+end
+
+-- Met une cape (voir Looks.capes), ou l'enleve avec nil
+function Human:setCape(style)
+    self:swap("cape", function()
+        return if style then Body.buildCape(style) else {}
+    end, function()
+        return self.scale
+    end)
+end
+
+-- Fait vivre la cape. speed : vent de face (0 a 1) ; rise : vitesse verticale
+function Human:updateCape(dt, speed, rise)
+    self.wind += (speed - self.wind) * (1 - math.exp(-dt * 5))
+    self.gust = math.max(0, self.gust - dt * 0.9)
+    local wind = math.min(1, self.wind + self.gust * 0.7)
+    self.capeTime = (self.capeTime or 0) + dt * (2.4 + 9 * wind)
+    -- elle se souleve quand on retombe, se plaque quand on monte
+    local lift = math.clamp(-rise * 0.018, -0.3, 0.9)
+    local n = #self.bands
+    for i = 1, n do
+        local f = i / n
+        local wave = (0.035 + 0.15 * wind) * f * (math.sin(self.capeTime - f * 5) + 0.4 * math.sin(self.capeTime * 1.7 - f * 9))
+        local target = (0.1 + 0.95 * wind + lift) * (0.6 + 0.45 * f) + wave
+        self.bands[i] += (target - self.bands[i]) * (1 - math.exp(-dt * (20 - 9 * f))) -- le bas suit en retard
+    end
 end
 
 -- ===== Poses =====
@@ -2809,6 +3209,23 @@ function Human:place(base, fixedHeight, float)
         b["fore" .. side] = b["arm" .. side] * CFrame.new(0, -0.98, 0) * CFrame.Angles(p["elbow" .. side], 0, 0)
         b["hand" .. side] = b["fore" .. side] * CFrame.new(0, -0.95, 0)
     end
+    if #self.cape > 0 then
+        -- la cape pend des epaules, contre le dos au moins, et jamais sous le sol
+        local long = Body.CAPE_LENGTH / #self.bands
+        local at = (b.spine * CFrame.new(0, 1.42, 0.7)).Position
+        local back = -(p.pitch + p.spine) + 0.04
+        local facing = (p.yaw + p.twist) * (1 - 0.75 * math.min(1, self.wind)) -- le vent la ramene dans l'axe
+        for i, angle in self.bands do
+            local f = i / #self.bands
+            angle = math.max(angle, back * (1 - 0.4 * f))
+            local room = (at.Y - 0.1) / long
+            if room < 1 then
+                angle = math.max(angle, math.acos(math.clamp(room, -0.5, 1)))
+            end
+            b["cape" .. i] = CFrame.new(at) * CFrame.Angles(0, facing, 0) * CFrame.Angles(-angle, 0, 0)
+            at = (b["cape" .. i] * CFrame.new(0, -long, 0)).Position
+        end
+    end
     -- le squelette est calcule a taille adulte, puis reduit
     for name, cf in b do
         self.bones[name] = base * (cf.Rotation + cf.Position * self.scale)
@@ -2825,6 +3242,16 @@ function Human:setFaded(faded)
         self.faded = faded
         for _, item in self.items do
             item.part.LocalTransparencyModifier = if faded then 0.6 else 0
+        end
+        self.capeHidden = nil
+    end
+end
+
+function Human:hideCape(hidden)
+    if hidden ~= self.capeHidden then
+        self.capeHidden = hidden
+        for _, item in self.cape do
+            item.part.LocalTransparencyModifier = if hidden then 1 elseif self.faded then 0.6 else 0
         end
     end
 end
@@ -2996,6 +3423,180 @@ return Intro
         </Item>
         <Item class="ModuleScript" referent="15">
           <Properties>
+            <string name="Name">Looks</string>
+            <string name="Source"><![CDATA[--[[
+    COIN RUNNER - tenues et capes
+    Couleurs et motifs de chaque skin et de chaque cape de la boutique.
+    Les prix et les noms sont dans Config (CAPES et SKINS).
+]]
+local C = Color3.fromRGB
+local Looks = {}
+
+local function smooth(a, b, x)
+    local t = math.clamp((x - a) / (b - a), 0, 1)
+    return t * t * (3 - 2 * t)
+end
+
+local function shade(color, k)
+    return Color3.new(math.clamp(color.R * k, 0, 1), math.clamp(color.G * k, 0, 1), math.clamp(color.B * k, 0, 1))
+end
+
+-- ===== Motifs : position 3D -> couleur =====
+local function camo(x, y, z)
+    local a = math.noise(x * 2.1, y * 1.7, z * 2.1 + 3)
+    local b = math.noise(x * 2.6 + 9, y * 2.2, z * 2.6)
+    local c = math.noise(x * 3.1, y * 2.6 + 5, z * 3.1)
+    local color = C(128, 130, 84)
+    color = color:Lerp(C(78, 90, 50), smooth(0.02, 0.08, a))
+    color = color:Lerp(C(96, 74, 48), smooth(0.14, 0.2, b))
+    return color:Lerp(C(30, 32, 24), smooth(0.24, 0.3, c))
+end
+
+local function galaxy(x, y, z)
+    local a = math.noise(x * 1.1, y * 1.1, z * 1.1) + 0.5 * math.noise(x * 2.7, y * 2.7, z * 2.7)
+    local b = math.noise(x * 1.5 + 7, y * 1.3, z * 1.5)
+    local color = C(14, 10, 44):Lerp(C(72, 34, 190), smooth(-0.25, 0.35, a))
+    color = color:Lerp(C(232, 70, 190), 0.85 * smooth(0.08, 0.45, b))
+    color = color:Lerp(C(40, 190, 255), 0.7 * smooth(0.12, 0.5, -b))
+    return color:Lerp(C(255, 255, 255), smooth(0.4, 0.55, math.noise(x * 9, y * 9, z * 9))) -- etoiles
+end
+
+-- Applique un motif aux tissus gris ; les details colores restent
+local function printed(pattern)
+    return function(p, base)
+        local low, high = math.min(base.R, base.G, base.B), math.max(base.R, base.G, base.B)
+        if high - low > 0.08 then
+            return base
+        end
+        return shade(pattern(p.X, p.Y, p.Z), high * 2)
+    end
+end
+
+-- ===== Skins =====
+-- un adolescent streetwear : sweat oversize, cargo, grosses baskets,
+-- capuche, casque, masque et meche. Tous les skins ont la meme forme.
+local BASE = {
+    scale = 0.72, girth = 1.26, shoulders = 1.1, headSize = 1.24, young = true, hood = true, cargo = true,
+    topWide = 1.14, pantsWide = 1.08, shoeSize = 1.28,
+    skin = C(208, 156, 124), hair = C(40, 28, 22), eyes = C(84, 58, 38),
+    -- tenue full noir : seuls de petits ecarts de noir dessinent les details
+    top = C(24, 24, 28), topDark = C(13, 13, 16), yoke = C(15, 15, 18), accent = C(58, 59, 67),
+    fringe = C(206, 210, 222), mask = C(20, 20, 24),
+    metal = C(62, 64, 72), cord = C(50, 51, 58),
+    pants = C(20, 20, 24), pantsWorn = C(34, 35, 40),
+    shoe = C(22, 22, 25), sole = C(40, 41, 47),
+}
+
+local function skin(changes)
+    return setmetatable(changes, { __index = BASE })
+end
+
+Looks.skins = {
+    ninja = BASE,
+    street = skin({
+        top = C(176, 22, 30), topDark = C(26, 26, 30), yoke = C(24, 24, 28), accent = C(236, 236, 240),
+        fringe = C(44, 32, 28), metal = C(200, 30, 38), cord = C(236, 236, 240),
+        shoe = C(176, 22, 30), sole = C(238, 238, 242),
+    }),
+    casual = skin({
+        top = C(176, 179, 186), topDark = C(132, 135, 143), yoke = C(228, 229, 234), accent = C(36, 110, 214),
+        fringe = C(120, 74, 38), hair = C(92, 56, 30), mask = C(36, 110, 214), metal = C(230, 232, 238), cord = C(240, 240, 244),
+        pants = C(48, 70, 114), pantsWorn = C(112, 140, 186), shoe = C(234, 235, 240), sole = C(200, 202, 208),
+    }),
+    soldat = skin({
+        top = C(128, 128, 128), topDark = C(96, 96, 96), yoke = C(112, 112, 112), accent = C(170, 132, 72),
+        fringe = C(64, 44, 30), mask = C(44, 48, 32), metal = C(92, 98, 62), cord = C(170, 132, 72),
+        pants = C(122, 122, 122), pantsWorn = C(140, 140, 140), shoe = C(104, 80, 50), sole = C(44, 38, 30),
+        paint = printed(camo),
+    }),
+    ["galaxie-skin"] = skin({
+        top = C(128, 128, 128), topDark = C(84, 84, 84), yoke = C(100, 100, 100), accent = C(70, 220, 255),
+        fringe = C(196, 96, 255), mask = C(44, 22, 104), metal = C(232, 70, 190), cord = C(70, 220, 255),
+        pants = C(104, 104, 104), pantsWorn = C(128, 128, 128), shoe = C(60, 30, 150), sole = C(70, 220, 255),
+        paint = printed(galaxy),
+    }),
+    ["or"] = skin({
+        skin = C(232, 176, 70), hair = C(190, 130, 30), eyes = C(120, 70, 10),
+        top = C(246, 190, 62), topDark = C(186, 126, 26), yoke = C(214, 152, 38), accent = C(255, 232, 150),
+        fringe = C(255, 226, 130), mask = C(206, 144, 34), metal = C(255, 232, 150), cord = C(255, 232, 150),
+        pants = C(226, 166, 46), pantsWorn = C(255, 214, 104), shoe = C(246, 190, 62), sole = C(255, 232, 150),
+        material = Enum.Material.Metal,
+    }),
+}
+
+-- ===== Capes =====
+-- paint(u, v, x, y) : u de -1 (gauche) a 1 (droite), v de 0 (epaules) a 1 (bas)
+local function edge(u, v)
+    return math.min((1 - math.abs(u)) * 1.05, (1 - v) * 3) -- distance au bord du tissu, en studs
+end
+
+-- Couronne : dessin plein de 1 x 0.8, centre en 0
+local function crown(x, y)
+    if y < -0.4 or math.abs(x) > 0.5 then
+        return -1
+    end
+    local top
+    if y < -0.22 then
+        return math.min(y + 0.4, 0.46 - math.abs(x))
+    end
+    local k = math.abs(x)
+    if k < 0.25 then
+        top = 0.42 - k * 2
+    else
+        top = -0.08 + (k - 0.25) * 1.7
+    end
+    return math.min((top - y) * 0.45, 0.5 - k)
+end
+
+local GOLD, GOLD2 = C(255, 200, 66), C(196, 132, 24)
+Looks.capes = {
+    noire = { lining = C(30, 30, 36), trim = C(120, 122, 132), paint = function(u, v)
+        return if edge(u, v) < 0.05 then C(70, 71, 80) else C(32, 32, 38)
+    end },
+    rouge = { lining = C(92, 8, 16), trim = GOLD, paint = function(u, v)
+        return if edge(u, v) < 0.05 then C(120, 10, 18) else C(196, 20, 30):Lerp(C(150, 10, 22), v)
+    end },
+    camo = { lining = C(54, 58, 38), trim = C(170, 132, 72), paint = function(u, v, x, y)
+        return if edge(u, v) < 0.05 then C(50, 52, 34) else camo(x, y, 1.7)
+    end },
+    royale = { lining = C(70, 8, 34), trim = GOLD, paint = function(u, v, x, y)
+        local d = edge(u, v)
+        if d < 0.24 then -- hermine : fourrure blanche a taches noires
+            local column = math.floor(y / 0.3)
+            local spot = math.max(math.abs((x / 0.26 + 0.5 * (column % 2)) % 1 - 0.5) * 0.26 / 0.045, math.abs(y / 0.3 % 1 - 0.5) * 0.3 / 0.09)
+            return C(24, 22, 26):Lerp(C(244, 240, 230), smooth(0.7, 1.3, spot))
+        elseif d < 0.31 then
+            return GOLD
+        end
+        return C(140, 16, 58):Lerp(C(96, 8, 40), v)
+    end },
+    flammes = { lining = C(70, 16, 8), trim = C(255, 130, 20), paint = function(_, v, x, y)
+        local tongue = 0.5 + 0.5 * math.sin(x * 9 + 1.5 * math.sin(y * 3)) + 0.8 * math.noise(x * 3.5, y * 1.6, 4)
+        local heat = (v - 0.9) * 1.9 + 0.95 * tongue + 0.25
+        local color = C(20, 18, 22):Lerp(C(190, 24, 12), smooth(0.18, 0.34, heat))
+        color = color:Lerp(C(255, 116, 14), smooth(0.38, 0.6, heat))
+        return color:Lerp(C(255, 226, 84), smooth(0.72, 1, heat))
+    end },
+    galaxie = { lining = C(30, 14, 80), trim = C(70, 220, 255), paint = function(u, v, x, y)
+        return if edge(u, v) < 0.05 then C(70, 220, 255) else galaxy(x, y, 2.3)
+    end },
+    -- reservee au createur du jeu : noire, bordee d'or, couronne dans le dos
+    createur = { lining = C(226, 164, 42), trim = GOLD, paint = function(u, v, x, y)
+        local d = edge(u, v)
+        local gold = math.max(smooth(0.13, 0.1, d), smooth(0.19, 0.205, d) * smooth(0.25, 0.235, d))
+        gold = math.max(gold, smooth(-0.012, 0.02, crown(x / 1.05, (y + 1.3) / 1.05)))
+        -- fines etincelles d'or vers le bas
+        gold = math.max(gold, smooth(0.34, 0.5, math.noise(x * 15, y * 15, 6)) * smooth(0.45, 1, v))
+        return C(20, 17, 26):Lerp(GOLD:Lerp(GOLD2, 0.5 + 0.5 * math.sin(x * 5 + y * 3)), gold)
+    end },
+}
+
+return Looks
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="16">
+          <Properties>
             <string name="Name">Moves</string>
             <string name="Source"><![CDATA[--[[
     COIN RUNNER - style des mouvements
@@ -3136,7 +3737,7 @@ return Moves
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="16">
+        <Item class="ModuleScript" referent="17">
           <Properties>
             <string name="Name">Runner</string>
             <string name="Source"><![CDATA[--[[
@@ -3146,27 +3747,15 @@ return Moves
 local Human = require(script.Parent:WaitForChild("Human"))
 local Body = require(script.Parent:WaitForChild("Body"))
 local Moves = require(script.Parent:WaitForChild("Moves"))
+local Looks = require(script.Parent:WaitForChild("Looks"))
 local Config = require(game:GetService("ReplicatedStorage"):WaitForChild("CoinRunner"):WaitForChild("Config"))
 
 local Runner = {}
 Runner.__index = Runner
 
 local C = Color3.fromRGB
--- Change les couleurs ici pour changer de tenue
-local ORANGE, VIOLET = C(255, 106, 32), C(150, 60, 255)
-local LOOK = {
-    -- un adolescent streetwear : sweat oversize, cargo, grosses baskets,
-    -- capuche, casque, masque noir et meche argentee
-    scale = 0.72, girth = 1.26, shoulders = 1.1, headSize = 1.24, young = true, hood = true, cargo = true,
-    topWide = 1.14, pantsWide = 1.08, shoeSize = 1.28,
-    skin = C(208, 156, 124), hair = C(40, 28, 22), eyes = C(84, 58, 38),
-    -- tenue full noir : seuls de petits ecarts de noir dessinent les details
-    top = C(24, 24, 28), topDark = C(13, 13, 16), yoke = C(15, 15, 18), accent = C(58, 59, 67),
-    fringe = C(206, 210, 222), mask = C(20, 20, 24),
-    metal = C(62, 64, 72), cord = C(50, 51, 58),
-    pants = C(20, 20, 24), pantsWorn = C(34, 35, 40),
-    shoe = C(22, 22, 25), sole = C(40, 41, 47),
-}
+local ORANGE, VIOLET = C(255, 106, 32), C(150, 60, 255) -- skate
+local LOOK = Looks.skins.ninja
 
 local K = LOOK.scale / 0.88 -- le skate et le jetpack suivent la taille du perso
 
@@ -3183,6 +3772,7 @@ function Runner.new(parent)
     self.parent = parent
     self.moves = Moves.new()
     self.human = Human.new(LOOK, parent)
+    self.skin, self.capeId = "ninja", ""
 
     -- skate : planche, grip, bouts releves, roues
     local wood, grip, steel = Color3.fromRGB(150, 104, 62), Color3.fromRGB(30, 30, 32), Color3.fromRGB(150, 154, 160)
@@ -3292,6 +3882,49 @@ function Runner:effect(kind)
     end
 end
 
+-- Habille le coureur : identifiants de la boutique (cape "" = aucune)
+function Runner:wear(skin, cape)
+    if skin ~= self.skin then
+        self.skin = skin
+        self.human:setLook(Looks.skins[skin] or LOOK)
+    end
+    if cape ~= self.capeId then
+        self.capeId = cape
+        self.human:setCape(Looks.capes[cape])
+        self.human.gust = 1 -- un coup de vent pour la montrer
+    end
+end
+
+-- Etiquette doree au-dessus de la tete, seulement pour le createur du jeu
+function Runner:setCreator(on)
+    if on and not self.tag then
+        local anchor = gadget(Vector3.one * 0.1, ORANGE)
+        anchor.Transparency = 1
+        anchor.Parent = self.parent
+        local gui = Instance.new("BillboardGui")
+        gui.Name = "Creator"
+        gui.Size = UDim2.fromScale(3, 0.75)
+        gui.LightInfluence = 0
+        gui.Adornee = anchor
+        local text = Instance.new("TextLabel")
+        text.Size = UDim2.fromScale(1, 1)
+        text.BackgroundTransparency = 1
+        text.Font = Enum.Font.FredokaOne
+        text.TextScaled = true
+        text.Text = "👑 Creator"
+        text.TextColor3 = C(255, 214, 70)
+        local line = Instance.new("UIStroke")
+        line.Thickness, line.Color = 2.5, C(14, 10, 20)
+        line.Parent = text
+        text.Parent = gui
+        gui.Parent = anchor
+        self.tag = anchor
+    elseif not on and self.tag then
+        self.tag:Destroy()
+        self.tag = nil
+    end
+end
+
 -- mode : "menu", "run", "pause", "over"
 function Runner:update(dt, sim, worldZ, mode, yaw)
     local human, moves = self.human, self.moves
@@ -3321,7 +3954,16 @@ function Runner:update(dt, sim, worldZ, mode, yaw)
     if not sim.dead then
         self.fallen = 0
     end
+    if mode ~= "pause" then
+        local speed = if mode == "menu" then 0.1 elseif sim.dead then 0 else math.clamp(sim.speed / 95, 0.3, 1)
+        human:updateCape(dt, speed, if sim.grounded or sim.dead then 0 else sim.vy)
+    end
+    human:hideCape(flying) -- le jetpack prend sa place
     human:place(base * moves:spinBody(LOOK.scale), fixed, moves.float)
+
+    if self.tag and human.bones.head then
+        self.tag.CFrame = CFrame.new(human.bones.head.Position + Vector3.new(0, 1.25, 0))
+    end
 
     -- clignote quand on est invincible
     human:setFaded(sim.invuln > 0 and not sim.dead and math.floor(os.clock() * 12) % 2 == 0)
@@ -3342,7 +3984,7 @@ return Runner
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="17">
+        <Item class="ModuleScript" referent="18">
           <Properties>
             <string name="Name">Textures</string>
             <string name="Source"><![CDATA[--[[
@@ -3440,7 +4082,7 @@ return Textures
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="18">
+        <Item class="ModuleScript" referent="19">
           <Properties>
             <string name="Name">World</string>
             <string name="Source"><![CDATA[--[[
@@ -4225,7 +4867,7 @@ return World
       </Item>
     </Item>
   </Item>
-  <Item class="Workspace" referent="19">
+  <Item class="Workspace" referent="20">
     <Properties>
       <string name="Name">Workspace</string>
       <bool name="NeedsPivotMigration">false</bool>

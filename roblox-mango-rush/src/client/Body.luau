@@ -399,6 +399,15 @@ function Body.build(look)
     local pieces = {}
     local function add(mesh)
         computeNormals(mesh)
+        if look.paint and mesh.material == M.Fabric and mesh.name ~= "Hair" and mesh.name ~= "Fringe" and mesh.name ~= "Mask" then
+            for i, color in mesh.colors do
+                mesh.colors[i] = look.paint(mesh.verts[i], color)
+            end
+            for _, b in mesh.blobs do
+                b.color = look.paint(b.cf.Position, b.color)
+            end
+        end
+        mesh.material = look.material or mesh.material
         table.insert(pieces, mesh)
         return mesh
     end
@@ -582,6 +591,90 @@ function Body.build(look)
         end
         add(foot)
     end
+    return pieces
+end
+
+-- ===== Cape =====
+-- Un tissu fait de bandes horizontales articulees ("cape1" en haut) : Human les
+-- fait onduler. Chaque bande part de son bord haut, -Y vers le bas, +Z = dehors.
+Body.CAPE_BANDS = 12
+Body.CAPE_LENGTH = 3
+function Body.buildCape(style)
+    girth = 1
+    local bands, sub, columns = Body.CAPE_BANDS, 4, 44
+    local rows = bands * sub
+    local seg = (columns + 1) * 2
+    -- le tissu entier, a plat, pour des ombres continues d'une bande a l'autre
+    local cloth = newMesh("Cape", "cape", Enum.Material.Fabric)
+    for r = 0, rows do
+        local v = r / rows
+        local y = -v * Body.CAPE_LENGTH
+        local half = 0.74 + 0.46 * v ^ 0.8
+        for s = 0, seg - 1 do
+            local inside = s > columns
+            local u = if inside then (s - columns - 1) / columns * 2 - 1 else 1 - s / columns * 2
+            local wave = math.cos(u * 15 + 0.9 * math.sin(u * 4 + 1) + 0.5 * v)
+            local depth = (0.025 + 0.085 * v) * wave - 0.1 * u * u * (1 - v) ^ 2
+            table.insert(cloth.verts, V(u * half, y, depth - (if inside then 0.03 else 0)))
+            local color = if inside then style.lining else style.paint(u, v, u * half, y)
+            table.insert(cloth.colors, shade(color, 0.9 + (if inside then -0.16 else 0.16) * wave))
+        end
+    end
+    stitch(cloth, 1, rows + 1, seg)
+    computeNormals(cloth)
+
+    local pieces = {}
+    for band = 1, bands do
+        local piece = newMesh("Cape" .. band, "cape" .. band, Enum.Material.Fabric)
+        piece.normals = {}
+        local drop = V(0, (band - 1) / bands * Body.CAPE_LENGTH, 0)
+        local from = (band - 1) * sub * seg
+        for i = from + 1, from + (sub + 1) * seg do
+            -- le bas de la bande passe un peu sous la suivante : aucun trou a la pliure
+            local under = if band < bands and i > from + sub * seg then V(0, -0.035, -0.008) else Vector3.zero
+            table.insert(piece.verts, cloth.verts[i] + drop + under)
+            table.insert(piece.normals, cloth.normals[i])
+            table.insert(piece.colors, cloth.colors[i])
+        end
+        stitch(piece, 1, sub + 1, seg)
+        local v = (band - 0.5) / bands
+        table.insert(piece.blobs, {
+            cf = CFrame.new(0, -Body.CAPE_LENGTH / bands / 2, 0),
+            size = V(1.5 + 0.9 * v, 0.42, 0.12), color = style.paint(0.3, v, 0.3, -v * Body.CAPE_LENGTH),
+        })
+        table.insert(pieces, piece)
+    end
+
+    -- col roule autour des epaules, deux attaches devant
+    local collar = newMesh("CapeCollar", "spine", Enum.Material.Fabric)
+    local around, tube = 48, 12
+    for i = 0, around do
+        local a = i / around * TAU
+        local out = V(math.cos(a), 0, math.sin(a))
+        local fold = 1 + 0.14 * math.sin(a * 11 + 2 * math.sin(a * 3))
+        for s = 0, tube - 1 do
+            local b = s / tube * TAU
+            local center = V(out.X * 0.64, 1.5 + 0.06 * out.Z, out.Z * 0.47 + 0.1)
+            table.insert(collar.verts, center + out * (math.cos(b) * 0.13 * fold) + V(0, math.sin(b) * 0.13 * fold, 0))
+            table.insert(collar.colors, shade(style.paint(0.5, 0.12, 0.35, -0.36), 0.75 + 0.3 * fold - 0.1))
+        end
+        if i % 4 == 0 then
+            table.insert(collar.blobs, { cf = CFrame.new(out.X * 0.64, 1.5, out.Z * 0.47 + 0.1), size = V(0.3, 0.26, 0.3), color = style.paint(0.5, 0.12, 0.35, -0.36) })
+        end
+    end
+    stitch(collar, 1, around + 1, tube)
+    computeNormals(collar)
+    table.insert(pieces, collar)
+    local clasp = newMesh("CapeClasp", "spine", Enum.Material.Metal)
+    for side = -1, 1, 2 do
+        loft(clasp, { { 0.03, 0.07, 0.07 }, { 0, 0.1, 0.1 }, { -0.03, 0.07, 0.07 } }, {
+            seg = 16, sub = 2, cf = CFrame.new(side * 0.3, 1.46, -0.45) * CFrame.Angles(math.pi / 2, 0, 0), color = function()
+                return style.trim
+            end,
+        })
+    end
+    computeNormals(clasp)
+    table.insert(pieces, clasp)
     return pieces
 end
 

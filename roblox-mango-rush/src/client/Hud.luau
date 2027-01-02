@@ -153,7 +153,7 @@ function Hud.format(n)
     return result
 end
 
--- actions : play, menu, pause, resume, buy(id), leaderboard() -> liste
+-- actions : play, menu, pause, resume, buy(id), equip(id), try(type, id), leaderboard() -> liste
 function Hud.new(playerGui, config, actions)
     local self = setmetatable({}, Hud)
     self.cfg, self.actions = config, actions
@@ -327,6 +327,7 @@ function Hud:buildMenu()
     self.startScale = make("UIScale", {}, start.hit)
     button(bottom, "Boutique", 30, UDim2.fromOffset(222, 72), UDim2.fromOffset(0, 118), ORANGE, function()
         self:show("shop")
+        self:openTab("Bonus")
     end)
     button(bottom, "Classement", 30, UDim2.fromOffset(222, 72), UDim2.fromOffset(238, 118), BLUE, function()
         self:show("board")
@@ -335,12 +336,22 @@ function Hud:buildMenu()
     self.popups.menu = titlePop
 end
 
+-- Trois onglets : bonus, capes, skins. Une cape ou un skin s'essaie avant d'acheter.
 function Hud:buildShop()
     local f = self:panel("shop", "Boutique", 540, ORANGE)
-    self.shopCoins = counter(f, UDim2.fromOffset(180, 42), UDim2.new(0.5, 0, 0, 50), Vector2.new(0.5, 0))
+    self.shop = f
+    self.tabs, self.pages = {}, {}
+    for i, tab in { { "Bonus", "Bonus" }, { "Cape", "Capes" }, { "Skin", "Skins" } } do
+        local id = tab[1]
+        self.tabs[id] = button(f, tab[2], 24, UDim2.fromOffset(146, 50), UDim2.fromOffset(20 + (i - 1) * 157, 44), GREY, function()
+            self:openTab(id)
+        end)
+        self.pages[id] = frame(f, UDim2.fromOffset(460, 356), UDim2.fromOffset(20, 106))
+    end
+
     self.shopRows = {}
     local function row(i, id, icon, name, desc)
-        local r = card(f, UDim2.fromOffset(460, 62), UDim2.fromOffset(20, 104 + (i - 1) * 72), nil, ROW, 16, 3)
+        local r = card(self.pages.Bonus, UDim2.fromOffset(460, 62), UDim2.fromOffset(0, (i - 1) * 70), nil, ROW, 16, 3)
         local badge = card(r, UDim2.fromOffset(48, 48), UDim2.fromOffset(8, 7), nil, PINK, 14, 3)
         label(badge, icon, 29, UDim2.fromScale(1, 1), UDim2.new())
         label(r, name, 23, UDim2.fromOffset(250, 28), UDim2.fromOffset(66, 5), WHITE, Enum.TextXAlignment.Left)
@@ -355,9 +366,103 @@ function Hud:buildShop()
         row(i, power.Id, power.Icon, power.Name, power.Desc)
     end
     row(#self.cfg.POWERS + 1, "board", "🛹", "Skate", "Te protège une fois")
-    button(f, "Retour", 27, UDim2.fromOffset(240, 58), UDim2.fromOffset(130, 468), RED, function()
+
+    -- capes et skins : une grille de cartes et un gros bouton
+    self.itemCards, self.picked, self.itemButton = {}, {}, {}
+    for kind, list in { Cape = self.cfg.CAPES, Skin = self.cfg.SKINS } do
+        local page = self.pages[kind]
+        for _, item in list do
+            local hit = make("TextButton", { Text = item.Name, TextTransparency = 1, Size = UDim2.fromOffset(146, 84), BackgroundTransparency = 1, AutoButtonColor = false }, page)
+            local box = card(hit, UDim2.fromScale(1, 1), UDim2.new(), nil, ROW, 14, 3)
+            local swatch = card(box, UDim2.fromOffset(130, 28), UDim2.fromOffset(8, 8), nil, WHITE, 9, 2)
+            gradient(swatch, Color3.fromHex(item.Colors[1]), Color3.fromHex(item.Colors[2]), 0)
+            label(box, item.Name, 18, UDim2.fromOffset(146, 22), UDim2.fromOffset(0, 37))
+            local note = label(box, "", 17, UDim2.fromOffset(146, 20), UDim2.fromOffset(0, 60), YELLOW)
+            hit.Activated:Connect(function()
+                self.picked[kind] = item.Id
+                self:drawItems()
+                self.actions.try(kind, item.Id)
+            end)
+            self.itemCards[item.Id] = { hit = hit, box = box, note = note }
+        end
+        self.itemButton[kind] = button(page, "", 27, UDim2.fromOffset(460, 62), UDim2.fromOffset(0, 290), GREEN, function()
+            local id, data = self.picked[kind], self.data
+            if not id then
+                return
+            elseif not data.Owned[id] then
+                self.actions.buy(id)
+            elseif kind == "Cape" or data.Skin ~= id then
+                self.actions.equip(id)
+            end
+        end)
+    end
+    self.shopCoins = counter(f, UDim2.fromOffset(190, 46), UDim2.fromOffset(20, 474))
+    button(f, "Retour", 27, UDim2.fromOffset(240, 58), UDim2.fromOffset(240, 468), RED, function()
         self:show("menu")
     end)
+end
+
+function Hud:openTab(id)
+    self.tab = id
+    for name, page in self.pages do
+        page.Visible = name == id
+        self.tabs[name].paint(if name == id then ORANGE else GREY)
+    end
+    -- la fenetre se pousse pour laisser voir le personnage
+    local size = self.gui.AbsoluteSize
+    if id == "Bonus" then
+        self.shop.AnchorPoint, self.shop.Position = Vector2.new(0.5, 0.5), UDim2.new(0.5, 0, 0.5, 16)
+    elseif size.Y > size.X then
+        self.shop.AnchorPoint, self.shop.Position = Vector2.new(0.5, 1), UDim2.new(0.5, 0, 1, -18)
+    else
+        self.shop.AnchorPoint, self.shop.Position = Vector2.new(1, 0.5), UDim2.new(1, -24, 0.5, 16)
+    end
+    if id ~= "Bonus" then
+        local worn = self.data and self.data[id]
+        self.picked[id] = if worn and worn ~= "" then worn else nil
+        self:drawItems()
+    end
+    self.actions.try(nil)
+end
+
+-- "Cape" ou "Skin" quand on essaie des accessoires, sinon nil
+function Hud:trying()
+    return if self.screens.shop.Visible and self.tab ~= "Bonus" then self.tab else nil
+end
+
+function Hud:drawItems()
+    local data = self.data
+    if not (data and data.Owned) then
+        return
+    end
+    for kind, list in { Cape = self.cfg.CAPES, Skin = self.cfg.SKINS } do
+        local place = 0
+        for _, item in list do
+            local view = self.itemCards[item.Id]
+            view.hit.Visible = not item.Creator or data.Creator == true
+            if view.hit.Visible then
+                view.hit.Position = UDim2.fromOffset(place % 3 * 157, place // 3 * 95)
+                place += 1
+            end
+            view.note.Text = if data[kind] == item.Id then "Sur toi" elseif data.Owned[item.Id] then "À toi" else Hud.format(item.Price)
+            view.box.BackgroundColor3 = if self.picked[kind] == item.Id then ORANGE else ROW
+        end
+        local b, id = self.itemButton[kind], self.picked[kind]
+        local item = id and self.cfg.item(id)
+        if not item then
+            b.setText("Choisis une " .. (if kind == "Cape" then "cape" else "tenue"))
+            b.paint(GREY)
+        elseif not data.Owned[id] then
+            b.setText("Acheter : " .. Hud.format(item.Price))
+            b.paint(if data.Coins >= item.Price then GREEN else GREY)
+        elseif data[kind] ~= id then
+            b.setText("Mettre")
+            b.paint(GREEN)
+        else
+            b.setText(if kind == "Cape" then "Enlever" else "Sur toi")
+            b.paint(if kind == "Cape" then RED else YELLOW)
+        end
+    end
 end
 
 function Hud:buildBoard()
@@ -384,7 +489,7 @@ function Hud:loadBoard()
     local list = self.actions.leaderboard()
     for i, line in self.boardLines do
         local entry = list[i]
-        line.name.Text = if entry then entry.Name elseif i == 1 then "Pas encore de record" else ""
+        line.name.Text = if entry then (if entry.Creator then "👑 " else "") .. entry.Name elseif i == 1 then "Pas encore de record" else ""
         line.score.Text = if entry then self.cfg.formatTime(entry.Score) else ""
     end
 end
@@ -434,6 +539,9 @@ function Hud:updateIntro(film)
 end
 
 function Hud:show(name)
+    if self.screens.shop.Visible and name ~= "shop" then
+        self.actions.try(nil) -- remet la tenue choisie
+    end
     for id, screen in self.screens do
         screen.Visible = id == name or (id == "run" and (name == "pause"))
     end
@@ -456,6 +564,8 @@ function Hud:setRecord(isRecord, best)
 end
 
 function Hud:setState(data)
+    self.data = data
+    self:drawItems()
     self.wallet.Text = Hud.format(data.Coins)
     self.bestTime = data.BestTime
     self.best.Text = if data.BestTime > 0 then self.cfg.formatTime(data.BestTime) else "-"
