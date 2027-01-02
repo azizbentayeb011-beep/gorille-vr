@@ -384,4 +384,15 @@ function Human:hideCape(hidden)
     end
 end
 
+-- Squelette au repos, sans rien creer dans le monde (images de la boutique)
+function Human.still(look, cape)
+    local still = setmetatable({
+        items = {}, bones = {}, pose = POSES.idle(0), scale = 1, wind = 0,
+        girth = (look.girth or 1) * (look.shoulders or 1), long = look.long or ADULT,
+        cape = if cape then { true } else {}, bands = table.create(Body.CAPE_BANDS, 0.42), sides = table.create(Body.CAPE_BANDS, 0),
+    }, Human)
+    still:place(CFrame.new())
+    return still.bones
+end
+
 return Human

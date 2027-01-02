@@ -63,11 +63,28 @@ Config.CAPES = {
 Config.SKINS = {
     { Id = "ninja", Name = "Ninja", Price = 0, Colors = { "#28282e", "#141418" } },
     { Id = "street", Name = "Street rouge", Price = 400, Colors = { "#ce1e26", "#1e1e24" } },
-    { Id = "casual", Name = "Casual", Price = 500, Colors = { "#c4c6cc", "#3a5482" } },
+    { Id = "casual", Name = "Teddy", Price = 500, Colors = { "#1c2c60", "#eee4cc" } },
     { Id = "soldat", Name = "Soldat", Price = 800, Colors = { "#70744a", "#343a24" } },
+    { Id = "neon", Name = "Néon", Price = 1200, Colors = { "#00ecff", "#ff2eaa" } },
     { Id = "galaxie-skin", Name = "Galaxie", Price = 1500, Colors = { "#301e82", "#c850d2" } },
+    { Id = "glace", Name = "Glace", Price = 1800, Colors = { "#f0faff", "#185cc8" } },
+    { Id = "dragon", Name = "Dragon", Price = 2500, Colors = { "#e8301e", "#f6b432" } },
     { Id = "or", Name = "Tout en or", Price = 3000, Colors = { "#ffd65a", "#be7c14" } },
 }
+
+-- Rarete selon le prix : nom et couleur dans la boutique
+function Config.rarity(item)
+    if item.Creator then
+        return "Unique", "#ff4c8c"
+    elseif item.Price >= 1800 then
+        return "Légendaire", "#ffa81e"
+    elseif item.Price >= 900 then
+        return "Épique", "#b04cff"
+    elseif item.Price >= 400 then
+        return "Rare", "#2c9cff"
+    end
+    return "Commun", "#8c94ac"
+end
 
 -- Cherche un accessoire : renvoie l'objet et son type ("Cape" ou "Skin")
 function Config.item(id)

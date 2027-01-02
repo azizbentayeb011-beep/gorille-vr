@@ -304,13 +304,20 @@ async function start() {
       const price = p.id === 'board' ? Config.BOARD_PRICE : p.level < Config.MAX_LEVEL ? p.price * 2 ** p.level : 0;
       const info = p.id === 'board' ? 'Te protège une fois' : p.desc;
       const color = !price ? 'jaune' : save.coins >= price ? 'vert' : 'gris';
-      return `<div class="ligne"><i>${p.icon}</i><div>${p.name} ${p.id === 'board' ? '×' + save.boards : `${p.level}/${Config.MAX_LEVEL}`}<small>${info}</small></div><button class="${color}" data-id="${p.id}" data-prix="${price}">${price ? `<span class="piece"></span>${number(price)}` : 'MAX'}</button></div>`;
+      return `<div class="ligne"><i>${p.icon}</i><div>${p.name} ${p.id === 'board' ? '×' + save.boards : ''}<small>${info}</small>${p.id === 'board' ? '' : `<span class="points" role="img" aria-label="Niveau ${p.level} sur ${Config.MAX_LEVEL}">${Array.from({ length: Config.MAX_LEVEL }, (_, k) => `<i${k < p.level ? ' class="on"' : ''}></i>`).join('')}</span>`}</div><button class="${color}" data-id="${p.id}" data-prix="${price}">${price ? `<span class="piece"></span>${number(price)}` : 'MAX'}</button></div>`;
     }).join('');
   }
   const items = () => (tab === 'cape' ? Config.CAPES : Config.SKINS).filter(i => !i.creator || creator);
   function drawItems() {
     const on = chosen(tab), list = items(), item = list.find(i => i.id === picked);
-    $('rayon').innerHTML = `<div class="grille">${list.map(i => `<button class="carte${i.id === picked ? ' choisi' : ''}" data-essai="${i.id}"><i style="background:linear-gradient(90deg,${i.colors})"></i>${i.name}<small>${i.id === on ? 'Sur toi' : has(i.id) ? 'À toi' : `<span class="piece"></span>${number(i.price)}`}</small></button>`).join('')}</div>`;
+const scroll = $('rayon').firstElementChild, old = scroll?.dataset.genre === tab ? [scroll.scrollLeft, scroll.scrollTop] : null;
+    $('rayon').innerHTML = `<div class="grille" data-genre="${tab}">${list.map(i => {
+      const [rare, color] = Config.rarity(i), kind = tab === 'cape' ? 'cape' : 'skin';
+      return `<button class="carte${i.id === picked ? ' choisi' : ''}${i.id === on ? ' mis' : ''}" style="--r:${color}" data-essai="${i.id}"><img src="boutique/${kind}-${i.id}.webp" alt=""><em>${rare}</em><span class="bas">${i.name}<small>${i.id === on ? 'Sur toi' : has(i.id) ? 'À toi' : `<span class="piece"></span>${number(i.price)}`}</small></span></button>`;
+    }).join('')}</div>`;
+    const grid = $('rayon').firstElementChild;
+    if (old) grid.scrollTo({ left: old[0], top: old[1], behavior: 'instant' });
+    grid.querySelector('.choisi')?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: old ? 'smooth' : 'instant' });
     const [text, color] = !item ? [tab === 'cape' ? 'Choisis une cape' : 'Choisis une tenue', 'gris']
       : !has(item.id) ? [`Acheter : ${number(item.price)}`, save.coins >= item.price ? 'vert' : 'gris']
       : item.id !== on ? ['Mettre', 'vert'] : tab === 'cape' ? ['Enlever', 'rouge'] : ['Sur toi', 'jaune'];

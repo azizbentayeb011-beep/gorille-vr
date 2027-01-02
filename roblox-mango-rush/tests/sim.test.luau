@@ -195,6 +195,34 @@ for _, delay in { 0, 0.3 } do
     end)
 end
 
+-- Les pieces posees sur les trains doivent toujours pouvoir s'eviter
+test("toits des trains : des pieces partout, toutes evitables", function()
+    local rows = 0
+    for seed = 1, 200 do
+        for _, speed in { 45, 70, 90, 110 } do
+            local s = empty(newSim(seed)); s.cfg = table.clone(Config)
+            s.cfg.START_SPEED, s.cfg.ACCEL, s.cruise, s.speed = speed, 0, speed, speed
+            s.nextRow, s.lane = 1e9, 0
+            s:addTrain(0, 90, true)
+            local coins = table.clone(s.pickups)
+            rows += #coins
+            assert(#coins >= 3, "toit sans piece")
+            local done = 0
+            while s.z < s.busy[0] + 60 do
+                for _, p in coins do
+                    if p.z > done and p.z - 4 - s.z < speed * 0.16 and s.y > Config.TRAIN_HEIGHT - 1 then
+                        if p.y < Config.TRAIN_HEIGHT + 3 then s:jump() else s:slide() end
+                        done = p.z + 9
+                    end
+                end
+                s:step(1 / 60); s:drainEvents()
+                assert(not s.dead and not s.stopped, ("graine %d vitesse %d z=%.0f y=%.1f"):format(seed, speed, s.z, s.y))
+            end
+        end
+    end
+    assert(rows > 0)
+end)
+
 test("sans bouger, on perd vite", function()
     local total = 0
     for seed = 1, 100 do

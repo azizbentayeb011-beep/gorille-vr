@@ -1,6 +1,8 @@
 --[[
     COIN RUNNER - interface : menu, boutique, classement, minuteur, fin de course
 ]]
+local Preview = require(script.Parent:WaitForChild("Preview"))
+
 local Hud = {}
 Hud.__index = Hud
 
@@ -340,15 +342,20 @@ end
 
 -- Trois onglets : bonus, capes, skins. Une cape ou un skin s'essaie avant d'acheter.
 function Hud:buildShop()
-    local f = self:panel("shop", "Boutique", 540, ORANGE)
+    local f = self:panel("shop", "Boutique", 560, ORANGE)
     self.shop = f
+    -- auvent raye rouge et blanc, derriere le titre
+    for i = 0, 11 do
+        card(f, UDim2.fromOffset(40, 44), UDim2.fromOffset(10 + i * 40, 6), nil, if i % 2 == 0 then RED else WHITE, 15, 3)
+    end
+    f:FindFirstChildWhichIsA("Frame").ZIndex = 2 -- le titre passe devant
     self.tabs, self.pages = {}, {}
     for i, tab in { { "Bonus", "Bonus" }, { "Cape", "Capes" }, { "Skin", "Skins" } } do
         local id = tab[1]
-        self.tabs[id] = button(f, tab[2], 24, UDim2.fromOffset(146, 50), UDim2.fromOffset(20 + (i - 1) * 157, 44), GREY, function()
+        self.tabs[id] = button(f, tab[2], 24, UDim2.fromOffset(146, 50), UDim2.fromOffset(20 + (i - 1) * 157, 62), GREY, function()
             self:openTab(id)
         end)
-        self.pages[id] = frame(f, UDim2.fromOffset(460, 356), UDim2.fromOffset(20, 106))
+        self.pages[id] = frame(f, UDim2.fromOffset(460, 356), UDim2.fromOffset(20, 124))
     end
 
     self.shopRows = {}
@@ -370,22 +377,36 @@ function Hud:buildShop()
     row(#self.cfg.POWERS + 1, "board", "🛹", "Skate", "Te protège une fois")
 
     -- capes et skins : une grille de cartes et un gros bouton
-    self.itemCards, self.picked, self.itemButton = {}, {}, {}
+    self.itemCards, self.picked, self.itemButton, self.shelves = {}, {}, {}, {}
     for kind, list in { Cape = self.cfg.CAPES, Skin = self.cfg.SKINS } do
         local page = self.pages[kind]
+        local shelf = make("ScrollingFrame", {
+            Size = UDim2.fromOffset(470, 276), Position = UDim2.fromOffset(-5, 4), BackgroundTransparency = 1, BorderSizePixel = 0,
+            ScrollBarThickness = 6, ScrollBarImageColor3 = YELLOW, ScrollingDirection = Enum.ScrollingDirection.Y, CanvasSize = UDim2.new(),
+        }, page)
+        self.shelves[kind] = shelf
         for _, item in list do
-            local hit = make("TextButton", { Text = item.Name, TextTransparency = 1, Size = UDim2.fromOffset(146, 84), BackgroundTransparency = 1, AutoButtonColor = false }, page)
-            local box = card(hit, UDim2.fromScale(1, 1), UDim2.new(), nil, ROW, 14, 3)
-            local swatch = card(box, UDim2.fromOffset(130, 28), UDim2.fromOffset(8, 8), nil, WHITE, 9, 2)
-            gradient(swatch, Color3.fromHex(item.Colors[1]), Color3.fromHex(item.Colors[2]), 0)
-            label(box, item.Name, 18, UDim2.fromOffset(146, 22), UDim2.fromOffset(0, 37))
-            local note = label(box, "", 17, UDim2.fromOffset(146, 20), UDim2.fromOffset(0, 60), YELLOW)
+            -- carte : couleur de rarete, image de l'objet, nom et prix
+            local rare, color = self.cfg.rarity(item)
+            local hit = make("TextButton", { Text = item.Name, TextTransparency = 1, Size = UDim2.fromOffset(142, 166), BackgroundTransparency = 1, AutoButtonColor = false }, shelf)
+            local box = card(hit, UDim2.fromScale(1, 1), UDim2.new(), nil, Color3.fromHex(color), 16, 4)
+            gradient(box, WHITE, C(110, 96, 140))
+            local glow = frame(box, UDim2.fromOffset(104, 104), UDim2.fromOffset(19, 18), nil, WHITE, 52)
+            glow.BackgroundTransparency = 0.72
+            local swatch = card(box, UDim2.fromOffset(70, 70), UDim2.fromOffset(36, 34), nil, WHITE, 18, 3)
+            gradient(swatch, Color3.fromHex(item.Colors[1]), Color3.fromHex(item.Colors[2]), 45)
+            local picture = make("ImageLabel", { Size = UDim2.fromOffset(132, 144), Position = UDim2.fromOffset(5, 2), BackgroundTransparency = 1, Visible = false }, box)
+            label(box, rare, 14, UDim2.fromOffset(100, 18), UDim2.fromOffset(8, 4), WHITE, Enum.TextXAlignment.Left)
+            local base = frame(box, UDim2.fromOffset(142, 48), UDim2.fromOffset(0, 118), nil, BLACK, 16)
+            base.BackgroundTransparency = 0.25
+            label(base, item.Name, 18, UDim2.fromOffset(142, 22), UDim2.fromOffset(0, 3))
+            local note = label(base, "", 17, UDim2.fromOffset(142, 20), UDim2.fromOffset(0, 24), YELLOW)
             hit.Activated:Connect(function()
                 self.picked[kind] = item.Id
                 self:drawItems()
                 self.actions.try(kind, item.Id)
             end)
-            self.itemCards[item.Id] = { hit = hit, box = box, note = note }
+            self.itemCards[item.Id] = { hit = hit, edge = box:FindFirstChildWhichIsA("UIStroke"), note = note, picture = picture, swatch = swatch }
         end
         self.itemButton[kind] = button(page, "", 27, UDim2.fromOffset(460, 62), UDim2.fromOffset(0, 290), GREEN, function()
             local id, data = self.picked[kind], self.data
@@ -398,8 +419,8 @@ function Hud:buildShop()
             end
         end)
     end
-    self.shopCoins = counter(f, UDim2.fromOffset(190, 46), UDim2.fromOffset(20, 474))
-    button(f, "Retour", 27, UDim2.fromOffset(240, 58), UDim2.fromOffset(240, 468), RED, function()
+    self.shopCoins = counter(f, UDim2.fromOffset(190, 46), UDim2.fromOffset(20, 494))
+    button(f, "Retour", 27, UDim2.fromOffset(240, 58), UDim2.fromOffset(240, 488), RED, function()
         self:show("menu")
     end)
 end
@@ -443,12 +464,17 @@ function Hud:drawItems()
             local view = self.itemCards[item.Id]
             view.hit.Visible = not item.Creator or data.Creator == true
             if view.hit.Visible then
-                view.hit.Position = UDim2.fromOffset(place % 3 * 157, place // 3 * 95)
+                view.hit.Position = UDim2.fromOffset(6 + place % 3 * 154, 6 + place // 3 * 178)
                 place += 1
             end
             view.note.Text = if data[kind] == item.Id then "Sur toi" elseif data.Owned[item.Id] then "À toi" else Hud.format(item.Price)
-            view.box.BackgroundColor3 = if self.picked[kind] == item.Id then ORANGE else ROW
+            local on = self.picked[kind] == item.Id
+            view.edge.Color, view.edge.Thickness = if on then YELLOW else BLACK, if on then 6 else 4
+            if self.tab == kind and view.hit.Visible then
+                Preview.show(view, kind, item.Id)
+            end
         end
+        self.shelves[kind].CanvasSize = UDim2.fromOffset(0, math.ceil(place / 3) * 178 + 6)
         local b, id = self.itemButton[kind], self.picked[kind]
         local item = id and self.cfg.item(id)
         if not item then

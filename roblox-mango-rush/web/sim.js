@@ -19,11 +19,15 @@ export const Config = {
   SKINS: [
     { id: 'ninja', name: 'Ninja', price: 0, colors: ['#28282e', '#141418'] },
     { id: 'street', name: 'Street rouge', price: 400, colors: ['#ce1e26', '#1e1e24'] },
-    { id: 'casual', name: 'Casual', price: 500, colors: ['#c4c6cc', '#3a5482'] },
+    { id: 'casual', name: 'Teddy', price: 500, colors: ['#1c2c60', '#eee4cc'] },
     { id: 'soldat', name: 'Soldat', price: 800, colors: ['#70744a', '#343a24'] },
+    { id: 'neon', name: 'Néon', price: 1200, colors: ['#00ecff', '#ff2eaa'] },
     { id: 'galaxie-skin', name: 'Galaxie', price: 1500, colors: ['#301e82', '#c850d2'] },
+    { id: 'glace', name: 'Glace', price: 1800, colors: ['#f0faff', '#185cc8'] },
+    { id: 'dragon', name: 'Dragon', price: 2500, colors: ['#e8301e', '#f6b432'] },
     { id: 'or', name: 'Tout en or', price: 3000, colors: ['#ffd65a', '#be7c14'] },
   ],
+  rarity: i => i.creator ? ['Unique', '#ff4c8c'] : i.price >= 1800 ? ['Légendaire', '#ffa81e'] : i.price >= 900 ? ['Épique', '#b04cff'] : i.price >= 400 ? ['Rare', '#2c9cff'] : ['Commun', '#8c94ac'],
   POWERS: [
     { id: 'repel', name: 'Anti-aimant', icon: '🧲', desc: 'Repousse les pièces', base: 8, perLevel: 2, price: 250 },
     { id: 'sneakers', name: 'Super baskets', icon: '👟', desc: 'Saute jusque sur les trains', base: 8, perLevel: 2, price: 250 },
@@ -87,6 +91,14 @@ export class Sim {
     this.addPickup('coin', lane, z, HIGH_COIN + 2.6);
     return 'high';
   }
+  // rangees de pieces sur le toit : a sauter ou a passer en glissade (voir Sim.luau)
+  addRoofCoins(lane, z, len) {
+    const H = this.cfg.TRAIN_HEIGHT;
+    for (let d = Math.min(Math.max(20, this.cruise * .4), len / 2); d <= len - 12; d += Math.max(38, this.cruise * 1.05)) {
+      if (this.rng() < .6) for (const k of [-3.5, 0, 3.5]) this.addPickup('coin', lane, z + d + k, H + LOW_COIN);
+      else for (const k of [-2, 2]) for (const y of [0, 2.6]) this.addPickup('coin', lane, z + d + k, H + HIGH_COIN + y);
+    }
+  }
   addTrain(lane, z, onlyRamp) {
     const c = this.cfg, H = c.TRAIN_HEIGHT;
     const cars = 1 + Math.floor(this.rng() * 3), len = cars * c.CAR_LENGTH;
@@ -95,13 +107,14 @@ export class Sim {
       this.addObstacle('ramp', lane, z, c.RAMP_LENGTH, 0, H);
       z += c.RAMP_LENGTH;
       this.addObstacle('train', lane, z, len, 0, H, { cars, color });
-      if (cars > 1) this.addPickup('coin', lane, z + len / 2, H + LOW_COIN);
+      this.addRoofCoins(lane, z, len);
       this.busy[lane] = z + len;
     } else if (r < 0.65 && z > 700) {
       this.addObstacle('train', lane, z, len, 0, H, { cars, color, moving: true });
       this.busy[lane] = z + len + TRAIN_WAKE * TRAIN_APPROACH + 10;
     } else {
       this.addObstacle('train', lane, z, len, 0, H, { cars, color });
+      this.addRoofCoins(lane, z, len);
       this.busy[lane] = z + len;
     }
   }

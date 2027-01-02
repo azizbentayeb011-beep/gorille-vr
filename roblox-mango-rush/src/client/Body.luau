@@ -174,14 +174,30 @@ end
 
 -- ===== Tete =====
 local function headPoint(d)
-    if cartoon then -- tete ronde d'enfant : grosses joues, petit nez en bouton
-        local low = math.max(0, -d.Y)
-        local x = d.X * 0.335 * (1 + 0.07 * bump(d.Y + 0.4, 0, 0.4, 1) - 0.12 * low ^ 3)
-        local z = d.Z * 0.34
-        if d.Z < 0 then
-            z -= 0.05 * bump(x, d.Y * 0.37 + 0.075, 0.034, 0.03)
+    if cartoon then -- tete d'enfant : front haut, joues rondes, petit nez, petit menton
+        local x, y, z = d.X * 0.325, d.Y * 0.375, d.Z * 0.345
+        if y < 0 then
+            local t = -y / 0.375
+            x *= 1 + 0.06 * bump(t - 0.35, 0, 0.3, 1) - 0.24 * t ^ 3.2
+            z *= if z < 0 then 1 - 0.06 * t else 1 - 0.36 * t
+        else
+            x *= 1 + 0.045 * math.sin(math.min(1, y / 0.375) * math.pi)
         end
-        return V(x, d.Y * 0.37, z)
+        if d.Z < 0 then
+            local ax, push = math.abs(x), 0
+            push += 0.012 * bump(x, y - 0.17, 0.17, 0.09) -- front bombe
+            push -= 0.03 * bump(ax - 0.118, y + 0.012, 0.07, 0.05) -- orbites
+            push += 0.011 * math.exp(-(x / 0.034) ^ 2) * smooth(0.06, -0.08, y) * smooth(-0.14, -0.1, y) -- arete du nez
+            push += 0.04 * bump(x, y + 0.108, 0.036, 0.027) -- bout du nez, rond
+            push += 0.012 * bump(ax - 0.034, y + 0.116, 0.017, 0.016) -- narines
+            push += 0.028 * bump(ax - 0.17, y + 0.14, 0.08, 0.075) -- joues
+            push += 0.014 * bump(x, y + 0.19, 0.075, 0.03) -- bouche
+            push -= 0.01 * bump(ax - 0.088, y + 0.18, 0.016, 0.02) -- coins du sourire
+            push -= 0.01 * bump(x, y + 0.238, 0.05, 0.014)
+            push += 0.02 * bump(x, y + 0.295, 0.06, 0.04) -- menton
+            z -= push * smooth(0, 0.45, -d.Z)
+        end
+        return V(x, y, z)
     end
     local x, y, z = d.X * 0.285, d.Y * 0.385, d.Z * 0.345
     if y < 0 then -- machoire
@@ -236,12 +252,24 @@ end
 local function buildHead(look)
     local head = newMesh("Head", "head", Enum.Material.SmoothPlastic)
     local skin = look.skin
-    sphereGrid(head, 56, 64, function(d)
+    sphereGrid(head, if cartoon then 84 else 56, if cartoon then 96 else 64, function(d)
         local p = headPoint(d)
         local color = skin
         if cartoon then
-            if d.Z < 0 then -- joues roses
-                color = color:Lerp(C(240, 112, 100), 0.5 * bump(math.abs(p.X) - 0.2, p.Y + 0.115, 0.06, 0.045))
+            if d.Z < 0 then
+                local ax = math.abs(p.X)
+                color = color:Lerp(C(222, 112, 96), 0.34 * bump(ax - 0.17, p.Y + 0.1, 0.07, 0.055)) -- joues
+                color = color:Lerp(C(222, 112, 96), 0.25 * bump(p.X, p.Y + 0.11, 0.035, 0.03)) -- bout du nez
+                color = color:Lerp(C(150, 84, 66), 0.16 * bump(ax - 0.122, p.Y + 0.012, 0.09, 0.06)) -- creux des yeux
+                color = color:Lerp(C(96, 44, 36), 0.75 * bump(ax - 0.018, p.Y + 0.131, 0.01, 0.007)) -- narines
+                -- quelques taches de rousseur
+                local spot = math.noise(p.X * 42, p.Y * 42, 3)
+                color = color:Lerp(C(150, 90, 62), 0.3 * smooth(0.3, 0.45, spot) * bump(ax - 0.1, p.Y + 0.085, 0.09, 0.03))
+            end
+            color = shade(color, 1 + 0.025 * math.noise(p.X * 9, p.Y * 9, p.Z * 9))
+            if d.Z < 0 then -- la peau s'ouvre derriere les paupieres
+                local e = ((math.abs(p.X) - 0.122) / 0.086) ^ 2 + ((p.Y + 0.014) / 0.06) ^ 2
+                p += V(0, 0, 0.06 * smooth(1, 0.55, e))
             end
             return p, color
         end
@@ -290,104 +318,148 @@ local function buildHead(look)
     return head
 end
 
--- Visage de dessin anime : grands yeux brillants, sourcils, sourire
+-- Visage d'enfant : vrais yeux avec paupieres et cils, sourcils (la bouche est sous le masque)
 local function buildFace(look)
     local face = newMesh("Face", "head", Enum.Material.SmoothPlastic)
-    -- point du visage a la position x, y, un peu devant la peau
-    local function front(x, y, out)
-        return V(x, y, -0.34 * math.sqrt(math.max(0.05, 1 - (x / 0.345) ^ 2 - (y / 0.37) ^ 2)) - out)
-    end
-    -- lid(px) : hauteur a ne pas depasser (paupiere)
-    local function oval(x, y, rx, ry, out, color, sink, lid)
-        sink = sink or 0.003
+    local DARK = C(26, 17, 16)
+    local function grid(rows, seg, closed, make)
         local first = #face.verts + 1
-        local rows, seg = 5, 24
         for r = 0, rows - 1 do
-            local k = math.max(r / (rows - 1), 0.02)
-            for s = 0, seg - 1 do
-                local a = s / seg * TAU
-                -- bombe : le centre ressort, le bord rentre dans la peau
-                local px, py = x + math.cos(a) * rx * k, y + math.sin(a) * ry * k
-                table.insert(face.verts, front(px, if lid then math.min(py, lid(px)) else py, out - sink * k ^ 4))
+            for c = 0, seg - 1 do
+                local p, color = make(r, c)
+                table.insert(face.verts, p)
                 table.insert(face.colors, color)
             end
         end
         for r = 0, rows - 2 do
-            for s = 0, seg - 1 do
-                local a, b = first + r * seg + s, first + r * seg + (s + 1) % seg
-                table.insert(face.tris, { a, b + seg, b })
-                table.insert(face.tris, { a, a + seg, b + seg })
-            end
-        end
-        table.insert(face.blobs, { cf = CFrame.new(front(x, y, out - 0.01)), size = V(rx * 2, ry * 2, 0.03), color = color })
-    end
-    for side = -1, 1, 2 do
-        local x = side * 0.122
-        -- paupiere : elle coupe le haut de l'oeil et descend vers le nez (regard sur de lui)
-        local function lid(px, up)
-            return 0.066 + 0.22 * (px * side - 0.122) + up
-        end
-        oval(x, 0.008, 0.1, 0.116, 0.014, C(20, 15, 18), 0.02, function(px) return lid(px, 0.016) end) -- contour
-        oval(x, 0.002, 0.087, 0.101, 0.02, C(252, 252, 250), nil, function(px) return lid(px, 0) end)
-        local px = x - side * 0.014
-        oval(px, 0, 0.061, 0.08, 0.026, shade(look.eyes, 0.55), nil, function(q) return lid(q, -0.002) end)
-        oval(px, -0.008, 0.051, 0.066, 0.029, look.eyes, nil, function(q) return lid(q, -0.004) end)
-        oval(px, -0.03, 0.036, 0.034, 0.032, shade(look.eyes, 1.55)) -- iris plus clair en bas
-        oval(px, 0.002, 0.03, 0.046, 0.035, C(10, 8, 12), nil, function(q) return lid(q, -0.006) end)
-        oval(px + 0.022, 0.03, 0.019, 0.022, 0.039, C(255, 255, 255)) -- reflets
-        oval(px - 0.02, -0.04, 0.01, 0.011, 0.039, C(255, 255, 255))
-        -- trait epais sur la paupiere, releve au coin, puis sourcil en biais
-        local function stroke(steps, color, at)
-            local first, seg = #face.verts + 1, 8
-            for k = 0, steps - 1 do
-                local p, thick = at(k / (steps - 1))
-                for s = 0, seg - 1 do
-                    local a = s / seg * TAU * side
-                    table.insert(face.verts, p + V(0, math.cos(a) * thick, math.sin(a) * thick))
-                    table.insert(face.colors, color)
+            for c = 0, if closed then seg - 1 else seg - 2 do
+                local a, b = first + r * seg + c, first + r * seg + (c + 1) % seg
+                -- toujours tourne vers l'avant
+                for _, t in { { a, b, b + seg }, { a, b + seg, a + seg } } do
+                    local n = (face.verts[t[2]] - face.verts[t[1]]):Cross(face.verts[t[3]] - face.verts[t[1]])
+                    table.insert(face.tris, if n.Z <= 0 then t else { t[1], t[3], t[2] })
                 end
             end
-            stitch(face, first, steps, seg)
         end
-        stroke(13, C(20, 15, 18), function(t)
-            local q = 0.03 + 0.185 * t
-            return front(side * q, lid(side * q, 0.008) + 0.008 * smooth(0.8, 1, t), 0.022 - 0.01 * t), 0.004 + 0.012 * math.sin(math.pi * math.min(1, t * 1.05)) ^ 0.7
+    end
+    -- point de la peau a la position x, y ; out : distance devant la peau
+    local function skinAt(x, y, out)
+        local dx, dy, p = x / 0.325, y / 0.375, nil
+        for _ = 1, 3 do
+            p = headPoint(V(dx, dy, -math.sqrt(math.max(0.02, 1 - dx * dx - dy * dy))))
+            dx += (x - p.X) / 0.325
+        end
+        return V(x, y, p.Z - out)
+    end
+    -- trait souple pose sur la peau : at(t) donne x, y, demi-hauteur et relief
+    local function stroke(steps, color, at)
+        grid(7, steps, false, function(r, c)
+            local x, y, thick, out = at(c / (steps - 1))
+            local a = (r / 6 - 0.5) * math.pi
+            return skinAt(x, y + math.sin(a) * thick, out * math.cos(a) - 0.002), color
         end)
+    end
+
+    local E = 1.36 -- grands yeux d'enfant
+    local R, EY = 0.066 * E, -0.014
+    for side = -1, 1, 2 do
+        local cx = side * 0.122
+        local center = V(cx, EY, skinAt(cx, EY, 0).Z + R - 0.02)
+        -- globe : pupille, iris, cerne de l'iris, blanc
+        local radii = { 0.0005, 0.0125, 0.0135, 0.025, 0.033, 0.0375, 0.039, 0.046, 0.056, 0.064 }
+        local white, iris = C(244, 240, 236), look.eyes
+        local tint = { C(10, 8, 8), C(10, 8, 8), shade(iris, 0.8), shade(iris, 1.35), iris, shade(iris, 0.4), white, white, shade(white, 0.92), shade(white, 0.8) }
+        grid(#radii, 28, true, function(r, c)
+            local a, k = c / 28 * TAU, radii[r + 1] * E
+            local x, y = math.cos(a) * k + side * 0.001, math.sin(a) * k + 0.001
+            return center + V(x, y, -math.sqrt(math.max(0, R * R - x * x - y * y))), tint[r + 1]
+        end)
+        -- reflet de lumiere
+        grid(3, 12, true, function(r, c)
+            local a, k = c / 12 * TAU, r * 0.0062 + 0.0002
+            local x, y = 0.018 + math.cos(a) * k + side * 0.001, 0.016 + math.sin(a) * k
+            return center + V(x, y, -math.sqrt(R * R - x * x - y * y) - 0.002), C(255, 255, 255)
+        end)
+        -- paupieres : du bord de l'oeil (sombre, avec les cils) jusqu'a la peau
+        for _, up in { 1, -1 } do
+            local steps = if up > 0 then { -1, 0, 0.1, 0.16, 0.4, 0.55, 0.75, 1 } else { -1, 0, 0.12, 0.4, 0.7, 1 }
+            grid(#steps, 21, false, function(r, c)
+                local u, k = c / 10 - 1, steps[r + 1]
+                local open = 1 - math.abs(u) ^ 2.3
+                local edge = (if up > 0 then math.min(0.039 * open, 0.026 + 0.008 * u * side) else -0.027 * open) * E + 0.011 * u * side
+                local outer = up * ((0.053 * math.sqrt(math.max(0, 1 - (u * 0.93) ^ 2)) + 0.008) * E)
+                local s = math.max(0, k)
+                local x, y = u * 0.066 * E, edge + (outer - edge) * s
+                local shell = center.Z - math.sqrt(math.max(0.0006, (R + (if k < 0 then -0.002 else 0.006)) ^ 2 - x * x - y * y))
+                local skinZ = skinAt(cx + x, EY + y, 0.0025).Z
+                local z = shell + (skinZ - shell) * smooth(0.35, 1, math.max(s, math.abs(u) ^ 4))
+                local base = look.skin:Lerp(C(150, 84, 66), 0.16 * bump(x, y, 0.09, 0.06)) -- comme la peau autour
+                local color = base
+                if up > 0 then
+                    color = if r <= 2 then DARK elseif r == 5 then shade(base, 0.8) else base -- cils, pli
+                elseif r <= 1 then
+                    color = shade(look.skin:Lerp(C(190, 96, 84), 0.45), 0.8)
+                end
+                return V(cx + x, EY + y, z), color
+            end)
+        end
+        table.insert(face.blobs, { cf = CFrame.new(cx, EY, center.Z - R + 0.02), size = V(0.11, 0.06, 0.06), color = white })
+        table.insert(face.blobs, { cf = CFrame.new(cx, EY, center.Z - R + 0.005), size = V(0.055, 0.055, 0.05), color = iris })
+        -- sourcil epais, plus bas vers le nez ; un trait rase d'un cote
         local function brow(from, to)
-            stroke(9, look.hair, function(k)
-                local t = from + (to - from) * k
-                local y = 0.118 + 0.075 * math.min(1, t / 0.7) - 0.035 * math.max(0, t - 0.7) / 0.3
-                return front(side * (0.035 + 0.185 * t), y, 0.014), 0.024 * (1 - 0.62 * t) * math.min(1, 0.35 + math.min(k, 1 - k) * 6)
+            stroke(11, look.hair, function(c)
+                local t = from + (to - from) * c
+                local ends = math.min(1, 0.3 + math.min(c, 1 - c) * 7)
+                return side * (0.045 + 0.15 * t), EY + 0.073 + 0.046 * math.min(1, t / 0.72) - 0.022 * math.max(0, t - 0.72) / 0.28, 0.0175 * (1 - 0.55 * t) * ends, 0.011
             end)
         end
         if side > 0 then
-            brow(0, 0.56) -- un trait rase dans un sourcil
-            brow(0.68, 1)
+            brow(0, 0.6)
+            brow(0.7, 1)
         else
             brow(0, 1)
         end
     end
-    -- sourire en coin : plus haut et plus large d'un cote, dents en haut, langue en bas
-    local first, rows, columns = #face.verts + 1, 9, 17
+    return face
+end
+
+-- Masque en tissu noir : du haut du nez jusque sous le menton
+local function buildMask()
+    local mask = newMesh("Mask", "head", Enum.Material.Fabric)
+    local rows, columns = 26, 61
     for r = 0, rows - 1 do
         for c = 0, columns - 1 do
-            local t, u = r / (rows - 1), c / (columns - 1) * 2 - 1
-            local top = -0.168 + 0.026 * u * u + 0.02 * u
-            local p = front(u * 0.094 + 0.014, top - (0.056 + 0.014 * u) * t * math.sqrt(1 - u * u * 0.999), 0.01)
-            table.insert(face.verts, p)
-            local color = if t < 0.42 then C(250, 250, 248) elseif t > 0.7 and math.abs(u) < 0.6 then C(236, 104, 112) else C(92, 22, 30)
-            table.insert(face.colors, color)
+            local u = c / (columns - 1) * 2 - 1
+            local a = u * 1.75 -- jusque sous la capuche
+            local top = -0.055 - 0.055 * smooth(0.06, 0.3, math.abs(u)) + 0.05 * smooth(0.4, 0.85, math.abs(u))
+            local k = math.max(0, (r - 1) / (rows - 2))
+            local y = top + (-0.36 - top) * k
+            local flat = math.sqrt(math.max(0, 1 - (y / 0.375) ^ 2))
+            local d = V(math.sin(a) * flat, y / 0.375, -math.cos(a) * flat)
+            local p = headPoint(d)
+            -- le tissu est tendu sur le nez et fait deux plis sur les joues
+            local pleat = 0
+            for _, at in { 0.34, 0.62 } do
+                pleat += math.exp(-((k - at - 0.1 * math.abs(u)) / 0.035) ^ 2)
+            end
+            pleat *= smooth(0.08, 0.3, math.abs(u)) * smooth(1, 0.6, math.abs(u))
+            local out = if r == 0 then -0.006 else 0.02 + 0.007 * pleat + 0.007 * math.exp(-((k - 0.05) / 0.04) ^ 2)
+            local seam = math.exp(-(p.X / 0.007) ^ 2) * smooth(0.1, 0.3, k)
+            p += d * out + V(0, 0, -0.018 * bump(p.X, y + 0.16, 0.11, 0.07) + 0.004 * seam)
+            table.insert(mask.verts, p)
+            local light = if r <= 2 then 1.7 else 1 + 0.5 * pleat - 0.4 * seam
+            table.insert(mask.colors, shade(C(21, 21, 25), light))
         end
     end
     for r = 0, rows - 2 do
         for c = 0, columns - 2 do
-            local a = first + r * columns + c
-            table.insert(face.tris, { a, a + 1, a + columns + 1 })
-            table.insert(face.tris, { a, a + columns + 1, a + columns })
+            local a = r * columns + c + 1
+            table.insert(mask.tris, { a, a + 1, a + columns + 1 })
+            table.insert(mask.tris, { a, a + columns + 1, a + columns })
         end
     end
-    table.insert(face.blobs, { cf = CFrame.new(front(0, -0.19, 0)), size = V(0.17, 0.06, 0.03), color = C(92, 22, 30) })
-    return face
+    table.insert(mask.blobs, { cf = CFrame.new(0, -0.2, -0.08), size = V(0.6, 0.34, 0.6), color = C(21, 21, 25) })
+    return mask
 end
 
 local function buildHair(look)
@@ -433,7 +505,7 @@ local function buildHood(look)
     sphereGrid(hood, 56, 72, function(d)
         local p = headPoint(d)
         local x, y = d.X * 0.285, d.Y * 0.385
-        local e = (x / (if cartoon then 0.245 else 0.225)) ^ 2 + ((y + 0.035) / 0.315) ^ 2
+        local e = (x / (if cartoon then 0.262 else 0.225)) ^ 2 + ((y + 0.035) / 0.315) ^ 2
         local front = smooth(-0.05, 0.3, -d.Z)
         local open = smooth(1.2, 0.95, e) * front
         local rim = math.exp(-((e - 1.4) / 0.3) ^ 2) * front
@@ -456,33 +528,6 @@ local function buildHood(look)
         table.insert(hood.blobs, { cf = CFrame.new(b[1]), size = b[2], color = look.top })
     end
     return hood
-end
-
--- Etoile brodee derriere la capuche : c'est ce qu'on voit en courant
-local function buildHoodStar(look)
-    local star = newMesh("HoodStar", "head", Enum.Material.SmoothPlastic)
-    local rows, seg = 7, 60
-    for r = 0, rows - 1 do
-        local k = math.max(r / (rows - 1), 0.02)
-        for s = 0, seg - 1 do
-            local a = s / seg * TAU
-            local t = math.abs((s / seg * 5) % 1 - 0.5) * 2 -- 1 sur une branche, 0 dans un creux
-            local size = 0.2 * 0.42 / (1 - 0.58 * t ^ 0.8) * k
-            local x, y = math.sin(a) * size / 0.44, (math.cos(a) * size - 0.04) / 0.5
-            local d = V(x, y, math.sqrt(1 - x * x - y * y))
-            table.insert(star.verts, (hoodPoint(d)) + d * (0.035 - 0.03 * k ^ 6))
-            table.insert(star.colors, shade(look.star or look.accent, if k > 0.8 then 0.75 elseif s % 12 < 6 then 1.25 else 1))
-        end
-    end
-    for r = 0, rows - 2 do
-        for s = 0, seg - 1 do
-            local a, b = 1 + r * seg + s, 1 + r * seg + (s + 1) % seg
-            table.insert(star.tris, { a, b + seg, b })
-            table.insert(star.tris, { a, a + seg, b + seg })
-        end
-    end
-    table.insert(star.blobs, { cf = CFrame.new(0, -0.02, 0.57), size = V(0.24, 0.24, 0.04), color = look.star or look.accent })
-    return star
 end
 
 -- Casque audio porte par-dessus la capuche
@@ -525,15 +570,15 @@ function Body.build(look)
     local pieces = {}
     local function add(mesh)
         computeNormals(mesh)
-        if look.paint and mesh.material == M.Fabric and mesh.name ~= "Hair" and mesh.name ~= "Face" then
+        if look.paint and mesh.material == M.Fabric and mesh.name ~= "Hair" and mesh.name ~= "Mask" then
             for i, color in mesh.colors do
-                mesh.colors[i] = look.paint(mesh.verts[i], color)
+                mesh.colors[i] = look.paint(mesh.verts[i], color, mesh.name)
             end
             for _, b in mesh.blobs do
-                b.color = look.paint(b.cf.Position, b.color)
+                b.color = look.paint(b.cf.Position, b.color, mesh.name)
             end
         end
-        mesh.material = look.material or mesh.material
+        mesh.material = if mesh.name == "Mask" then mesh.material else look.material or mesh.material
         table.insert(pieces, mesh)
         return mesh
     end
@@ -582,7 +627,7 @@ function Body.build(look)
         { 1.63, 0.2, 0.2, 0, 0.03 }, { 1.53, 0.4, 0.26, 0, 0.03 }, { 1.4, 0.58, 0.31, 0, 0.02 }, { 1.1, 0.635, 0.38 },
         { 0.75, 0.6, 0.385, 0, -0.01 }, { 0.35, 0.56, 0.37, 0, -0.01 }, { 0, 0.595, 0.415 }, { -0.14, 0.58, 0.41, 0, 0.01 }, { -0.3, 0.57, 0.405, 0, 0.02 },
     }
-    loft(chest, torso, { seg = if look.accent then 64 else 48, sub = 9, square = 0.86, folds = 0.03, wide = look.topWide, color = top })
+    loft(chest, torso, { seg = if cartoon then 84 elseif look.accent then 64 else 48, sub = if cartoon then 13 else 9, square = 0.86, folds = 0.03, wide = look.topWide, color = top })
     if not look.vest then
         -- col de la capuche, cordons
         loft(chest, { { 0.32, 0.1, 0.1 }, { 0.15, 0.15, 0.14, 0, 0.02 }, { -0.15, 0.15, 0.14, 0, 0.02 }, { -0.32, 0.1, 0.1 } }, {
@@ -613,12 +658,10 @@ function Body.build(look)
     add(buildHead(look))
     if cartoon then
         add(buildFace(look))
+        add(buildMask())
     end
     if not look.cap then
         add(buildHair(look))
-        if look.hood and cartoon then
-            add(buildHoodStar(look))
-        end
         if look.hood then
             add(buildHood(look))
         end

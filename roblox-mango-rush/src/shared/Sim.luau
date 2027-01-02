@@ -102,6 +102,26 @@ function Sim:addCoinHurdle(lane, z)
     return "high"
 end
 
+-- Rangees de pieces sur le toit d'un train : a sauter (basses) ou a passer en
+-- glissade (hautes), avec le temps de retomber entre deux.
+function Sim:addRoofCoins(lane, z, len)
+    local roof = self.cfg.TRAIN_HEIGHT
+    local d = math.min(math.max(20, self.cruise * 0.4), len / 2)
+    while d <= len - 12 do
+        if self.rng() < 0.6 then
+            for k = -1, 1 do
+                self:addPickup("coin", lane, z + d + k * 3.5, roof + LOW_COIN)
+            end
+        else
+            for k = -1, 1, 2 do
+                self:addPickup("coin", lane, z + d + k * 2, roof + HIGH_COIN)
+                self:addPickup("coin", lane, z + d + k * 2, roof + HIGH_COIN + 2.6)
+            end
+        end
+        d += math.max(38, self.cruise * 1.05)
+    end
+end
+
 function Sim:addTrain(lane, z, onlyRamp)
     local c = self.cfg
     local cars = 1 + math.floor(self.rng() * 3)
@@ -112,9 +132,7 @@ function Sim:addTrain(lane, z, onlyRamp)
         self:addObstacle("ramp", lane, z, c.RAMP_LENGTH, 0, c.TRAIN_HEIGHT)
         z += c.RAMP_LENGTH
         self:addObstacle("train", lane, z, len, 0, c.TRAIN_HEIGHT, { cars = cars, color = color })
-        if cars > 1 then -- une piece a sauter sur le toit
-            self:addPickup("coin", lane, z + len / 2, c.TRAIN_HEIGHT + LOW_COIN)
-        end
+        self:addRoofCoins(lane, z, len)
         self.busy[lane] = z + len
     elseif r < 0.65 and z > 700 then
         self:addObstacle("train", lane, z, len, 0, c.TRAIN_HEIGHT, { cars = cars, color = color, moving = true })
@@ -122,6 +140,7 @@ function Sim:addTrain(lane, z, onlyRamp)
         self.busy[lane] = z + len + TRAIN_WAKE * TRAIN_APPROACH + 10
     else
         self:addObstacle("train", lane, z, len, 0, c.TRAIN_HEIGHT, { cars = cars, color = color })
+        self:addRoofCoins(lane, z, len)
         self.busy[lane] = z + len
     end
 end

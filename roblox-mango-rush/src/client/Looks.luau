@@ -35,30 +35,157 @@ local function galaxy(x, y, z)
     return color:Lerp(C(255, 255, 255), smooth(0.4, 0.55, math.noise(x * 9, y * 9, z * 9))) -- etoiles
 end
 
--- Applique un motif aux tissus gris ; les details colores restent
+-- Applique un motif aux tissus gris ; les details colores ou blancs restent.
+-- pattern(x, y, z, morceau) : morceau = nom du maillage ("Chest", "ShinL"...)
 local function printed(pattern)
-    return function(p, base)
+    return function(p, base, name)
         local low, high = math.min(base.R, base.G, base.B), math.max(base.R, base.G, base.B)
-        if high - low > 0.08 then
+        if high - low > 0.08 or high > 0.78 then
             return base
         end
-        return shade(pattern(p.X, p.Y, p.Z), high * 2)
+        return shade(pattern(p.X, p.Y, p.Z, name or ""), high * 2)
     end
 end
 
+local function within(v, from, to)
+    return v > from and v < to
+end
+
+-- Street : blouson de course coupe en diagonale, bande sur la capuche
+local function racer(x, y, z, name)
+    local RED, INK, LINE = C(206, 24, 34), C(26, 26, 31), C(244, 244, 248)
+    if name == "Chest" then
+        local k = y + x * 0.55 - 0.62
+        return if math.abs(k) < 0.05 then LINE elseif within(k, -0.17, -0.1) then RED elseif k > 0 then RED else INK
+    elseif name == "Hood" then
+        return if math.abs(x) < 0.07 then INK elseif math.abs(x) < 0.105 then LINE else RED
+    elseif name:find("UpperArm") then
+        return if y < -0.72 then LINE else RED
+    elseif name:find("Shin") then
+        return if within(y, -0.62, -0.5) then RED else INK
+    end
+    return INK
+end
+
+-- Teddy : blouson d'universite bleu nuit, manches creme, grand C sur le coeur
+local function varsity(x, y, z, name)
+    local NAVY, CREAM, GOLD = C(28, 44, 96), C(238, 228, 204), C(244, 176, 40)
+    if name == "Chest" then
+        if y < -0.1 then
+            return if within(y, -0.2, -0.15) or within(y, -0.28, -0.24) then GOLD else NAVY
+        end
+        local dx, dy = x - 0.33, y - 0.86
+        local r = math.sqrt(dx * dx + dy * dy)
+        if z < 0 and within(r, 0.1, 0.19) and not (dx < 0 and math.abs(dy) < 0.075) then
+            return GOLD
+        end
+        return NAVY
+    elseif name:find("ForeArm") and y < -0.66 then
+        return if within(y, -0.76, -0.71) then GOLD else NAVY
+    elseif name:find("Arm") then
+        return CREAM
+    end
+    return C(150, 154, 166) -- capuche grise
+end
+
+-- Soldat : camouflage, gilet tactique, genouilleres
+local function soldier(x, y, z, name)
+    local GEAR = C(46, 48, 42)
+    if name == "Chest" and y < 1.22 and y > -0.05 then
+        local pouch = z < 0 and within(y, 0.08, 0.5)
+        if math.abs(y - 0.56) < 0.03 or (pouch and math.abs((x * 2.6) % 1 - 0.5) > 0.43) then
+            return C(22, 23, 20)
+        end
+        return if pouch then C(64, 66, 54) else GEAR
+    elseif name:find("Shin") and y > -0.34 and z < 0.02 then
+        return GEAR
+    end
+    return camo(x, y, z)
+end
+
+-- Galaxie : la nebuleuse devient cyan aux poignets et aux chevilles
+local function cosmic(x, y, z, name)
+    local color = galaxy(x, y, z)
+    local k = if name:find("ForeArm") then smooth(-0.15, -0.8, y) elseif name:find("Shin") then smooth(-0.2, -1.1, y) else 0
+    return color:Lerp(C(60, 220, 255), 0.85 * k)
+end
+
+-- Neon : combinaison noire, chevrons et anneaux du cyan au rose
+local function neon(x, y, z, name)
+    local INK = C(18, 18, 26)
+    local function glow(k)
+        return C(0, 236, 255):Lerp(C(255, 46, 170), math.clamp(k, 0, 1))
+    end
+    if name == "Chest" then
+        local k = (y - math.abs(x) * 0.7 - 0.05) / 0.3
+        return if k > 0 and k < 3.4 and k % 1 < 0.28 then glow(k / 3) else INK
+    elseif name == "Hood" then
+        return if within(math.abs(x), 0.13, 0.185) then glow(0.5 - y) else INK
+    elseif name:find("Arm") or name:find("Shin") then
+        return if within((-y / 0.34) % 1, 0.4, 0.58) then glow(-y) else INK
+    end
+    return INK
+end
+
+-- Glace : neige en haut, stalactites qui coulent sur un bleu profond
+local function frost(x, y, z, name)
+    local SNOW, ICE, DEEP = C(240, 250, 255), C(120, 206, 250), C(24, 92, 200)
+    local a = math.atan2(x, -z) / math.pi
+    local function spike(count)
+        local k = (a * count) % 1
+        return (1 - math.abs(k * 2 - 1)) * (0.55 + 0.45 * math.sin(math.floor(a * count) * 2.4))
+    end
+    if name == "Hood" then
+        return SNOW:Lerp(ICE, smooth(0.1, -0.5, y))
+    end
+    local edge = if name == "Chest" then 0.95 - 0.6 * spike(7)
+        elseif name:find("Arm") then -0.35 - 0.4 * spike(4)
+        elseif name:find("Shin") then -1.3
+        else 0.05 - 0.35 * spike(5)
+    if y > edge then
+        return SNOW
+    end
+    return ICE:Lerp(DEEP, smooth(0, if name == "Chest" then 1 else 0.8, edge - y))
+end
+
+-- Dragon : ecailles rouges, ventre dore
+local function dragon(x, y, z, name)
+    local hood = name == "Hood"
+    if name == "Chest" and z < 0 and math.abs(x) < 0.3 - math.abs(y - 0.6) * 0.1 then
+        return if (y / 0.17) % 1 < 0.16 then C(120, 66, 14) else C(238, 168, 50)
+    end
+    local size = if hood then 0.15 else 0.2
+    local around = math.atan2(x, -z) * (if hood then 0.45 elseif name == "Chest" then 0.6 else 0.25)
+    local row = math.floor(y / size)
+    local fx, fy = (around / size + row * 0.5) % 1 - 0.5, (y / size) % 1
+    local r = math.sqrt(fx * fx * 1.5 + (1 - fy) ^ 2 * 0.8)
+    return C(232, 48, 30):Lerp(C(70, 6, 14), smooth(0.25, 0.85, r))
+end
+
+-- Or : losanges matelasses
+local function quilted(x, y, z, name)
+    if name ~= "Chest" and name ~= "Hood" then
+        return C(246, 190, 62)
+    end
+    local a = math.atan2(x, -z) * 0.6
+    local u, v = ((a + y) / 0.36) % 1, ((a - y) / 0.36) % 1
+    local line = math.min(u, 1 - u, v, 1 - v)
+    return C(178, 112, 22):Lerp(C(255, 204, 78), smooth(0.02, 0.14, line))
+end
+
 -- ===== Skins =====
--- un gamin de dessin anime : grosse tete ronde, grands yeux, petites jambes,
+-- un gamin : vraie tete d'enfant un peu grosse, petites jambes,
 -- sweat oversize, grosses baskets, capuche et casque. Tous les skins ont la meme forme.
 local BASE = {
     cartoon = true, handSize = 1.35,
     -- longueur des membres par rapport a un adulte (voir Human)
     long = { spine = 0.82, arm = 0.84, fore = 0.84, thigh = 0.74, shin = 0.74 },
-    scale = 0.72, girth = 1.2, shoulders = 1.1, headSize = 1.85, young = true, hood = true, cargo = true,
+    scale = 0.72, girth = 1.2, shoulders = 1.1, headSize = 1.6, young = true, hood = true, cargo = true,
     topWide = 1.14, pantsWide = 1.08, shoeSize = 1.45,
     skin = C(208, 156, 124), hair = C(40, 28, 22), eyes = C(112, 66, 30),
     -- tenue full noir : seuls de petits ecarts de noir dessinent les details
     top = C(24, 24, 28), topDark = C(13, 13, 16), yoke = C(15, 15, 18), accent = C(58, 59, 67),
-    metal = C(62, 64, 72), cord = C(50, 51, 58), ring = C(150, 154, 166), star = C(150, 154, 166),
+    metal = C(62, 64, 72), cord = C(50, 51, 58), ring = C(150, 154, 166),
     pants = C(20, 20, 24), pantsWorn = C(34, 35, 40),
     shoe = C(22, 22, 25), sole = C(40, 41, 47),
 }
@@ -67,36 +194,50 @@ local function skin(changes)
     return setmetatable(changes, { __index = BASE })
 end
 
+-- tissus gris : le motif (printed) donne la couleur, le gris donne les plis
+local G, G2, G3 = C(128, 128, 128), C(100, 100, 100), C(114, 114, 114)
+local function patterned(pattern, changes)
+    changes.top, changes.topDark, changes.yoke = G, G2, G3
+    changes.pants, changes.pantsWorn = changes.pants or G3, changes.pantsWorn or G
+    changes.paint = printed(pattern)
+    return skin(changes)
+end
+
 Looks.skins = {
     ninja = BASE,
-    street = skin({
-        top = C(176, 22, 30), topDark = C(26, 26, 30), yoke = C(24, 24, 28), accent = C(236, 236, 240), star = C(236, 236, 240),
-        metal = C(200, 30, 38), ring = C(200, 30, 38), cord = C(236, 236, 240),
-        shoe = C(176, 22, 30), sole = C(238, 238, 242),
+    street = patterned(racer, {
+        accent = C(244, 244, 248), metal = C(206, 24, 34), ring = C(244, 244, 248), cord = C(244, 244, 248),
+        shoe = C(206, 24, 34), sole = C(244, 244, 248),
     }),
-    casual = skin({
-        top = C(176, 179, 186), topDark = C(132, 135, 143), yoke = C(228, 229, 234), accent = C(36, 110, 214), star = C(36, 110, 214),
-        hair = C(92, 56, 30), metal = C(230, 232, 238), ring = C(230, 232, 238), cord = C(240, 240, 244),
-        pants = C(48, 70, 114), pantsWorn = C(112, 140, 186), shoe = C(234, 235, 240), sole = C(200, 202, 208),
+    casual = patterned(varsity, {
+        accent = C(244, 176, 40), metal = C(244, 176, 40), ring = C(244, 176, 40), cord = C(240, 240, 244),
+        hair = C(92, 56, 30), eyes = C(70, 112, 150), pants = C(48, 74, 128), pantsWorn = C(116, 148, 200),
+        shoe = C(240, 240, 244), sole = C(244, 176, 40),
     }),
-    soldat = skin({
-        top = C(128, 128, 128), topDark = C(96, 96, 96), yoke = C(112, 112, 112), accent = C(170, 132, 72), star = C(170, 132, 72),
-        metal = C(92, 98, 62), ring = C(92, 98, 62), cord = C(170, 132, 72),
-        pants = C(122, 122, 122), pantsWorn = C(140, 140, 140), shoe = C(104, 80, 50), sole = C(44, 38, 30),
-        paint = printed(camo),
+    soldat = patterned(soldier, {
+        accent = C(170, 132, 72), metal = C(92, 98, 62), ring = C(170, 132, 72), cord = C(170, 132, 72),
+        shoe = C(104, 80, 50), sole = C(44, 38, 30),
     }),
-    ["galaxie-skin"] = skin({
-        top = C(128, 128, 128), topDark = C(84, 84, 84), yoke = C(100, 100, 100), accent = C(70, 220, 255), star = C(70, 220, 255),
-        metal = C(232, 70, 190), ring = C(232, 70, 190), cord = C(70, 220, 255),
-        pants = C(104, 104, 104), pantsWorn = C(128, 128, 128), shoe = C(60, 30, 150), sole = C(70, 220, 255), hair = C(120, 50, 190),
-        paint = printed(galaxy),
+    neon = patterned(neon, {
+        accent = C(0, 236, 255), metal = C(255, 46, 170), ring = C(255, 46, 170), cord = C(0, 236, 255),
+        shoe = C(28, 24, 44), sole = C(0, 236, 255), eyes = C(40, 150, 190),
     }),
-    ["or"] = skin({
-        skin = C(232, 176, 70), hair = C(190, 130, 30), eyes = C(120, 70, 10),
-        top = C(246, 190, 62), topDark = C(186, 126, 26), yoke = C(214, 152, 38), accent = C(255, 232, 150), star = C(255, 232, 150),
-        metal = C(255, 232, 150), ring = C(255, 232, 150), cord = C(255, 232, 150),
-        pants = C(226, 166, 46), pantsWorn = C(255, 214, 104), shoe = C(246, 190, 62), sole = C(255, 232, 150),
-        material = Enum.Material.Metal,
+    ["galaxie-skin"] = patterned(cosmic, {
+        accent = C(70, 220, 255), metal = C(232, 70, 190), ring = C(70, 220, 255), cord = C(70, 220, 255),
+        shoe = C(60, 30, 150), sole = C(70, 220, 255), hair = C(84, 40, 140), eyes = C(110, 70, 200),
+    }),
+    glace = patterned(frost, {
+        accent = C(150, 226, 255), metal = C(40, 120, 220), ring = C(190, 240, 255), cord = C(150, 226, 255),
+        shoe = C(214, 240, 255), sole = C(40, 120, 220), hair = C(206, 226, 240), eyes = C(60, 150, 230),
+    }),
+    dragon = patterned(dragon, {
+        accent = C(246, 180, 50), metal = C(150, 20, 20), ring = C(246, 180, 50), cord = C(246, 180, 50),
+        shoe = C(90, 10, 16), sole = C(246, 180, 50), eyes = C(190, 110, 20),
+    }),
+    ["or"] = patterned(quilted, {
+        skin = C(236, 184, 92), hair = C(176, 116, 24), eyes = C(120, 70, 10),
+        accent = C(255, 240, 180), metal = C(255, 232, 150), ring = C(255, 240, 180), cord = C(255, 232, 150),
+        shoe = C(246, 190, 62), sole = C(255, 240, 180), material = Enum.Material.Metal,
     }),
 }
 
