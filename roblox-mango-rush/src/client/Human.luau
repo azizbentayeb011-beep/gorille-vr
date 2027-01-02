@@ -14,15 +14,33 @@ local function prepare(p)
     p.CanCollide, p.CanTouch, p.CanQuery = false, false, false
 end
 
--- Maillage lisse. Roblox peut refuser (reglage du jeu, memoire) : renvoie nil.
+-- Roblox limite la memoire des maillages fabriques par le jeu : un maillage modifiable compte toujours pour
+-- 20 000 triangles (8 au maximum en tout), un maillage fige seulement pour les siens. On en fabrique donc un seul
+-- a la fois, puis on garde sa copie figee, detruite en meme temps que l'objet.
+local building = false
+local function freeze(mesh)
+    local ok, fixed = pcall(AssetService.CreateEditableMeshAsync, AssetService, Content.fromObject(mesh), { FixedSize = true })
+    if ok and fixed then
+        mesh:Destroy()
+        return fixed
+    end
+    return mesh
+end
+
+-- Maillage lisse. Roblox peut refuser (reglage du jeu, memoire) : renvoie nil et la raison.
 local function meshPart(piece, scale)
+    while building do
+        task.wait()
+    end
+    building = true
+    local mesh
     local ok, result, offset = pcall(function()
         local low, high = piece.verts[1], piece.verts[1]
         for _, v in piece.verts do
             low, high = low:Min(v), high:Max(v)
         end
         local center = (low + high) / 2
-        local mesh = AssetService:CreateEditableMesh()
+        mesh = AssetService:CreateEditableMesh()
         assert(mesh, "memoire insuffisante")
         local vertexIds, normalIds, colorIds = {}, {}, {}
         for i, v in piece.verts do
@@ -39,13 +57,22 @@ local function meshPart(piece, scale)
             mesh:SetFaceNormals(face, { normalIds[a], normalIds[b], normalIds[c] })
             mesh:SetFaceColors(face, { colorIds[a], colorIds[b], colorIds[c] })
         end
+        mesh = freeze(mesh)
         local p = AssetService:CreateMeshPartAsync(Content.fromObject(mesh), { CollisionFidelity = Enum.CollisionFidelity.Box })
+        local kept = mesh
+        p.Destroying:Once(function()
+            kept:Destroy()
+        end)
         p.Color = Color3.new(1, 1, 1)
         p.Material = piece.material
         return p, CFrame.new(center * scale)
     end)
+    building = false
     if ok then
         return result, offset
+    end
+    if mesh then
+        mesh:Destroy()
     end
     return nil, result
 end
@@ -88,6 +115,15 @@ function Human.new(look, parent)
     return self
 end
 
+function Human:clear(slot)
+    for _, item in self[slot] do
+        item.part:Destroy()
+    end
+    self[slot] = {}
+    self.items = table.clone(self.body)
+    table.move(self.cape, 1, #self.cape, #self.items + 1, self.items)
+end
+
 -- Construit des morceaux en arriere-plan, puis remplace les anciens d'un coup.
 -- slot : "body" ou "cape"
 function Human:swap(slot, makePieces, scaleOf, after)
@@ -101,6 +137,9 @@ function Human:swap(slot, makePieces, scaleOf, after)
         end
         local useMesh = true
         for _, piece in makePieces() do
+            if self.version[slot] ~= version then -- une autre tenue a ete choisie : celle-ci ne sert plus
+                break
+            end
             local size = scaleOf(piece)
             local long = self.long[(piece.bone:gsub("[LR]$", ""))]
             if long and long ~= 1 then
@@ -109,6 +148,10 @@ function Human:swap(slot, makePieces, scaleOf, after)
             local p, offset
             if useMesh then
                 p, offset = meshPart(piece, size)
+                if not p and self.version[slot] == version and #self[slot] > 0 then -- plus de place : on enleve d'abord l'ancienne tenue
+                    self:clear(slot)
+                    p, offset = meshPart(piece, size)
+                end
                 if not p then
                     useMesh = false
                     warn("[CoinRunner] Corps simplifie, maillages refuses : " .. tostring(offset))
@@ -119,11 +162,18 @@ function Human:swap(slot, makePieces, scaleOf, after)
             else
                 for _, blob in piece.blobs do
                     local b = Instance.new("Part")
-                    b.Size, b.Color, b.Material = blob.size * size, blob.color, piece.material
-                    local round = Instance.new("SpecialMesh")
-                    round.MeshType = Enum.MeshType.Sphere
-                    round.Parent = b
-                    add(b, piece.bone, blob.cf.Rotation + blob.cf.Position * size)
+                    b.Color, b.Material = blob.color, piece.material
+                    local s, cf = blob.size * size, blob.cf.Rotation + blob.cf.Position * size
+                    if blob.tube then -- un cylindre est couche sur X : on le redresse
+                        s, cf = Vector3.new(s.Y, s.X, s.Z), cf * CFrame.Angles(0, 0, math.pi / 2)
+                    end
+                    b.Size = s
+                    if not blob.box then
+                        local round = Instance.new("SpecialMesh")
+                        round.MeshType = if blob.tube then Enum.MeshType.Cylinder else Enum.MeshType.Sphere
+                        round.Parent = b
+                    end
+                    add(b, piece.bone, cf)
                 end
             end
             task.wait() -- etale le travail sur plusieurs images
@@ -137,9 +187,7 @@ function Human:swap(slot, makePieces, scaleOf, after)
             end
             return
         end
-        for _, item in self[slot] do
-            item.part:Destroy()
-        end
+        self:clear(slot)
         self[slot] = list
         self.items = table.clone(self.body)
         table.move(self.cape, 1, #self.cape, #self.items + 1, self.items)

@@ -16,12 +16,21 @@ local WATER, DECK = -19, -11
 local EYE = V(0, 4.6, 15) -- d'ou on regarde : sert a placer les reflets sur l'eau
 local CONFETTI, BURSTS = 36, { C(255, 196, 70), C(70, 200, 255), C(255, 90, 180), C(170, 110, 255), C(120, 255, 170) }
 
+-- Dans Roblox, le Neon brille bien plus que sa couleur : on l'assombrit (le site exporte avec 1)
+Lobby.GLOW = 0.5
+local function dim(color)
+    return C(0, 0, 0):Lerp(color, Lobby.GLOW)
+end
+
 local function part(parent, size, cf, color, material, shape)
     local p = Instance.new("Part")
     p.Anchored, p.CastShadow = true, false
     p.CanCollide, p.CanTouch, p.CanQuery = false, false, false
     p.TopSurface, p.BottomSurface = Enum.SurfaceType.Smooth, Enum.SurfaceType.Smooth
     p.Size, p.Color, p.Material = size, color, material or M.SmoothPlastic
+    if material == M.Neon and math.max(color.R, color.G, color.B) > 0.3 then -- l'eau, deja sombre, ne change pas
+        p.Color = dim(color)
+    end
     if shape then
         p.Shape = shape
     end
@@ -51,7 +60,7 @@ local function quad(mesh, a, b, c, d, normal, color)
     for _, p in { a, b, c, d } do
         table.insert(mesh.verts, p)
         table.insert(mesh.normals, normal)
-        table.insert(mesh.colors, color)
+        table.insert(mesh.colors, dim(color))
     end
     table.insert(mesh.tris, { n + 1, n + 2, n + 3 })
     table.insert(mesh.tris, { n + 1, n + 3, n + 4 })
@@ -123,7 +132,7 @@ local function skyline(m, rng)
         if p then -- si Roblox refuse les maillages, il reste les neons
             p.Anchored, p.CastShadow = true, false
             p.CanCollide, p.CanTouch, p.CanQuery = false, false, false
-            p.Color, p.CFrame = mesh.color, offset
+            p.CFrame = offset -- la couleur est deja dans les sommets
             p.Parent = m
         end
     end

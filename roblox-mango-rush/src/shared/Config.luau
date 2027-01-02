@@ -15,7 +15,8 @@ Config.MAX_SPEED = 110 -- jamais plus de 165 : on traverserait les barrieres
 Config.ACCEL = 0.8 -- vitesse gagnee chaque seconde
 
 -- Sons : les fichiers du dossier "sons" une fois envoyes sur ton compte Roblox.
--- Mets leurs numeros ici (exemple : steps = { 123, 456 }). Vide = sons de base de Roblox.
+-- Mets leurs numeros ici (exemple : steps = { 123, 456 }), ou pose simplement les sons dans SoundService
+-- avec leur nom d'origine (piece, pas1...). Vide = sons de base de Roblox.
 Config.SOUND_IDS = { steps = {}, roof = {}, jump = {}, land = {}, roll = {}, coin = {} }
 
 -- Modes de jeu : chacun remplace quelques reglages. Seul le premier compte pour le classement.

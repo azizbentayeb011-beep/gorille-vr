@@ -11,6 +11,7 @@ local Textures = require(script.Parent:WaitForChild("Textures"))
 
 local World = {}
 World.__index = World
+World.GLOW = 0.6 -- le site exporte avec 1
 
 local CHUNK = 120
 local CHUNKS = 6
@@ -43,7 +44,8 @@ local function part(parent, size, cf, color, material, shape)
     p.CanCollide, p.CanTouch, p.CanQuery = false, false, false
     p.TopSurface, p.BottomSurface = Enum.SurfaceType.Smooth, Enum.SurfaceType.Smooth
     p.Size = size
-    p.Color = color
+    -- dans Roblox, le Neon brille bien plus que sa couleur : on l'assombrit
+    p.Color = if material == Enum.Material.Neon then C(0, 0, 0):Lerp(color, World.GLOW) else color
     p.Material = material or Enum.Material.SmoothPlastic
     if shape then
         p.Shape = shape
@@ -162,17 +164,16 @@ end
 
 -- lumiere : { course, accueil, course dans la lave }
 local LIGHTS = {
-    ClockTime = { 16.3, 0, 17.2 }, Brightness = { 3, 1.2, 2.2 },
-    Ambient = { C(112, 102, 122), C(96, 84, 150), C(150, 84, 66) }, OutdoorAmbient = { C(176, 160, 176), C(104, 90, 164), C(206, 116, 84) },
+    -- a l'accueil, un soleil mauve derriere la camera eclaire la ville : le ciel de nuit est un decor
+    ClockTime = { 16.3, 14, 17.2 }, GeographicLatitude = { 38, -45, 38 }, Brightness = { 3, 1.6, 2.2 }, EnvironmentDiffuseScale = { 1, 0.3, 1 }, EnvironmentSpecularScale = { 1, 0.2, 1 },
+    ColorShift_Top = { C(0, 0, 0), C(40, 20, 90), C(0, 0, 0) },
+    Ambient = { C(112, 102, 122), C(138, 124, 186), C(150, 84, 66) }, OutdoorAmbient = { C(176, 160, 176), C(146, 130, 198), C(206, 116, 84) },
 }
 
 function World:setupLighting()
     for name, pair in LIGHTS do -- lumiere doree de fin d'apres-midi
         Lighting[name] = pair[1]
     end
-    Lighting.GeographicLatitude = 38
-    Lighting.EnvironmentDiffuseScale = 1
-    Lighting.EnvironmentSpecularScale = 1
     Lighting.ShadowSoftness = 0.15
     Lighting.GlobalShadows = true
     local function effect(class, props, parent)
@@ -184,9 +185,9 @@ function World:setupLighting()
         return e
     end
     self.air = effect("Atmosphere", { Density = 0.34, Offset = 0.15, Color = C(255, 196, 160), Decay = C(200, 104, 120), Glare = 0.5, Haze = 2 })
-    self.bloom = effect("BloomEffect", { Intensity = 0.7, Size = 30, Threshold = 1.3 })
+    self.bloom = effect("BloomEffect", { Intensity = 0.25, Size = 18, Threshold = 2 })
     effect("SunRaysEffect", { Intensity = 0.07, Spread = 0.7 })
-    self.tint = effect("ColorCorrectionEffect", { Contrast = 0.16, Saturation = 0.14, TintColor = C(255, 244, 238) })
+    self.tint = effect("ColorCorrectionEffect", { Contrast = 0.08, Saturation = 0.05, TintColor = C(255, 244, 238) })
     local terrain = workspace:FindFirstChildOfClass("Terrain")
     if terrain then
         self.clouds = effect("Clouds", { Cover = 0.55, Density = 0.6, Color = C(255, 200, 180) }, terrain)
@@ -731,7 +732,8 @@ function World:showLobby(on)
         Lighting[name] = pair[if on then 2 elseif hot then 3 else 1]
     end
     self.air.Density, self.air.Haze, self.air.Glare = if on then 0 else 0.34, if on then 0 else 2, if on then 0 else 0.5
-    self.bloom.Intensity, self.bloom.Threshold = if on then 1 else 0.7, if on then 1 else 1.3
+    self.bloom.Intensity, self.bloom.Threshold = if on then 0.12 else 0.25, 2
+    self.tint.Contrast, self.tint.Saturation = if on then 0 else 0.08, if on then 0 else 0.05
     self.air.Color, self.air.Decay = if hot then C(255, 130, 70) else C(255, 196, 160), if hot then C(190, 50, 20) else C(200, 104, 120)
     self.tint.TintColor = if on then C(255, 255, 255) elseif hot then C(255, 228, 210) else C(255, 244, 238)
     if self.clouds then

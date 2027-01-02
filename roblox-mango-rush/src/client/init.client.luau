@@ -55,12 +55,13 @@ local runner = Runner.new(world.folder)
 -- ===== Sons (fournis avec Roblox) =====
 local sounds = {}
 for name, info in {
-    coin = { "rbxasset://sounds/electronicpingshort.wav", 0.9 },
+    coin = { "rbxasset://sounds/electronicpingshort.wav", 0.22 },
+    shine = { "rbxasset://sounds/electronicpingshort.wav", 0.1 }, -- la note aigue du tintement
     land = { "rbxasset://sounds/action_jump_land.mp3", 0.12 },
     steps = { "rbxasset://sounds/action_footsteps_plastic.mp3", 0.65 },
     jump = { "rbxasset://sounds/action_jump.mp3", 0.3 },
     roll = { "rbxasset://sounds/swoosh.wav", 0.25 },
-    power = { "rbxasset://sounds/electronicpingshort.wav", 0.6 },
+    power = { "rbxasset://sounds/electronicpingshort.wav", 0.25 },
     hit = { "rbxasset://sounds/collide.wav", 0.8 },
 } do
     local sound = Instance.new("Sound")
@@ -69,16 +70,30 @@ for name, info in {
     sounds[name] = sound
 end
 
+for _, name in { "coin", "shine", "power" } do -- metal leger : on coupe les graves
+    local eq = Instance.new("EqualizerSoundEffect")
+    eq.LowGain, eq.MidGain, eq.HighGain = -40, -4, 2
+    eq.Parent = sounds[name]
+end
 sounds.steps.Looped = true -- bruits de pas, allumes seulement quand il court au sol
 
--- Tes propres sons (Config.SOUND_IDS) remplacent ceux de Roblox
+-- Tes propres sons remplacent ceux de Roblox : par leur numero (Config.SOUND_IDS), ou simplement
+-- en posant les fichiers du dossier "sons" dans SoundService, avec leur nom d'origine (piece, pas1, saut2...)
 local custom = {}
+local FILES = { piece = "coin", pas = "steps", bois = "roof", saut = "jump", chute = "land", glisse = "roll" }
 for name, ids in Config.SOUND_IDS do
     custom[name] = {}
     for _, id in ids do
         local sound = Instance.new("Sound")
         sound.SoundId, sound.Volume = "rbxassetid://" .. id, if name == "steps" or name == "roof" then 0.42 else 0.5
         sound.Parent = SoundService
+        table.insert(custom[name], sound)
+    end
+end
+for _, sound in SoundService:GetChildren() do
+    local name = sound:IsA("Sound") and FILES[string.match(string.lower(sound.Name), "^%a+")]
+    if name then
+        sound.Volume = if name == "steps" or name == "roof" then 0.42 else 0.5
         table.insert(custom[name], sound)
     end
 end
@@ -99,6 +114,14 @@ end
 local function playSound(name, pitch)
     sounds[name].PlaybackSpeed = pitch or 1
     SoundService:PlayLocalSound(sounds[name])
+end
+
+-- Tintement de piece : deux notes aigues et courtes, comme sur le site
+local function coinSound(pitch)
+    if not playCustom("coin", pitch) then
+        playSound("coin", 3 * pitch)
+        playSound("shine", 5.4 * pitch)
+    end
 end
 
 -- ===== Deroulement =====
@@ -312,7 +335,7 @@ remotes.TradeNews.OnClientEvent:Connect(function(kind, news)
         hud.invite = { Id = news.Id, Name = news.Name, limit = os.clock() + 55 }
         hud:drawInvite()
         if mode ~= "run" then
-            playSound("coin", 1.2)
+            coinSound(1)
         end
     elseif kind == "refused" then
         if mode ~= "run" then
@@ -473,10 +496,7 @@ local function handle(event)
     elseif kind == "remove" then
         world:remove(obj)
     elseif kind == "coin" then
-        if not playCustom("coin") then
-            playSound("coin", 1.5) -- tintement, puis choc
-            playSound("hit", 1.8)
-        end
+        coinSound(1)
         runner:effect("coin")
     elseif kind == "timerStop" then
     elseif kind == "land" then
@@ -549,7 +569,7 @@ end
 local lastStride = 0
 local showYaw = math.pi -- le personnage se tourne pour montrer sa cape
 local INTRO_SOUNDS = {
-    ting = { "coin", 1.4 }, wave = { "roll", 0.4 }, start = { "roll", 1.2 }, title = { "hit", 0.7 },
+    wave = { "roll", 0.4 }, start = { "roll", 1.2 }, title = { "hit", 0.7 },
 }
 
 RunService:BindToRenderStep("CoinRunner", Enum.RenderPriority.Camera.Value + 1, function(dt)
@@ -559,7 +579,11 @@ RunService:BindToRenderStep("CoinRunner", Enum.RenderPriority.Camera.Value + 1, 
     if intro then
         intro:update(math.min(dt, 0.1))
         for _, name in intro.sounds do
-            playSound(unpack(INTRO_SOUNDS[name]))
+            if name == "ting" then
+                coinSound(1.1)
+            else
+                playSound(unpack(INTRO_SOUNDS[name]))
+            end
         end
         table.clear(intro.sounds)
         if intro.done then

@@ -110,7 +110,8 @@ Config.MAX_SPEED = 110 -- jamais plus de 165 : on traverserait les barrieres
 Config.ACCEL = 0.8 -- vitesse gagnee chaque seconde
 
 -- Sons : les fichiers du dossier "sons" une fois envoyes sur ton compte Roblox.
--- Mets leurs numeros ici (exemple : steps = { 123, 456 }). Vide = sons de base de Roblox.
+-- Mets leurs numeros ici (exemple : steps = { 123, 456 }), ou pose simplement les sons dans SoundService
+-- avec leur nom d'origine (piece, pas1...). Vide = sons de base de Roblox.
 Config.SOUND_IDS = { steps = {}, roof = {}, jump = {}, land = {}, roll = {}, coin = {} }
 
 -- Modes de jeu : chacun remplace quelques reglages. Seul le premier compte pour le classement.
@@ -1978,12 +1979,13 @@ local runner = Runner.new(world.folder)
 -- ===== Sons (fournis avec Roblox) =====
 local sounds = {}
 for name, info in {
-    coin = { "rbxasset://sounds/electronicpingshort.wav", 0.9 },
+    coin = { "rbxasset://sounds/electronicpingshort.wav", 0.22 },
+    shine = { "rbxasset://sounds/electronicpingshort.wav", 0.1 }, -- la note aigue du tintement
     land = { "rbxasset://sounds/action_jump_land.mp3", 0.12 },
     steps = { "rbxasset://sounds/action_footsteps_plastic.mp3", 0.65 },
     jump = { "rbxasset://sounds/action_jump.mp3", 0.3 },
     roll = { "rbxasset://sounds/swoosh.wav", 0.25 },
-    power = { "rbxasset://sounds/electronicpingshort.wav", 0.6 },
+    power = { "rbxasset://sounds/electronicpingshort.wav", 0.25 },
     hit = { "rbxasset://sounds/collide.wav", 0.8 },
 } do
     local sound = Instance.new("Sound")
@@ -1992,16 +1994,30 @@ for name, info in {
     sounds[name] = sound
 end
 
+for _, name in { "coin", "shine", "power" } do -- metal leger : on coupe les graves
+    local eq = Instance.new("EqualizerSoundEffect")
+    eq.LowGain, eq.MidGain, eq.HighGain = -40, -4, 2
+    eq.Parent = sounds[name]
+end
 sounds.steps.Looped = true -- bruits de pas, allumes seulement quand il court au sol
 
--- Tes propres sons (Config.SOUND_IDS) remplacent ceux de Roblox
+-- Tes propres sons remplacent ceux de Roblox : par leur numero (Config.SOUND_IDS), ou simplement
+-- en posant les fichiers du dossier "sons" dans SoundService, avec leur nom d'origine (piece, pas1, saut2...)
 local custom = {}
+local FILES = { piece = "coin", pas = "steps", bois = "roof", saut = "jump", chute = "land", glisse = "roll" }
 for name, ids in Config.SOUND_IDS do
     custom[name] = {}
     for _, id in ids do
         local sound = Instance.new("Sound")
         sound.SoundId, sound.Volume = "rbxassetid://" .. id, if name == "steps" or name == "roof" then 0.42 else 0.5
         sound.Parent = SoundService
+        table.insert(custom[name], sound)
+    end
+end
+for _, sound in SoundService:GetChildren() do
+    local name = sound:IsA("Sound") and FILES[string.match(string.lower(sound.Name), "^%a+")]
+    if name then
+        sound.Volume = if name == "steps" or name == "roof" then 0.42 else 0.5
         table.insert(custom[name], sound)
     end
 end
@@ -2022,6 +2038,14 @@ end
 local function playSound(name, pitch)
     sounds[name].PlaybackSpeed = pitch or 1
     SoundService:PlayLocalSound(sounds[name])
+end
+
+-- Tintement de piece : deux notes aigues et courtes, comme sur le site
+local function coinSound(pitch)
+    if not playCustom("coin", pitch) then
+        playSound("coin", 3 * pitch)
+        playSound("shine", 5.4 * pitch)
+    end
 end
 
 -- ===== Deroulement =====
@@ -2235,7 +2259,7 @@ remotes.TradeNews.OnClientEvent:Connect(function(kind, news)
         hud.invite = { Id = news.Id, Name = news.Name, limit = os.clock() + 55 }
         hud:drawInvite()
         if mode ~= "run" then
-            playSound("coin", 1.2)
+            coinSound(1)
         end
     elseif kind == "refused" then
         if mode ~= "run" then
@@ -2396,10 +2420,7 @@ local function handle(event)
     elseif kind == "remove" then
         world:remove(obj)
     elseif kind == "coin" then
-        if not playCustom("coin") then
-            playSound("coin", 1.5) -- tintement, puis choc
-            playSound("hit", 1.8)
-        end
+        coinSound(1)
         runner:effect("coin")
     elseif kind == "timerStop" then
     elseif kind == "land" then
@@ -2472,7 +2493,7 @@ end
 local lastStride = 0
 local showYaw = math.pi -- le personnage se tourne pour montrer sa cape
 local INTRO_SOUNDS = {
-    ting = { "coin", 1.4 }, wave = { "roll", 0.4 }, start = { "roll", 1.2 }, title = { "hit", 0.7 },
+    wave = { "roll", 0.4 }, start = { "roll", 1.2 }, title = { "hit", 0.7 },
 }
 
 RunService:BindToRenderStep("CoinRunner", Enum.RenderPriority.Camera.Value + 1, function(dt)
@@ -2482,7 +2503,11 @@ RunService:BindToRenderStep("CoinRunner", Enum.RenderPriority.Camera.Value + 1, 
     if intro then
         intro:update(math.min(dt, 0.1))
         for _, name in intro.sounds do
-            playSound(unpack(INTRO_SOUNDS[name]))
+            if name == "ting" then
+                coinSound(1.1)
+            else
+                playSound(unpack(INTRO_SOUNDS[name]))
+            end
         end
         table.clear(intro.sounds)
         if intro.done then
@@ -2731,6 +2756,12 @@ return Aura
 ]]
 local Body = {}
 
+-- Finesse des maillages : reduite dans Roblox, qui compte les triangles (le site exporte avec 1)
+Body.DETAIL = 0.57
+local function fine(count, least)
+    return math.max(least, math.round(count * Body.DETAIL))
+end
+
 local V, C = Vector3.new, Color3.fromRGB
 local TAU = math.pi * 2
 
@@ -2770,7 +2801,7 @@ end
 -- opts : seg, sub, square, folds (plis du tissu), crease(y) (force des plis marques),
 -- rib(y) (vrai sur un bord cotele), color(t, angle, p), cf
 local function loft(mesh, rings, opts)
-    local seg, sub = opts.seg or 24, opts.sub or 5
+    local seg, sub = fine(opts.seg or 24, 8), fine(opts.sub or 5, 2)
     local cf = opts.cf or CFrame.new()
     local folds, power = opts.folds or 0, opts.square or 1
     local list = {}
@@ -2839,22 +2870,38 @@ local function loft(mesh, rings, opts)
     end
     stitch(mesh, first, #list, seg)
 
-    -- version de secours : une pile d'ellipsoides
+    -- version de secours (maillages refuses) : des cylindres bouts a bouts, avec des bouts ronds
+    local wide = (if opts.fixed then 1 else girth) * (opts.wide or 1)
+    local function blob(y, rx, rz, cx, cz, high, t, shape)
+        local p = V((cx or 0) * wide, y, (cz or 0) * wide)
+        table.insert(mesh.blobs, {
+            cf = cf * CFrame.new(p), size = V(rx * 2 * wide, high, rz * 2 * wide), tube = shape == "tube", box = shape == "box",
+            color = opts.color(t, -math.pi / 2, p + V(0.08, 0, 0)), -- a cote de la fermeture eclair
+        })
+    end
+    local head, tail = rings[1], rings[n]
+    local middle = rings[math.ceil(n / 2)]
+    local high = head[1] - tail[1]
+    if power < 0.5 then
+        blob((head[1] + tail[1]) / 2, middle[2], middle[3], middle[4], middle[5], high, 0.5, "box")
+        return
+    elseif high < 0.35 then -- petit morceau : une seule boule
+        blob((head[1] + tail[1]) / 2, middle[2], middle[3], middle[4], middle[5], high * 1.25 + 0.04, 0.5)
+        return
+    end
     for i = 1, n - 1 do
-        for j = 0, if i == n - 1 then 2 else 1 do
-            local t = j / 2
-            local a, b = rings[i], rings[i + 1]
+        local a, b = rings[i], rings[i + 1]
+        local steps = math.clamp(math.ceil(math.max(math.abs(a[2] - b[2]), math.abs(a[3] - b[3])) / 0.02), 1, 6)
+        for j = 1, steps do
+            local t = (j - 0.5) / steps
             local function mix(k)
                 return (a[k] or 0) + ((b[k] or 0) - (a[k] or 0)) * t
             end
-            local wide = (if opts.fixed then 1 else girth) * (opts.wide or 1)
-            local p = V(mix(4) * wide, mix(1), mix(5) * wide)
-            table.insert(mesh.blobs, {
-                cf = cf * CFrame.new(p),
-                size = V(mix(2) * 2 * wide, math.max(math.abs(a[1] - b[1]) * 1.5, math.min(mix(2), mix(3)) * 1.1), mix(3) * 2 * wide),
-                color = opts.color((i - 1 + t) / (n - 1), -math.pi / 2, p + V(0.08, 0, 0)), -- a cote de la fermeture eclair
-            })
+            blob(mix(1), mix(2), mix(3), mix(4), mix(5), (a[1] - b[1]) / steps + 0.01, (i - 1 + t) / (n - 1), "tube")
         end
+    end
+    for _, ring in { head, tail } do
+        blob(ring[1], ring[2], ring[3], ring[4], ring[5], math.min(ring[2], ring[3]) * 0.9, if ring == head then 0 else 1)
     end
 end
 
@@ -2935,6 +2982,7 @@ local function headPoint(d)
 end
 
 local function sphereGrid(mesh, rows, seg, make)
+    rows, seg = fine(rows, 8), fine(seg, 8)
     local first = #mesh.verts + 1
     for r = 0, rows - 1 do
         local lat = math.pi / 2 - math.pi * r / (rows - 1)
@@ -2986,10 +3034,14 @@ local function buildHead(look)
         end
         return p, shade(color, 1 + 0.05 * math.noise(p.X * 14, p.Y * 14, p.Z * 14))
     end)
-    table.insert(head.blobs, { cf = CFrame.new(0, 0.05, 0.02), size = V(0.57, 0.66, 0.68), color = skin })
-    table.insert(head.blobs, { cf = CFrame.new(0, -0.15, -0.08), size = V(0.44, 0.46, 0.5), color = skin })
-    table.insert(head.blobs, { cf = CFrame.new(0, -0.03, -0.36), size = V(0.09, 0.17, 0.14), color = shade(skin, 0.95) })
-    table.insert(head.blobs, { cf = CFrame.new(0, -0.19, -0.31), size = V(0.17, 0.06, 0.06), color = C(164, 92, 84) })
+    if cartoon then
+        table.insert(head.blobs, { cf = CFrame.new(0, 0.02, -0.03), size = V(0.62, 0.7, 0.64), color = skin })
+    else
+        table.insert(head.blobs, { cf = CFrame.new(0, 0.05, 0.02), size = V(0.57, 0.66, 0.68), color = skin })
+        table.insert(head.blobs, { cf = CFrame.new(0, -0.15, -0.08), size = V(0.44, 0.46, 0.5), color = skin })
+        table.insert(head.blobs, { cf = CFrame.new(0, -0.03, -0.36), size = V(0.09, 0.17, 0.14), color = shade(skin, 0.95) })
+        table.insert(head.blobs, { cf = CFrame.new(0, -0.19, -0.31), size = V(0.17, 0.06, 0.06), color = C(164, 92, 84) })
+    end
     for side = -1, 1, 2 do
         -- oreilles
         loft(head, if cartoon then { { 0.09, 0.022, 0.035 }, { 0.06, 0.036, 0.062 }, { 0.01, 0.038, 0.06 }, { -0.045, 0.03, 0.042 }, { -0.09, 0.02, 0.022 } } else { { 0.085, 0.02, 0.04 }, { 0.03, 0.03, 0.06 }, { -0.04, 0.026, 0.045 }, { -0.085, 0.018, 0.022 } }, {
@@ -3137,8 +3189,10 @@ local function buildMask(look)
         local out = p + d * (0.024 + 0.014 * rim - 0.012 * crease)
         return out:Lerp(p * 0.78, open), shade(color, (1.05 - 0.32 * crease + 0.18 * rim) * (1 - 0.5 * open))
     end)
-    table.insert(mask.blobs, { cf = CFrame.new(0, -0.2, -0.06), size = V(0.66, 0.4, 0.66), color = color })
-    table.insert(mask.blobs, { cf = CFrame.new(0, 0.22, 0), size = V(0.68, 0.36, 0.74), color = color })
+    table.insert(mask.blobs, { cf = CFrame.new(0, -0.2, -0.06), size = V(0.66, 0.42, 0.68), color = color })
+    if not look.locks then
+        table.insert(mask.blobs, { cf = CFrame.new(0, 0.25, -0.02), size = V(0.66, 0.26, 0.66), color = color })
+    end
     return mask
 end
 
@@ -3191,7 +3245,7 @@ end
 local BACK, SIDE, RIM, LINING = 20, 14, 12, 8
 local function buildCartoonHood(look)
     local hood = newMesh("Hood", "head", Enum.Material.Fabric)
-    local seg = 80
+    local seg = fine(80, 8)
     local rows = BACK + SIDE + RIM + LINING
     for r = 0, rows - 1 do
         for i = 0, seg - 1 do
@@ -3227,11 +3281,11 @@ local function buildCartoonHood(look)
         end
     end
     stitch(hood, 1, rows, seg)
-    for _, b in {
-        { V(0, -0.18, 0.1), V(1.1, 0.6, 0.7) }, { V(0, 0.14, 0.06), V(0.74, 0.5, 0.56) }, { V(0, 0.38, 0.02), V(0.34, 0.4, 0.36) },
-        { V(0.45, -0.16, -0.16), V(0.14, 0.5, 0.42) }, { V(-0.45, -0.16, -0.16), V(0.14, 0.5, 0.42) }, { V(0, -0.43, -0.14), V(0.56, 0.14, 0.46) },
-    } do
-        table.insert(hood.blobs, { cf = CFrame.new(b[1]), size = b[2], color = look.top })
+    table.insert(hood.blobs, { cf = CFrame.new(0, 0.05, 0.16), size = V(1, 1.06, 0.9), color = look.top })
+    table.insert(hood.blobs, { cf = CFrame.new(0, -0.34, 0.1), size = V(0.94, 0.36, 0.8), color = look.top })
+    for i = 1, 20 do -- le bord, autour du visage
+        local a = i / 20 * TAU
+        table.insert(hood.blobs, { cf = CFrame.new(0.37 * math.cos(a), 0.01 + 0.42 * math.sin(a), -0.14) * CFrame.Angles(0, 0, a), size = V(0.17, 0.2, 0.3), color = shade(look.top, 1.25) })
     end
     return hood
 end
@@ -5706,15 +5760,33 @@ local function prepare(p)
     p.CanCollide, p.CanTouch, p.CanQuery = false, false, false
 end
 
--- Maillage lisse. Roblox peut refuser (reglage du jeu, memoire) : renvoie nil.
+-- Roblox limite la memoire des maillages fabriques par le jeu : un maillage modifiable compte toujours pour
+-- 20 000 triangles (8 au maximum en tout), un maillage fige seulement pour les siens. On en fabrique donc un seul
+-- a la fois, puis on garde sa copie figee, detruite en meme temps que l'objet.
+local building = false
+local function freeze(mesh)
+    local ok, fixed = pcall(AssetService.CreateEditableMeshAsync, AssetService, Content.fromObject(mesh), { FixedSize = true })
+    if ok and fixed then
+        mesh:Destroy()
+        return fixed
+    end
+    return mesh
+end
+
+-- Maillage lisse. Roblox peut refuser (reglage du jeu, memoire) : renvoie nil et la raison.
 local function meshPart(piece, scale)
+    while building do
+        task.wait()
+    end
+    building = true
+    local mesh
     local ok, result, offset = pcall(function()
         local low, high = piece.verts[1], piece.verts[1]
         for _, v in piece.verts do
             low, high = low:Min(v), high:Max(v)
         end
         local center = (low + high) / 2
-        local mesh = AssetService:CreateEditableMesh()
+        mesh = AssetService:CreateEditableMesh()
         assert(mesh, "memoire insuffisante")
         local vertexIds, normalIds, colorIds = {}, {}, {}
         for i, v in piece.verts do
@@ -5731,13 +5803,22 @@ local function meshPart(piece, scale)
             mesh:SetFaceNormals(face, { normalIds[a], normalIds[b], normalIds[c] })
             mesh:SetFaceColors(face, { colorIds[a], colorIds[b], colorIds[c] })
         end
+        mesh = freeze(mesh)
         local p = AssetService:CreateMeshPartAsync(Content.fromObject(mesh), { CollisionFidelity = Enum.CollisionFidelity.Box })
+        local kept = mesh
+        p.Destroying:Once(function()
+            kept:Destroy()
+        end)
         p.Color = Color3.new(1, 1, 1)
         p.Material = piece.material
         return p, CFrame.new(center * scale)
     end)
+    building = false
     if ok then
         return result, offset
+    end
+    if mesh then
+        mesh:Destroy()
     end
     return nil, result
 end
@@ -5780,6 +5861,15 @@ function Human.new(look, parent)
     return self
 end
 
+function Human:clear(slot)
+    for _, item in self[slot] do
+        item.part:Destroy()
+    end
+    self[slot] = {}
+    self.items = table.clone(self.body)
+    table.move(self.cape, 1, #self.cape, #self.items + 1, self.items)
+end
+
 -- Construit des morceaux en arriere-plan, puis remplace les anciens d'un coup.
 -- slot : "body" ou "cape"
 function Human:swap(slot, makePieces, scaleOf, after)
@@ -5793,6 +5883,9 @@ function Human:swap(slot, makePieces, scaleOf, after)
         end
         local useMesh = true
         for _, piece in makePieces() do
+            if self.version[slot] ~= version then -- une autre tenue a ete choisie : celle-ci ne sert plus
+                break
+            end
             local size = scaleOf(piece)
             local long = self.long[(piece.bone:gsub("[LR]$", ""))]
             if long and long ~= 1 then
@@ -5801,6 +5894,10 @@ function Human:swap(slot, makePieces, scaleOf, after)
             local p, offset
             if useMesh then
                 p, offset = meshPart(piece, size)
+                if not p and self.version[slot] == version and #self[slot] > 0 then -- plus de place : on enleve d'abord l'ancienne tenue
+                    self:clear(slot)
+                    p, offset = meshPart(piece, size)
+                end
                 if not p then
                     useMesh = false
                     warn("[CoinRunner] Corps simplifie, maillages refuses : " .. tostring(offset))
@@ -5811,11 +5908,18 @@ function Human:swap(slot, makePieces, scaleOf, after)
             else
                 for _, blob in piece.blobs do
                     local b = Instance.new("Part")
-                    b.Size, b.Color, b.Material = blob.size * size, blob.color, piece.material
-                    local round = Instance.new("SpecialMesh")
-                    round.MeshType = Enum.MeshType.Sphere
-                    round.Parent = b
-                    add(b, piece.bone, blob.cf.Rotation + blob.cf.Position * size)
+                    b.Color, b.Material = blob.color, piece.material
+                    local s, cf = blob.size * size, blob.cf.Rotation + blob.cf.Position * size
+                    if blob.tube then -- un cylindre est couche sur X : on le redresse
+                        s, cf = Vector3.new(s.Y, s.X, s.Z), cf * CFrame.Angles(0, 0, math.pi / 2)
+                    end
+                    b.Size = s
+                    if not blob.box then
+                        local round = Instance.new("SpecialMesh")
+                        round.MeshType = if blob.tube then Enum.MeshType.Cylinder else Enum.MeshType.Sphere
+                        round.Parent = b
+                    end
+                    add(b, piece.bone, cf)
                 end
             end
             task.wait() -- etale le travail sur plusieurs images
@@ -5829,9 +5933,7 @@ function Human:swap(slot, makePieces, scaleOf, after)
             end
             return
         end
-        for _, item in self[slot] do
-            item.part:Destroy()
-        end
+        self:clear(slot)
         self[slot] = list
         self.items = table.clone(self.body)
         table.move(self.cape, 1, #self.cape, #self.items + 1, self.items)
@@ -6242,12 +6344,21 @@ local WATER, DECK = -19, -11
 local EYE = V(0, 4.6, 15) -- d'ou on regarde : sert a placer les reflets sur l'eau
 local CONFETTI, BURSTS = 36, { C(255, 196, 70), C(70, 200, 255), C(255, 90, 180), C(170, 110, 255), C(120, 255, 170) }
 
+-- Dans Roblox, le Neon brille bien plus que sa couleur : on l'assombrit (le site exporte avec 1)
+Lobby.GLOW = 0.5
+local function dim(color)
+    return C(0, 0, 0):Lerp(color, Lobby.GLOW)
+end
+
 local function part(parent, size, cf, color, material, shape)
     local p = Instance.new("Part")
     p.Anchored, p.CastShadow = true, false
     p.CanCollide, p.CanTouch, p.CanQuery = false, false, false
     p.TopSurface, p.BottomSurface = Enum.SurfaceType.Smooth, Enum.SurfaceType.Smooth
     p.Size, p.Color, p.Material = size, color, material or M.SmoothPlastic
+    if material == M.Neon and math.max(color.R, color.G, color.B) > 0.3 then -- l'eau, deja sombre, ne change pas
+        p.Color = dim(color)
+    end
     if shape then
         p.Shape = shape
     end
@@ -6277,7 +6388,7 @@ local function quad(mesh, a, b, c, d, normal, color)
     for _, p in { a, b, c, d } do
         table.insert(mesh.verts, p)
         table.insert(mesh.normals, normal)
-        table.insert(mesh.colors, color)
+        table.insert(mesh.colors, dim(color))
     end
     table.insert(mesh.tris, { n + 1, n + 2, n + 3 })
     table.insert(mesh.tris, { n + 1, n + 3, n + 4 })
@@ -6349,7 +6460,7 @@ local function skyline(m, rng)
         if p then -- si Roblox refuse les maillages, il reste les neons
             p.Anchored, p.CastShadow = true, false
             p.CanCollide, p.CanTouch, p.CanQuery = false, false, false
-            p.Color, p.CFrame = mesh.color, offset
+            p.CFrame = offset -- la couleur est deja dans les sommets
             p.Parent = m
         end
     end
@@ -7580,6 +7691,7 @@ local Textures = require(script.Parent:WaitForChild("Textures"))
 
 local World = {}
 World.__index = World
+World.GLOW = 0.6 -- le site exporte avec 1
 
 local CHUNK = 120
 local CHUNKS = 6
@@ -7612,7 +7724,8 @@ local function part(parent, size, cf, color, material, shape)
     p.CanCollide, p.CanTouch, p.CanQuery = false, false, false
     p.TopSurface, p.BottomSurface = Enum.SurfaceType.Smooth, Enum.SurfaceType.Smooth
     p.Size = size
-    p.Color = color
+    -- dans Roblox, le Neon brille bien plus que sa couleur : on l'assombrit
+    p.Color = if material == Enum.Material.Neon then C(0, 0, 0):Lerp(color, World.GLOW) else color
     p.Material = material or Enum.Material.SmoothPlastic
     if shape then
         p.Shape = shape
@@ -7731,17 +7844,16 @@ end
 
 -- lumiere : { course, accueil, course dans la lave }
 local LIGHTS = {
-    ClockTime = { 16.3, 0, 17.2 }, Brightness = { 3, 1.2, 2.2 },
-    Ambient = { C(112, 102, 122), C(96, 84, 150), C(150, 84, 66) }, OutdoorAmbient = { C(176, 160, 176), C(104, 90, 164), C(206, 116, 84) },
+    -- a l'accueil, un soleil mauve derriere la camera eclaire la ville : le ciel de nuit est un decor
+    ClockTime = { 16.3, 14, 17.2 }, GeographicLatitude = { 38, -45, 38 }, Brightness = { 3, 1.6, 2.2 }, EnvironmentDiffuseScale = { 1, 0.3, 1 }, EnvironmentSpecularScale = { 1, 0.2, 1 },
+    ColorShift_Top = { C(0, 0, 0), C(40, 20, 90), C(0, 0, 0) },
+    Ambient = { C(112, 102, 122), C(138, 124, 186), C(150, 84, 66) }, OutdoorAmbient = { C(176, 160, 176), C(146, 130, 198), C(206, 116, 84) },
 }
 
 function World:setupLighting()
     for name, pair in LIGHTS do -- lumiere doree de fin d'apres-midi
         Lighting[name] = pair[1]
     end
-    Lighting.GeographicLatitude = 38
-    Lighting.EnvironmentDiffuseScale = 1
-    Lighting.EnvironmentSpecularScale = 1
     Lighting.ShadowSoftness = 0.15
     Lighting.GlobalShadows = true
     local function effect(class, props, parent)
@@ -7753,9 +7865,9 @@ function World:setupLighting()
         return e
     end
     self.air = effect("Atmosphere", { Density = 0.34, Offset = 0.15, Color = C(255, 196, 160), Decay = C(200, 104, 120), Glare = 0.5, Haze = 2 })
-    self.bloom = effect("BloomEffect", { Intensity = 0.7, Size = 30, Threshold = 1.3 })
+    self.bloom = effect("BloomEffect", { Intensity = 0.25, Size = 18, Threshold = 2 })
     effect("SunRaysEffect", { Intensity = 0.07, Spread = 0.7 })
-    self.tint = effect("ColorCorrectionEffect", { Contrast = 0.16, Saturation = 0.14, TintColor = C(255, 244, 238) })
+    self.tint = effect("ColorCorrectionEffect", { Contrast = 0.08, Saturation = 0.05, TintColor = C(255, 244, 238) })
     local terrain = workspace:FindFirstChildOfClass("Terrain")
     if terrain then
         self.clouds = effect("Clouds", { Cover = 0.55, Density = 0.6, Color = C(255, 200, 180) }, terrain)
@@ -8300,7 +8412,8 @@ function World:showLobby(on)
         Lighting[name] = pair[if on then 2 elseif hot then 3 else 1]
     end
     self.air.Density, self.air.Haze, self.air.Glare = if on then 0 else 0.34, if on then 0 else 2, if on then 0 else 0.5
-    self.bloom.Intensity, self.bloom.Threshold = if on then 1 else 0.7, if on then 1 else 1.3
+    self.bloom.Intensity, self.bloom.Threshold = if on then 0.12 else 0.25, 2
+    self.tint.Contrast, self.tint.Saturation = if on then 0 else 0.08, if on then 0 else 0.05
     self.air.Color, self.air.Decay = if hot then C(255, 130, 70) else C(255, 196, 160), if hot then C(190, 50, 20) else C(200, 104, 120)
     self.tint.TintColor = if on then C(255, 255, 255) elseif hot then C(255, 228, 210) else C(255, 244, 238)
     if self.clouds then

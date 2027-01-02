@@ -6,6 +6,12 @@
 ]]
 local Body = {}
 
+-- Finesse des maillages : reduite dans Roblox, qui compte les triangles (le site exporte avec 1)
+Body.DETAIL = 0.57
+local function fine(count, least)
+    return math.max(least, math.round(count * Body.DETAIL))
+end
+
 local V, C = Vector3.new, Color3.fromRGB
 local TAU = math.pi * 2
 
@@ -45,7 +51,7 @@ end
 -- opts : seg, sub, square, folds (plis du tissu), crease(y) (force des plis marques),
 -- rib(y) (vrai sur un bord cotele), color(t, angle, p), cf
 local function loft(mesh, rings, opts)
-    local seg, sub = opts.seg or 24, opts.sub or 5
+    local seg, sub = fine(opts.seg or 24, 8), fine(opts.sub or 5, 2)
     local cf = opts.cf or CFrame.new()
     local folds, power = opts.folds or 0, opts.square or 1
     local list = {}
@@ -114,22 +120,38 @@ local function loft(mesh, rings, opts)
     end
     stitch(mesh, first, #list, seg)
 
-    -- version de secours : une pile d'ellipsoides
+    -- version de secours (maillages refuses) : des cylindres bouts a bouts, avec des bouts ronds
+    local wide = (if opts.fixed then 1 else girth) * (opts.wide or 1)
+    local function blob(y, rx, rz, cx, cz, high, t, shape)
+        local p = V((cx or 0) * wide, y, (cz or 0) * wide)
+        table.insert(mesh.blobs, {
+            cf = cf * CFrame.new(p), size = V(rx * 2 * wide, high, rz * 2 * wide), tube = shape == "tube", box = shape == "box",
+            color = opts.color(t, -math.pi / 2, p + V(0.08, 0, 0)), -- a cote de la fermeture eclair
+        })
+    end
+    local head, tail = rings[1], rings[n]
+    local middle = rings[math.ceil(n / 2)]
+    local high = head[1] - tail[1]
+    if power < 0.5 then
+        blob((head[1] + tail[1]) / 2, middle[2], middle[3], middle[4], middle[5], high, 0.5, "box")
+        return
+    elseif high < 0.35 then -- petit morceau : une seule boule
+        blob((head[1] + tail[1]) / 2, middle[2], middle[3], middle[4], middle[5], high * 1.25 + 0.04, 0.5)
+        return
+    end
     for i = 1, n - 1 do
-        for j = 0, if i == n - 1 then 2 else 1 do
-            local t = j / 2
-            local a, b = rings[i], rings[i + 1]
+        local a, b = rings[i], rings[i + 1]
+        local steps = math.clamp(math.ceil(math.max(math.abs(a[2] - b[2]), math.abs(a[3] - b[3])) / 0.02), 1, 6)
+        for j = 1, steps do
+            local t = (j - 0.5) / steps
             local function mix(k)
                 return (a[k] or 0) + ((b[k] or 0) - (a[k] or 0)) * t
             end
-            local wide = (if opts.fixed then 1 else girth) * (opts.wide or 1)
-            local p = V(mix(4) * wide, mix(1), mix(5) * wide)
-            table.insert(mesh.blobs, {
-                cf = cf * CFrame.new(p),
-                size = V(mix(2) * 2 * wide, math.max(math.abs(a[1] - b[1]) * 1.5, math.min(mix(2), mix(3)) * 1.1), mix(3) * 2 * wide),
-                color = opts.color((i - 1 + t) / (n - 1), -math.pi / 2, p + V(0.08, 0, 0)), -- a cote de la fermeture eclair
-            })
+            blob(mix(1), mix(2), mix(3), mix(4), mix(5), (a[1] - b[1]) / steps + 0.01, (i - 1 + t) / (n - 1), "tube")
         end
+    end
+    for _, ring in { head, tail } do
+        blob(ring[1], ring[2], ring[3], ring[4], ring[5], math.min(ring[2], ring[3]) * 0.9, if ring == head then 0 else 1)
     end
 end
 
@@ -210,6 +232,7 @@ local function headPoint(d)
 end
 
 local function sphereGrid(mesh, rows, seg, make)
+    rows, seg = fine(rows, 8), fine(seg, 8)
     local first = #mesh.verts + 1
     for r = 0, rows - 1 do
         local lat = math.pi / 2 - math.pi * r / (rows - 1)
@@ -261,10 +284,14 @@ local function buildHead(look)
         end
         return p, shade(color, 1 + 0.05 * math.noise(p.X * 14, p.Y * 14, p.Z * 14))
     end)
-    table.insert(head.blobs, { cf = CFrame.new(0, 0.05, 0.02), size = V(0.57, 0.66, 0.68), color = skin })
-    table.insert(head.blobs, { cf = CFrame.new(0, -0.15, -0.08), size = V(0.44, 0.46, 0.5), color = skin })
-    table.insert(head.blobs, { cf = CFrame.new(0, -0.03, -0.36), size = V(0.09, 0.17, 0.14), color = shade(skin, 0.95) })
-    table.insert(head.blobs, { cf = CFrame.new(0, -0.19, -0.31), size = V(0.17, 0.06, 0.06), color = C(164, 92, 84) })
+    if cartoon then
+        table.insert(head.blobs, { cf = CFrame.new(0, 0.02, -0.03), size = V(0.62, 0.7, 0.64), color = skin })
+    else
+        table.insert(head.blobs, { cf = CFrame.new(0, 0.05, 0.02), size = V(0.57, 0.66, 0.68), color = skin })
+        table.insert(head.blobs, { cf = CFrame.new(0, -0.15, -0.08), size = V(0.44, 0.46, 0.5), color = skin })
+        table.insert(head.blobs, { cf = CFrame.new(0, -0.03, -0.36), size = V(0.09, 0.17, 0.14), color = shade(skin, 0.95) })
+        table.insert(head.blobs, { cf = CFrame.new(0, -0.19, -0.31), size = V(0.17, 0.06, 0.06), color = C(164, 92, 84) })
+    end
     for side = -1, 1, 2 do
         -- oreilles
         loft(head, if cartoon then { { 0.09, 0.022, 0.035 }, { 0.06, 0.036, 0.062 }, { 0.01, 0.038, 0.06 }, { -0.045, 0.03, 0.042 }, { -0.09, 0.02, 0.022 } } else { { 0.085, 0.02, 0.04 }, { 0.03, 0.03, 0.06 }, { -0.04, 0.026, 0.045 }, { -0.085, 0.018, 0.022 } }, {
@@ -412,8 +439,10 @@ local function buildMask(look)
         local out = p + d * (0.024 + 0.014 * rim - 0.012 * crease)
         return out:Lerp(p * 0.78, open), shade(color, (1.05 - 0.32 * crease + 0.18 * rim) * (1 - 0.5 * open))
     end)
-    table.insert(mask.blobs, { cf = CFrame.new(0, -0.2, -0.06), size = V(0.66, 0.4, 0.66), color = color })
-    table.insert(mask.blobs, { cf = CFrame.new(0, 0.22, 0), size = V(0.68, 0.36, 0.74), color = color })
+    table.insert(mask.blobs, { cf = CFrame.new(0, -0.2, -0.06), size = V(0.66, 0.42, 0.68), color = color })
+    if not look.locks then
+        table.insert(mask.blobs, { cf = CFrame.new(0, 0.25, -0.02), size = V(0.66, 0.26, 0.66), color = color })
+    end
     return mask
 end
 
@@ -466,7 +495,7 @@ end
 local BACK, SIDE, RIM, LINING = 20, 14, 12, 8
 local function buildCartoonHood(look)
     local hood = newMesh("Hood", "head", Enum.Material.Fabric)
-    local seg = 80
+    local seg = fine(80, 8)
     local rows = BACK + SIDE + RIM + LINING
     for r = 0, rows - 1 do
         for i = 0, seg - 1 do
@@ -502,11 +531,11 @@ local function buildCartoonHood(look)
         end
     end
     stitch(hood, 1, rows, seg)
-    for _, b in {
-        { V(0, -0.18, 0.1), V(1.1, 0.6, 0.7) }, { V(0, 0.14, 0.06), V(0.74, 0.5, 0.56) }, { V(0, 0.38, 0.02), V(0.34, 0.4, 0.36) },
-        { V(0.45, -0.16, -0.16), V(0.14, 0.5, 0.42) }, { V(-0.45, -0.16, -0.16), V(0.14, 0.5, 0.42) }, { V(0, -0.43, -0.14), V(0.56, 0.14, 0.46) },
-    } do
-        table.insert(hood.blobs, { cf = CFrame.new(b[1]), size = b[2], color = look.top })
+    table.insert(hood.blobs, { cf = CFrame.new(0, 0.05, 0.16), size = V(1, 1.06, 0.9), color = look.top })
+    table.insert(hood.blobs, { cf = CFrame.new(0, -0.34, 0.1), size = V(0.94, 0.36, 0.8), color = look.top })
+    for i = 1, 20 do -- le bord, autour du visage
+        local a = i / 20 * TAU
+        table.insert(hood.blobs, { cf = CFrame.new(0.37 * math.cos(a), 0.01 + 0.42 * math.sin(a), -0.14) * CFrame.Angles(0, 0, a), size = V(0.17, 0.2, 0.3), color = shade(look.top, 1.25) })
     end
     return hood
 end
