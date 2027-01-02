@@ -457,7 +457,9 @@ local function hoodPoint(d)
     local out = V(d.X * (if cartoon then 0.385 else 0.395), d.Y * (if cartoon then (if d.Y > 0 then 0.455 else 0.5) elseif d.Y > 0 then 0.5 else 0.52), d.Z * (if d.Z < 0 then (if cartoon then 0.375 else 0.4) elseif cartoon then 0.415 else 0.47))
     out *= 1 + (if cartoon then 0.02 else 0.05) * fold
     if cartoon then
-        out += V(0, 0.02, 0.08) * math.max(0, d:Dot(PEAK)) ^ 3 -- la pointe
+        out *= 1.1
+        out += V(0, 0.07, 0.1) * math.max(0, d:Dot(PEAK)) ^ 3 -- la pointe
+        out += V(0, 0.03, -0.075) * smooth(0.1, 0.75, -d.Z) * smooth(-0.6, 0.5, d.Y) -- le bord avance au-dessus du front
     end
     return out, fold
 end
@@ -481,6 +483,11 @@ local function buildHood(look)
         local color = shade(look.top, (1 + (if cartoon then 0.07 else 0.14) * fold + 0.25 * seam) * (1 - 0.25 * math.exp(-((e - 1.75) / 0.12) ^ 2) * front))
         if look.accent then
             color = color:Lerp(look.accent, smooth(1.36, 1.26, e) * front) -- doublure de couleur
+        end
+        if look.line then -- lisere au bord et sur la couture du milieu
+            local edge = math.exp(-((e - 1.5) / 0.055) ^ 2) * front
+            local middle = smooth(0.035, 0.02, math.abs(d.X)) * smooth(1.6, 1.8, e + 3 * smooth(0.1, -0.1, -d.Z)) * smooth(-0.1, 0.1, d.Y)
+            color = color:Lerp(look.line, math.max(edge, middle))
         end
         return out:Lerp(p * 0.8, open), color:Lerp(look.topDark, open)
     end)
@@ -546,6 +553,9 @@ function Body.build(look)
             return look.trim
         end
         local color = if p.Y < -0.13 and not cartoon then look.topDark else look.top
+        if look.line and math.abs(p.Y - 0.92) < 0.02 then
+            return look.line
+        end
         if look.accent and not look.plain then
             -- empiecement fonce aux epaules, lisere de couleur
             if p.Y > 1.3 then
@@ -646,6 +656,16 @@ function Body.build(look)
         end
     end
     add(chest)
+    if cartoon then -- ceinture a clip par-dessus le sweat
+        local belt = newMesh("Belt", "spine", M.SmoothPlastic)
+        loft(belt, { { -0.17, 0.64, 0.5 }, { -0.18, 0.695, 0.575 }, { -0.29, 0.69, 0.57 }, { -0.3, 0.62, 0.48 } }, { seg = 64, sub = 3, square = 0.92, wide = look.topWide, color = function(t)
+            return if look.line and math.abs(t - 0.5) > 0.3 and math.abs(t - 0.5) < 0.42 then shade(look.line, 0.8) else shade(look.topDark, 1.1)
+        end })
+        loft(belt, { { 0.085, 0.11, 0.03 }, { 0.07, 0.13, 0.045 }, { -0.07, 0.13, 0.045 }, { -0.085, 0.11, 0.03 } }, { fixed = true, seg = 20, sub = 2, square = 0.5, cf = CFrame.new(0, -0.235, -0.87), color = function()
+            return C(150, 154, 166)
+        end })
+        add(belt)
+    end
 
     local neck = newMesh("Neck", "spine", M.SmoothPlastic)
     loft(neck, { { 1.95, 0.17, 0.18, 0, 0.03 }, { 1.72, 0.165, 0.17, 0, 0.04 }, { 1.55, 0.22, 0.2, 0, 0.04 } }, { color = function()
@@ -694,6 +714,9 @@ function Body.build(look)
             if math.abs(t - 0.2) < 0.012 then
                 return shade(look.top, 0.55) -- couture d'epaule
             end
+            if look.line and math.abs(t - 0.56) < 0.014 then
+                return look.line
+            end
             return if stripe(a) then look.accent else look.top
         end })
         add(upper)
@@ -708,12 +731,16 @@ function Body.build(look)
         local function skin(t)
             return shade(look.skin, 1 - 0.12 * t)
         end
-        loft(hand, { { 0.06, 0.06, 0.075 }, { -0.06, 0.06, 0.1 }, { -0.2, 0.06, 0.13 }, { -0.29, 0.05, 0.125 } }, { seg = 16, color = skin })
+        -- gants de skate : paume et debut des doigts
+        local function glove(t)
+            return look.glove or skin(t)
+        end
+        loft(hand, { { 0.06, 0.06, 0.075 }, { -0.06, 0.06, 0.1 }, { -0.2, 0.06, 0.13 }, { -0.29, 0.05, 0.125 } }, { seg = 16, color = glove })
         for finger = 0, 3 do
             local z = -0.095 + finger * 0.062
             local base = CFrame.new(0, -0.3, z) * CFrame.Angles(0, 0, -side * 0.75)
             local long = if finger == 3 then 0.11 else 0.14
-            loft(hand, { { 0.03, 0.03, 0.03 }, { -long, 0.028, 0.028 } }, { seg = 8, sub = 2, cf = base, color = skin })
+            loft(hand, { { 0.03, 0.03, 0.03 }, { -long, 0.028, 0.028 } }, { seg = 8, sub = 2, cf = base, color = glove })
             loft(hand, { { 0, 0.028, 0.028 }, { -long * 0.9, 0.022, 0.022 } }, { seg = 8, sub = 2, cf = base * CFrame.new(0, -long, 0) * CFrame.Angles(0, 0, -side * 1.1), color = skin })
         end
         loft(hand, { { 0.02, 0.038, 0.038 }, { -0.1, 0.034, 0.034 }, { -0.2, 0.025, 0.025 } }, {
@@ -732,7 +759,38 @@ function Body.build(look)
 
         local thigh = newMesh("Thigh" .. tag, "thigh" .. tag, M.Fabric)
         loft(thigh, if cartoon then { { 0.14, 0.22, 0.25, 0, 0.02 }, { -0.12, 0.265, 0.315, 0, 0.02 }, { -0.5, 0.305, 0.345 }, { -1, 0.28, 0.305 }, { -1.38, 0.26, 0.28 } } else { { 0.14, 0.24, 0.28, 0, 0.02 }, { -0.1, 0.3, 0.345, 0, 0.02 }, { -0.5, 0.27, 0.3 }, { -1, 0.215, 0.235 }, { -1.38, 0.2, 0.215 } }, { folds = 0.045, crease = near(0, -1.3), sub = 10, seg = 44, wide = look.pantsWide, color = denim(side) })
+        if cartoon then
+            -- poche cargo sur le cote, avec son rabat
+            for _, box in { { -0.94, 0.19, 0.06, 0.2, 1.12 }, { -0.76, 0.065, 0.085, 0.22, 1.45 } } do
+                local y, high, out, wide, tint = unpack(box)
+                loft(thigh, { { high, out * 0.5, wide * 0.94 }, { high * 0.8, out, wide }, { -high * 0.8, out, wide }, { -high, out * 0.5, wide * 0.94 } }, {
+                    fixed = true, seg = 24, sub = 3, square = 0.6, cf = CFrame.new(side * 0.405, y, 0.02), color = function()
+                        return shade(look.pants, tint)
+                    end,
+                })
+            end
+        end
         add(thigh)
+        if cartoon and side < 0 then
+            -- chaine de poche : des maillons qui pendent le long de la hanche
+            local chain = newMesh("Chain", "thighL", M.Metal)
+            local function spot(u)
+                local a = (u - 0.5) * 2.3
+                return V(-math.cos(a) * 0.47, 0.02 - 0.55 * math.sin(u * math.pi), math.sin(a) * 0.5)
+            end
+            for i = 0, 15 do
+                local a, b = spot(i / 16), spot((i + 1) / 16)
+                local long, up = (b - a).Magnitude * 0.62, (a - b).Unit
+                local right = up:Cross(Vector3.xAxis).Unit
+                local thick, flat = if i % 2 == 0 then 0.038 else 0.018, if i % 2 == 0 then 0.018 else 0.038
+                loft(chain, { { long, thick * 0.6, flat * 0.6 }, { long * 0.5, thick, flat }, { -long * 0.5, thick, flat }, { -long, thick * 0.6, flat * 0.6 } }, {
+                    fixed = true, seg = 8, sub = 2, cf = CFrame.fromMatrix((a + b) / 2, right, up), color = function()
+                        return C(206, 210, 220)
+                    end,
+                })
+            end
+            add(chain)
+        end
         local shin = newMesh("Shin" .. tag, "shin" .. tag, M.Fabric)
         loft(shin, if cartoon then { { 0.1, 0.24, 0.26, 0, -0.01 }, { -0.3, 0.275, 0.3, 0, 0.03 }, { -0.7, 0.265, 0.285, 0, 0.02 }, { -0.9, 0.28, 0.3, 0, 0.01 }, { -1.02, 0.27, 0.29 }, { -1.14, 0.29, 0.31, 0, -0.01 }, { -1.2, 0.25, 0.27 } } else { { 0.08, 0.185, 0.195, 0, -0.01 }, { -0.35, 0.205, 0.235, 0, 0.05 }, { -0.8, 0.17, 0.185, 0, 0.03 }, { -1.02, 0.17, 0.185, 0, 0.01 }, { -1.12, 0.125, 0.14 }, { -1.22, 0.12, 0.135 } }, { folds = 0.06, crease = near(0, -0.95), rib = function(y)
             return not cartoon and y < -1.08
@@ -744,8 +802,8 @@ function Body.build(look)
         local lie = CFrame.Angles(math.pi / 2, 0, 0) -- l'axe du volume va du talon vers la pointe
         loft(foot, { { 0.27, 0.12, 0.11, 0, 0.03 }, { 0.14, 0.15, 0.17, 0, 0 }, { -0.1, 0.16, 0.15, 0, 0.04 }, { -0.35, 0.175, 0.1, 0, 0.09 }, { -0.6, 0.13, 0.07, 0, 0.11 } }, {
             seg = 24, cf = CFrame.new(0, -0.1, 0) * lie, color = function(t, a)
-                local lace = math.abs(t - 0.5) < 0.16 and math.abs(math.cos(a)) < 0.4 and math.sin(a) < 0 and math.floor(t * 40) % 2 == 0
-                return if lace then look.sole elseif look.accent and not look.plain and (math.abs(math.cos(a)) > 0.6 and math.abs(t - 0.45 - math.cos(a) * 0.02) < 0.08 or t < 0.2) then look.accent else look.shoe
+                local lace = math.abs(t - 0.66) < 0.19 and math.abs(math.cos(a)) < 0.55 and math.sin(a) < 0 and math.round(t * 20) % 2 == 0
+                return if lace then look.lace or look.sole elseif look.accent and not look.plain and (math.abs(math.cos(a)) > 0.6 and math.abs(t - 0.45 - math.cos(a) * 0.02) < 0.08 or t < 0.2) then look.accent else look.shoe
             end,
         })
         loft(foot, if cartoon then { { 0.31, 0.14, 0.06 }, { 0.1, 0.175, 0.072 }, { -0.35, 0.205, 0.07 }, { -0.66, 0.14, 0.055, 0, -0.015 } } else { { 0.3, 0.13, 0.04 }, { 0.1, 0.16, 0.05 }, { -0.35, 0.19, 0.045 }, { -0.64, 0.13, 0.035, 0, -0.02 } }, { seg = 32, sub = 8, square = 0.8, cf = CFrame.new(0, if cartoon then -0.243 else -0.265, 0) * lie, color = function(t, a)

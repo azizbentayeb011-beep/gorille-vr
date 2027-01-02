@@ -33,9 +33,11 @@ local intro -- le film en cours, seulement la toute premiere fois
 local state = { Coins = 0, BestTime = 0, Boards = 0 }
 local hud
 
+local modeId = "normal" -- mode de jeu choisi a l'accueil
+
 local function newSim()
     local rng = Random.new()
-    return Sim.new(Config, {
+    return Sim.new(Config.mode(modeId), {
         rng = function()
             return rng:NextNumber() * 0.999999 -- toujours < 1
         end,
@@ -123,7 +125,7 @@ local function begin()
     mode = "run"
     hud:show("run")
     hud:say("Évite les pièces !", 2.5)
-    remotes.StartRun:FireServer()
+    remotes.StartRun:FireServer(modeId)
 end
 
 -- Le film : la toute premiere fois qu'on entre dans le jeu, avant le menu
@@ -184,7 +186,7 @@ local function finish()
     local data, isRecord = remotes.EndRun:InvokeServer(math.floor(sim.clean * 100))
     setState(data)
     if data then
-        hud:setRecord(isRecord, data.BestTime)
+        hud:setRecord(isRecord, Config.best(data, modeId))
     end
 end
 
@@ -228,6 +230,9 @@ end
 local buying = false
 hud = Hud.new(player:WaitForChild("PlayerGui"), Config, {
     play = play,
+    mode = function(id)
+        modeId = id
+    end,
     skip = endIntro,
     menu = goMenu,
     pause = pause,
@@ -462,9 +467,12 @@ local function updateCamera(dt)
             camera.CFrame = CFrame.lookAt(Vector3.new(side, 3.6, z + (if portrait then 12.5 else 9.5)), Vector3.new(side, if portrait then -1.7 else 1.9, z))
             return
         end
-        local angle = math.sin(os.clock() * 0.4) * 0.35
-        local eye = Vector3.new(math.sin(angle) * 14, 4.2, z + math.cos(angle) * 14)
-        camera.CFrame = CFrame.lookAt(eye, Vector3.new(0, 2, z))
+        -- accueil : le coureur a droite de la liste des modes (au milieu sur un telephone droit)
+        local angle = math.sin(os.clock() * 0.4) * 0.05
+        camera.FieldOfView = if portrait then 63 else 42
+        local shift = if portrait then 0 else -1.5 * camera.ViewportSize.X / camera.ViewportSize.Y
+        local far = if portrait then 14.5 else 15
+        camera.CFrame = CFrame.lookAt(Vector3.new(math.sin(angle) * far + shift, if portrait then 5 else 4.6, z + far), Vector3.new(shift, if portrait then 1 else 3.3, z))
         return
     end
     if intro then
@@ -505,6 +513,8 @@ RunService:BindToRenderStep("CoinRunner", Enum.RenderPriority.Camera.Value + 1, 
         handle(event)
     end
     local step = if intro then intro.step else dt -- ralenti du film
+    runner.moves.posing = mode == "menu" and not hud:trying()
+    world:showLobby(mode == "menu" and not loading)
     world:update(step)
     local sway = math.sin(os.clock() * 0.8)
     local wanted = if hud:trying() == "Cape" then 0.55 + 0.35 * sway elseif hud:trying() then math.pi + 0.5 * sway else math.pi

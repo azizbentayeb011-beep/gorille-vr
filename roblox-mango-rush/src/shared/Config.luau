@@ -18,6 +18,16 @@ Config.ACCEL = 0.4 -- vitesse gagnee chaque seconde
 -- Mets leurs numeros ici (exemple : steps = { 123, 456 }). Vide = sons de base de Roblox.
 Config.SOUND_IDS = { steps = {}, roof = {}, jump = {}, land = {}, roll = {}, coin = {} }
 
+-- Modes de jeu : chacun remplace quelques reglages. Seul le premier compte pour le classement.
+-- BARRIERS, HURDLES : obstacles du couloir sur (part cumulee) ; WALL : part des couloirs remplis de pieces
+Config.BARRIERS, Config.HURDLES = 0.4, 0.8
+Config.MODES = {
+    { Id = "normal", Name = "Normal", Info = "De plus en plus vite" },
+    { Id = "blitz", Name = "Blitz", Info = "Très vite dès le départ", START_SPEED = 85, MAX_SPEED = 125, ACCEL = 0.8 },
+    { Id = "pluie", Name = "Pluie de pièces", Info = "Des pièces partout", BARRIERS = 0, HURDLES = 1, WALL = 1 },
+    { Id = "impossible", Name = "Impossible", Info = "Vitesse maximum", START_SPEED = 120, MAX_SPEED = 135, WALL = 1 },
+}
+
 -- Mouvements
 Config.LANE_CHANGE_SPEED = 64
 Config.GRAVITY = 122
@@ -90,6 +100,24 @@ function Config.item(id)
 end
 
 -- Un accessoire est a toi si tu l'as achete ou si le createur te l'a offert
+-- Reglages d'un mode ; un identifiant inconnu donne le mode normal
+for _, mode in Config.MODES do
+    setmetatable(mode, { __index = Config })
+end
+function Config.mode(id)
+    for _, mode in Config.MODES do
+        if mode.Id == id then
+            return mode
+        end
+    end
+    return Config.MODES[1]
+end
+
+-- Record du joueur dans un mode, en centiemes
+function Config.best(data, id)
+    return if id == "normal" then data.BestTime else data.Best and data.Best[id] or 0
+end
+
 function Config.owns(data, id)
     return id ~= nil and ((data.Owned ~= nil and data.Owned[id] == true) or (data.Gifts ~= nil and data.Gifts[id] == true))
 end

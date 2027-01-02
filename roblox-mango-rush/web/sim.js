@@ -3,6 +3,14 @@ const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 
 export const Config = {
   LANE_WIDTH: 9, VIEW: 450, START_SPEED: 45, MAX_SPEED: 110, ACCEL: 0.4,
+  // modes de jeu : copie de Config.luau
+  BARRIERS: .4, HURDLES: .8,
+  MODES: [
+    { id: 'normal', name: 'Normal', info: 'De plus en plus vite' },
+    { id: 'blitz', name: 'Blitz', info: 'Très vite dès le départ', START_SPEED: 85, MAX_SPEED: 125, ACCEL: .8 },
+    { id: 'pluie', name: 'Pluie de pièces', info: 'Des pièces partout', BARRIERS: 0, HURDLES: 1, WALL: 1 },
+    { id: 'impossible', name: 'Impossible', info: 'Vitesse maximum', START_SPEED: 120, MAX_SPEED: 135, WALL: 1 },
+  ],
   LANE_CHANGE_SPEED: 64, GRAVITY: 122, JUMP: 43, ROLL_TIME: 0.6,
   TRAIN_HEIGHT: 11, CAR_LENGTH: 40, RAMP_LENGTH: 16, LOW_TOP: 3.5, HIGH_BOTTOM: 3.2, HIGH_TOP: 6, BARRIER_LENGTH: 5,
   BOARD_TIME: 30, BOARD_PRICE: 300, START_BOARDS: 3, COINS_PER_SECOND: 5,
@@ -121,8 +129,8 @@ export class Sim {
     const path = this.path;
     let kind = 'none';
     const choice = rng();
-    if (choice < 0.4) kind = this.addBarrier(path, z).kind;
-    else if (choice < 0.8) kind = this.addCoinHurdle(path, z);
+    if (choice < this.cfg.BARRIERS) kind = this.addBarrier(path, z).kind;
+    else if (choice < this.cfg.HURDLES) kind = this.addCoinHurdle(path, z);
     this.pathLog.push({ z, lane: path, kind });
     const busy = { ...this.busy };
     // 2. Les autres couloirs (le milieu d'abord)
@@ -136,7 +144,7 @@ export class Sim {
       }
     }
     // 3. Murs de pieces dans les mauvais couloirs
-    const wall = Math.min(0.9, 0.45 + z / 12000);
+    const wall = this.cfg.WALL ?? Math.min(0.9, 0.45 + z / 12000);
     const start = prev + Math.max(33, this.cruise * 0.6);
     for (let lane = -1; lane <= 1; lane++) {
       if (lane !== path && rng() < wall) {

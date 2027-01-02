@@ -64,7 +64,9 @@ durees...). Le decor est dans **StarterPlayer** -> **StarterPlayerScripts** ->
   (`CAPES`, `SKINS`), les couleurs dans `src/client/Looks.luau`.
 - Createur : le compte Roblox qui publie le jeu a l'etiquette "Creator" au-dessus
   de la tete et la cape Creator. Le serveur verifie, personne d'autre ne peut l'avoir.
-- Menu Creator : touche F2 ou bouton vert de l'accueil (telephone), seulement pour le createur. Il cherche un pseudo et offre
+- Accueil : ville de nuit construite dans `src/client/Lobby.luau` (le site utilise la meme, exportee dans `world.json`).
+- Modes de jeu : `Config.MODES`. Seul le mode Normal compte pour le classement ; les autres gardent un record personnel.
+- Menu Creator : touche F2 ou « Creator » en bas de l'accueil, seulement pour le createur. Il cherche un pseudo et offre
   (ou reprend) capes, skins, pieces et skates, meme si le joueur est absent. La cape CC,
   pour ceux qui font des lives et des videos, ne s'obtient que par ce menu.
 - `src/first` : ecran de chargement, affiche avant le reste du jeu.

@@ -1,6 +1,7 @@
 // Coin Runner, version navigateur : affichage, commandes, interface et sons.
 import * as T from 'three';
 import { Sim, Config } from './sim.js';
+import { Night } from './nuit.js';
 import { loadKit, surface } from './decor.js';
 import { Intro } from './intro.js';
 import { Ranking } from './classement.js';
@@ -13,7 +14,7 @@ const phone = matchMedia('(pointer:coarse)').matches;
 
 // ===== Sauvegarde (dans ce navigateur seulement) =====
 const KEY = 'coin-runner-v1';
-const save = { coins: 0, boards: Config.START_BOARDS, times: [], pseudo: '', film: false, owned: ['ninja'], skin: 'ninja', cape: null, gifts: {}, received: { coins: 0, boards: 0 } };
+const save = { coins: 0, boards: Config.START_BOARDS, times: [], best: {}, mode: 'normal', pseudo: '', film: false, owned: ['ninja'], skin: 'ninja', cape: null, gifts: {}, received: { coins: 0, boards: 0 } };
 try {
   const old = JSON.parse(localStorage.getItem(KEY) ?? '{}');
   Object.assign(save, old);
@@ -111,7 +112,7 @@ async function start() {
     if (done) break;
     pieces.push(value);
     size += value.length;
-    progress(Math.min(70, size / 2.6e6 * 70));
+    progress(Math.min(70, size / 3.12e6 * 70));
   }
   const data = JSON.parse(await new Blob(pieces).text());
   await fonts;
@@ -134,24 +135,47 @@ async function start() {
   new T.CubeCamera(.1, 2000, cube).update(renderer, skyScene);
   scene.background = cube.texture;
 
-  const sunDir = new T.Vector3(.8, .5, -.35).normalize();
-  const sunRight = new T.Vector3(0, 1, 0).cross(sunDir).normalize(), sunUp = sunDir.clone().cross(sunRight);
+  const sunDir = new T.Vector3(), sunRight = new T.Vector3(), sunUp = new T.Vector3();
   const sun = new T.DirectionalLight('#ffb070', 3.4);
   sun.castShadow = true;
   Object.assign(sun.shadow.camera, { left: -95, right: 95, top: 95, bottom: -95, far: 420 });
   sun.shadow.mapSize.setScalar(phone ? 1536 : 3072);
   sun.shadow.bias = -.0006;
   sun.shadow.normalBias = .12;
-  scene.add(sun, sun.target, new T.HemisphereLight('#c8a8d8', '#a08c90', 3.2));
+  const glow = new T.HemisphereLight();
+  const city = new T.Group(); // piste, immeubles et pieces : caches pendant l'accueil
+  scene.add(city, sun, sun.target, glow);
 
   const kit = await loadKit(data, images);
   const chunks = [];
   for (const parts of data.chunks) {
     const o = kit.build(kit.bake(parts));
     chunks.push(o);
-    scene.add(o);
+    city.add(o);
     progress(75 + chunks.length * 3);
     await new Promise(r => setTimeout(r));
+  }
+  const night = new Night(kit, data);
+  scene.add(night.group);
+  // Accueil (ville de nuit) ou course (coucher du soleil)
+  let dark = null;
+  function setNight(on) {
+    if (dark === on) return;
+    dark = on;
+    city.visible = !on;
+    night.group.visible = on;
+    scene.background = on ? null : cube.texture;
+    scene.environmentIntensity = on ? .1 : .3;
+    scene.fog.color.set(on ? '#2c1660' : '#e0a088');
+    scene.fog.density = on ? .0009 : .0022;
+    sun.color.set(on ? '#d8d0ff' : '#ffb070');
+    sun.intensity = on ? 1.9 : 3.4;
+    sunDir.set(...(on ? [.55, .55, .75] : [.8, .5, -.35])).normalize();
+    sunRight.set(0, 1, 0).cross(sunDir).normalize();
+    sunUp.copy(sunDir).cross(sunRight);
+    glow.color.set(on ? '#8f7cff' : '#c8a8d8');
+    glow.groundColor.set(on ? '#4a2a78' : '#a08c90');
+    glow.intensity = on ? 2.6 : 3.2;
   }
   const skin = surface({ side: T.DoubleSide }); // a part : clignote quand on est invincible
   const runner = new Human(kit, data.runner, skin);
@@ -212,7 +236,7 @@ async function start() {
     const map = new T.CanvasTexture(c);
     map.colorSpace = T.SRGBColorSpace;
     const s = new T.Sprite(new T.SpriteMaterial({ map, toneMapped: false, fog: false, depthWrite: false }));
-    s.scale.set(scale, scale * 352 / width, 1);
+    s.userData.size = new T.Vector3(scale, scale * 352 / width, 1);
     s.visible = false;
     scene.add(s);
     return s;
@@ -231,7 +255,7 @@ async function start() {
     const m = new T.InstancedMesh(g, kit.solid, 400);
     m.frustumCulled = false;
     m.castShadow = true;
-    scene.add(m);
+    city.add(m);
     return m;
   });
 
@@ -263,24 +287,26 @@ async function start() {
   let camH = 0, camX = 0, wordLeft = 0;
   const worldZ = z => origin - z;
 
+  const modeOf = id => Config.MODES.find(m => m.id === id) ?? Config.MODES[0];
+  const bestOf = id => (id === 'normal' ? save.times[0] : save.best[id]) ?? 0; // record d'un mode, en centiemes
   function newSim() {
     for (const v of views.values()) release(v);
     views.clear();
     origin = 0;
     fallen = 0;
-    sim = new Sim(Config, { rng: Math.random, boards: save.boards });
+    sim = new Sim({ ...Config, ...modeOf(save.mode) }, { rng: Math.random, boards: save.boards });
   }
   const keyOf = o => o.kind === 'train' ? `train${o.cars}${o.color}${o.moving ? 'm' : ''}` : o.kind;
   function spawn(o) {
     if (o.kind === 'coin') { views.set(o.id, { o }); return; }
     const key = keyOf(o);
     const inst = pool[key]?.pop() ?? kit.build(baked[key] ??= kit.bake(data.objs[key]));
-    scene.add(inst);
+    city.add(inst);
     views.set(o.id, { o, key, inst });
   }
   function release(v) {
     if (!v.inst) return;
-    scene.remove(v.inst);
+    city.remove(v.inst);
     (pool[v.key] ??= []).push(v.inst);
   }
 
@@ -297,8 +323,20 @@ async function start() {
   }
   function refresh() {
     for (const e of document.querySelectorAll('[data-pieces]')) e.textContent = number(save.coins);
-    for (const e of document.querySelectorAll('[data-record]')) e.textContent = save.times[0] ? clock(save.times[0]) : '-';
+    const best = bestOf(save.mode);
+    for (const e of document.querySelectorAll('[data-record]')) e.textContent = best ? clock(best) : '-';
+    for (const b of $('modes').children) {
+      const on = b.dataset.mode === save.mode;
+      b.setAttribute('aria-checked', on);
+      b.lastElementChild.textContent = on ? modeOf(save.mode).info + (best ? '  ·  Record ' + clock(best) : '') : '';
+    }
   }
+  $('modes').innerHTML = Config.MODES.map(m => `<button role="radio" data-mode="${m.id}">${m.name}<small></small></button>`).join('');
+  $('modes').onclick = e => {
+    const id = e.target.closest('button')?.dataset.mode;
+    if (id) { save.mode = id; store(); refresh(); }
+  };
+  save.mode = modeOf(save.mode).id;
   function say(text, seconds = 1.5) {
     $('mot').textContent = text;
     wordLeft = seconds;
@@ -505,7 +543,8 @@ async function start() {
     const h = Math.floor(sim.clean * 100), text = clock(h);
     if (text !== shownTime) $('chrono').lastElementChild.textContent = shownTime = text;
     $('chrono').classList.toggle('stop', sim.stopped || sim.dead);
-    $('chrono').style.color = save.times[0] && h > save.times[0] ? '#ffd02c' : '#fff';
+    const best = bestOf(save.mode);
+    $('chrono').style.color = best && h > best ? '#ffd02c' : '#fff';
     $('skate').hidden = !(sim.boards > 0 && sim.board <= 0);
     if ($('skate').textContent !== `🛹 ${sim.boards}`) $('skate').textContent = `🛹 ${sim.boards}`;
     $('reste').hidden = sim.board <= 0;
@@ -561,11 +600,12 @@ async function start() {
   // Enregistre le temps de la course
   function record() {
     const h = Math.floor(sim.clean * 100), won = Math.floor(h * Config.COINS_PER_SECOND / 100);
-    const best = save.times[0] ?? 0;
+    const best = bestOf(save.mode);
     save.coins += won;
-    save.times = [...save.times, h].sort((a, b) => b - a).slice(0, 8);
+    if (save.mode === 'normal') save.times = [...save.times, h].sort((a, b) => b - a).slice(0, 8);
+    else save.best[save.mode] = Math.max(best, h);
     store();
-    sendBest();
+    if (save.mode === 'normal') sendBest(); // le classement ne compte que ce mode
     return { h, won, best };
   }
   // Touche R : nouvelle partie tout de suite, le temps en cours est garde
@@ -680,8 +720,10 @@ async function start() {
     for (const m of coinGroup) { m.count = n; m.instanceMatrix.needsUpdate = true; }
   }
 
+  const trying = () => !$('boutique').hidden && tab !== 'board'; // il montre une tenue de la boutique
   function updateRunner(dt) {
     const boarding = sim.board > 0, z = worldZ(sim.viewZ), menu = mode === 'menu' || !!intro?.still;
+    moves.posing = mode === 'menu' && !trying();
     if (dt) {
       // le pied touche le sol juste avant que les jambes se croisent
       const step = () => Math.floor((moves.phase + .5) / Math.PI), stride = step();
@@ -693,7 +735,7 @@ async function start() {
     let fixed = null;
     if (sim.dead && !menu) { fixed = Math.max(.42, 2.7 - fallen * 7); fallen += dt; }
     else if (sim.roll > 0 && sim.grounded && !boarding) fixed = .58;
-    const { lean } = moves, showing = mode === 'menu' && !$('boutique').hidden && tab !== 'board' ? tab : '';
+    const { lean } = moves, showing = mode === 'menu' && trying() ? tab : '';
     const sway = Math.sin(performance.now() / 1250), wanted = showing === 'cape' ? .55 + .35 * sway : Math.PI + (showing ? .5 * sway : 0);
     showYaw += (wanted - showYaw) * (1 - Math.exp(-dt * 5)); // se tourne pour montrer sa cape
     runner.updateCape(dt, menu ? .1 : sim.dead ? 0 : Math.max(.3, Math.min(1, sim.speed / 95)), sim.grounded || sim.dead ? 0 : sim.vy, sim.viewX);
@@ -704,9 +746,16 @@ async function start() {
     ccTag.visible = worn.cape === 'cc';
     creatorTag.visible = creator && !ccTag.visible;
     const label = ccTag.visible ? ccTag : creatorTag;
-    label.position.setFromMatrixPosition(runner.bones.head).y += 1.6 + Math.sin(performance.now() / 320) * .07;
+    const small = mode === 'menu' ? .55 : 1; // a l'accueil : petit, sous le titre
+    label.scale.copy(label.userData.size).multiplyScalar(small);
+    label.position.setFromMatrixPosition(runner.bones.head).y += .45 + 1.15 * small + Math.sin(performance.now() / 320) * .07;
     skate.visible = boarding;
     skate.matrix.copy(ground).multiply(at(0, DECK * K, 0, -lean * 1.6, -lean * 1.5 * moves.float)).multiply(moves.spinBoard());
+    if (moves.posing) { // accueil : la planche est sous son pied
+      skate.visible = true;
+      const foot = P.setFromMatrixPosition(runner.bones.footR), { x, z } = foot;
+      skate.matrix.copy(at(x, sim.viewY + DECK * K, z, 1.2));
+    }
     for (const d of dots) {
       if (d.life <= 0) continue;
       d.life -= dt * 2.4;
@@ -721,12 +770,14 @@ async function start() {
   function updateCamera(dt) {
     const z = worldZ(sim.viewZ), portrait = innerHeight > innerWidth;
     if (mode === 'menu') {
-      const a = Math.sin(performance.now() / 2500) * .35;
-      camera.fov = portrait ? 70 : 50;
+      // accueil : le coureur a droite de la liste des modes (au milieu sur un telephone droit)
+      const a = Math.sin(performance.now() / 2500) * .05, shift = portrait ? 0 : -1.5 * innerWidth / innerHeight, far = portrait ? 14.5 : 15;
+      camera.fov = portrait ? 63 : 42;
       camH = camX = 0;
-      camera.position.set(Math.sin(a) * 14, 4.2, z + Math.cos(a) * 14);
-      camera.lookAt(0, portrait ? 2 : 2.8, z);
-      if (!$('boutique').hidden && tab !== 'board') { // le personnage a cote de la fenetre
+      camera.position.set(Math.sin(a) * far + shift, portrait ? 5 : 4.6, z + far);
+      camera.lookAt(shift, portrait ? 1 : 3.3, z);
+      if (trying()) { // le personnage a cote de la fenetre
+        camera.fov = portrait ? 70 : 50;
         const side = portrait ? 0 : 3.6 * Math.min(1.3, innerWidth / innerHeight / 1.78);
         camera.position.set(side, 3.6, z + (portrait ? 12.5 : 9.5));
         camera.lookAt(side, portrait ? -1.7 : 1.9, z);
@@ -785,7 +836,8 @@ async function start() {
     }
     for (const e of sim.drainEvents()) on[e.kind]?.(e.obj);
     const step = mode === 'pause' ? 0 : intro ? intro.step : dt;
-    updateWorld(step);
+    setNight(mode === 'menu');
+    if (dark) night.update(now / 1000); else updateWorld(step);
     updateRunner(step);
     updateCamera(dt);
     if (mode !== 'menu' && !intro) updateHud(mode === 'run' ? dt : 0);
@@ -794,7 +846,7 @@ async function start() {
   newSim();
   if (save.film) show('menu'); else startIntro();
   progress(95);
-  await renderer.compileAsync(scene, camera);
+  for (const on of [mode !== 'menu', mode === 'menu']) { setNight(on); await renderer.compileAsync(scene, camera); } // les deux decors, pour ne pas bloquer ensuite
   renderer.setAnimationLoop(frame);
   progress(100);
   $('charge').classList.add('fini');

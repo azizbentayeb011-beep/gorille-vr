@@ -184,12 +184,7 @@ function Hud.new(playerGui, config, actions)
         for _, item in self.scales do
             item.scale.Scale = self.base * item.pop
         end
-        -- bouton du createur : en bas sur telephone droit, en haut a droite sinon
-        local tall = size.Y > size.X
-        self.creatorButton.Size = if tall then UDim2.fromOffset(300, 70) else UDim2.fromOffset(215, 54)
-        self.creatorButton.AnchorPoint = if tall then Vector2.new(0.5, 1) else Vector2.new(1, 0)
-        self.creatorButton.Position = if tall then UDim2.new(0.5, 0, 1, -22) else UDim2.new(1, -22, 0, 22)
-        self.menuBottom.Position = UDim2.new(0.5, 0, 1, if tall and self.creatorButton.Visible then -22 - 88 * self.base else -22)
+        self:placeMenu(size.Y > size.X, size)
     end
     self.resize = resize
     self.gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(resize)
@@ -226,7 +221,6 @@ function Hud:animate(dt)
             item.scale.Scale = self.base * item.pop
         end
     end
-    self.startScale.Scale = 1 + 0.025 * math.sin(self.clock * 4)
 end
 
 function Hud:panel(name, title, height, color)
@@ -313,35 +307,128 @@ function Hud:updateRun(dt, sim)
 end
 
 -- ===== Menus =====
+-- Texte fin et condense de l'accueil ; avec onClick, c'est un bouton
+local CONDENSED = "rbxasset://fonts/families/RobotoCondensed.json"
+local function plain(parent, text, size, box, pos, color, bold, align, onClick)
+    local l = make(if onClick then "TextButton" else "TextLabel", {
+        Text = text, TextSize = size, Size = box, Position = pos, TextColor3 = color,
+        FontFace = Font.new(CONDENSED, if bold then Enum.FontWeight.Bold else Enum.FontWeight.Regular),
+        TextXAlignment = align or Enum.TextXAlignment.Left, BackgroundTransparency = 1,
+    }, parent)
+    if onClick then
+        l.AutoButtonColor = false
+        l.Activated:Connect(onClick)
+    end
+    return l
+end
+local SOFT, LIGHT = C(196, 198, 212), C(244, 245, 250)
+
+-- Accueil : la ville de nuit derriere, du texte simple devant
 function Hud:buildMenu()
     local root = frame(self.gui, UDim2.fromScale(1, 1), UDim2.new())
     self.screens.menu = root
-    local title, titlePop = self:scaled(frame(root, UDim2.fromOffset(540, 160), UDim2.new(0.5, 0, 0, 20), Vector2.new(0.5, 0)))
-    bigTitle(title)
-    self.wallet = counter(title, UDim2.fromOffset(170, 44), UDim2.fromOffset(92, 112))
-    self.best = counter(title, UDim2.fromOffset(170, 44), UDim2.fromOffset(278, 112), nil, "🏆")
+    -- ombres a gauche et en bas, pour bien lire
+    local function shade(rotation, points)
+        local g = make("UIGradient", { Rotation = rotation }, frame(root, UDim2.fromScale(1, 1), UDim2.new(), nil, C(6, 4, 22)))
+        g.Transparency = NumberSequence.new(points)
+    end
+    shade(0, { NumberSequenceKeypoint.new(0, 0.25), NumberSequenceKeypoint.new(0.5, 1), NumberSequenceKeypoint.new(1, 1) })
+    shade(90, { NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.55, 1), NumberSequenceKeypoint.new(1, 0.15) })
 
-    local bottom = self:scaled(frame(root, UDim2.fromOffset(460, 190), UDim2.new(0.5, 0, 1, -22), Vector2.new(0.5, 1)))
-    local start = button(bottom, "JOUER", 58, UDim2.fromOffset(460, 100), UDim2.fromOffset(230, 50), GREEN, self.actions.play)
-    start.text.Font = BIG
-    start.text.Position = UDim2.fromOffset(0, 7)
-    start.hit.AnchorPoint = Vector2.new(0.5, 0.5)
-    self.startScale = make("UIScale", {}, start.hit)
-    button(bottom, "Boutique", 30, UDim2.fromOffset(222, 72), UDim2.fromOffset(0, 118), ORANGE, function()
+    self.modeList = self:scaled(frame(root, UDim2.fromOffset(440, 260), UDim2.new()))
+    self.modes = {}
+    for i, mode in self.cfg.MODES do
+        self.modes[i] = plain(self.modeList, mode.Name, 34, UDim2.fromOffset(440, 52), UDim2.new(), SOFT, false, nil, function()
+            self:pickMode(mode.Id)
+        end)
+    end
+    self.modeLine = frame(self.modeList, UDim2.fromOffset(26, 3), UDim2.new(), nil, C(236, 50, 44))
+    self.modeInfo = plain(self.modeList, "", 21, UDim2.fromOffset(400, 30), UDim2.new(), LIGHT)
+
+    self.nav = self:scaled(frame(root, UDim2.fromOffset(330, 50), UDim2.new()))
+    local x = 0
+    local function link(text, width, onClick)
+        local l = plain(self.nav, text, 26, UDim2.fromOffset(width, 50), UDim2.fromOffset(x, 0), SOFT, true, nil, onClick)
+        x += width
+        return l
+    end
+    link("Boutique", 122, function()
         self:show("shop")
         self:openTab("Board")
     end)
-    button(bottom, "Classement", 30, UDim2.fromOffset(222, 72), UDim2.fromOffset(238, 118), BLUE, function()
+    link("Top", 68, function()
         self:show("board")
         self:loadBoard()
     end)
-    self.popups.menu = titlePop
-    self.menuBottom = bottom
-    self.creatorButton = self:scaled(frame(root, UDim2.fromOffset(300, 70), UDim2.new()))
-    button(self.creatorButton, "👑 Menu Creator", 23, UDim2.fromScale(1, 1), UDim2.new(), GREEN, function()
+    self.creatorButton = link("Creator", 110, function()
         self.actions.openAdmin()
     end)
     self.creatorButton.Visible = false -- seulement pour le createur
+
+    self.purse = self:scaled(frame(root, UDim2.fromOffset(160, 60), UDim2.new()))
+    self.wallet = plain(self.purse, "0", 27, UDim2.fromOffset(160, 32), UDim2.new(), LIGHT, true, Enum.TextXAlignment.Right)
+    plain(self.purse, "pièces", 20, UDim2.fromOffset(160, 24), UDim2.fromOffset(0, 31), SOFT, false, Enum.TextXAlignment.Right)
+    self.start = self:scaled(frame(root, UDim2.fromOffset(200, 74), UDim2.new()))
+    local go = plain(self.start, "Jouer", 38, UDim2.fromScale(1, 1), UDim2.new(), C(12, 12, 16), true, Enum.TextXAlignment.Center, self.actions.play)
+    go.BackgroundColor3, go.BackgroundTransparency, go.BorderSizePixel = C(248, 248, 250), 0, 0
+    round(go, 4)
+    go.MouseEnter:Connect(function()
+        go.BackgroundColor3 = C(255, 214, 90)
+    end)
+    go.MouseLeave:Connect(function()
+        go.BackgroundColor3 = C(248, 248, 250)
+    end)
+    self:pickMode("normal")
+end
+
+-- Mode choisi : en grand, avec son explication et le record
+function Hud:pickMode(id)
+    self.modeId = id
+    self.actions.mode(id)
+    local y = 0
+    for i, mode in self.cfg.MODES do
+        local l, on = self.modes[i], mode.Id == id
+        l.Position = UDim2.fromOffset(0, y)
+        l.Size = UDim2.fromOffset(440, if on then 72 else 52)
+        l.TextSize, l.TextColor3 = if on then 66 else 34, if on then C(255, 255, 255) else SOFT
+        l.FontFace = Font.new(CONDENSED, if on then Enum.FontWeight.Bold else Enum.FontWeight.Regular)
+        y += if on then 72 else 52
+        if on then
+            self.modeLine.Position = UDim2.fromOffset(2, y + 12)
+            self.modeInfo.Position = UDim2.fromOffset(40, y - 1)
+            y += 38
+        end
+    end
+    self:drawRecord()
+end
+
+function Hud:drawRecord()
+    local best = if self.data then self.cfg.best(self.data, self.modeId) else 0
+    self.bestTime = best
+    local text = if best > 0 then self.cfg.formatTime(best) else "-"
+    self.modeInfo.Text = self.cfg.mode(self.modeId).Info .. (if best > 0 then "  ·  Record " .. text else "")
+    self.target.Text = text
+end
+
+-- Telephone droit : liste en bas, grand bouton sur toute la largeur. Sinon : liste a gauche, bouton a droite.
+function Hud:placeMenu(tall, size)
+    local k = self.base
+    local edge = if tall then 24 else math.max(30, size.X * 0.055)
+    local function put(f, x, y, ax, ay)
+        f.AnchorPoint, f.Position = Vector2.new(ax, ay), UDim2.new(ax, x, if ay == 0.5 then 0.5 else 1, y)
+    end
+    local wide = if tall then (size.X - 2 * edge) / k else 200
+    self.start.Size = UDim2.fromOffset(wide, 74)
+    put(self.start, -edge, -24, 1, 1)
+    if tall then
+        put(self.nav, edge, -24 - 88 * k, 0, 1)
+        put(self.purse, -edge, -24 - 84 * k, 1, 1)
+        put(self.modeList, edge, -24 - 156 * k, 0, 1)
+    else
+        put(self.nav, edge, -24 - 12 * k, 0, 1)
+        put(self.purse, -edge - 220 * k, -24 - 7 * k, 1, 1)
+        put(self.modeList, edge, -12 * k, 0, 0.5)
+    end
 end
 
 -- Carte d'un accessoire : couleur de rarete, image de l'objet, nom et prix
@@ -743,9 +830,7 @@ function Hud:setState(data)
     self.resize()
     self:drawItems()
     self.wallet.Text = Hud.format(data.Coins)
-    self.bestTime = data.BestTime
-    self.best.Text = if data.BestTime > 0 then self.cfg.formatTime(data.BestTime) else "-"
-    self.target.Text = self.best.Text
+    self:drawRecord()
     self.shopCoins.Text = Hud.format(data.Coins)
     self.boardCount.Text = `Skate ×{data.Boards}`
     self.boardBuy.paint(if data.Coins >= self.cfg.BOARD_PRICE then GREEN else GREY)

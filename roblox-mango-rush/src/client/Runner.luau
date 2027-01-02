@@ -158,7 +158,7 @@ function Runner:setTag(kind)
         gui.Name = kind
         local cc = kind == "Content Creator" -- en vert, plus long et bien droit
         local turn = if cc then 0 else -3
-        gui.Size = UDim2.fromScale(if cc then 7.6 else 4.4, if cc then 1.5 else 1.3)
+        self.tagGui, self.tagWide, self.tagHigh = gui, if cc then 7.6 else 4.4, if cc then 1.5 else 1.3
         gui.LightInfluence = 0
         gui.Adornee = anchor
         -- facon dessin anime : ombre noire epaisse, gros contour, degrade jaune-orange
@@ -223,7 +223,9 @@ function Runner:update(dt, sim, worldZ, mode, yaw)
     human:place(base * moves:spinBody(LOOK.scale), fixed, moves.float)
 
     if self.tag and human.bones.head then
-        self.tag.CFrame = CFrame.new(human.bones.head.Position + Vector3.new(0, 1.55 + math.sin(os.clock() * 3) * 0.07, 0))
+        local small = if mode == "menu" then 0.55 else 1 -- a l'accueil : petit, sous le titre
+        self.tagGui.Size = UDim2.fromScale(self.tagWide * small, self.tagHigh * small)
+        self.tag.CFrame = CFrame.new(human.bones.head.Position + Vector3.new(0, 0.4 + 1.15 * small + math.sin(os.clock() * 3) * 0.07, 0))
     end
 
     -- clignote quand on est invincible
@@ -237,7 +239,13 @@ function Runner:update(dt, sim, worldZ, mode, yaw)
             end
         end
     end
-    show(self.skate, boarding, ground * CFrame.new(0, DECK * K, 0) * CFrame.Angles(0, -moves.lean * 1.6, -moves.lean * 1.5 * moves.float) * moves:spinBoard())
+    local board = ground * CFrame.new(0, DECK * K, 0) * CFrame.Angles(0, -moves.lean * 1.6, -moves.lean * 1.5 * moves.float) * moves:spinBoard()
+    local posing = mode == "menu" and moves.posing and human.bones.footR
+    if posing then -- accueil : la planche est sous son pied
+        local foot = human.bones.footR.Position
+        board = CFrame.new(foot.X, sim.viewY + DECK * K, foot.Z) * CFrame.Angles(0, 1.2, 0)
+    end
+    show(self.skate, boarding or posing, board)
 end
 
 return Runner

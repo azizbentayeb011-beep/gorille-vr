@@ -161,9 +161,9 @@ function Sim:generateRow()
 
     local kind = "none"
     local choice = rng()
-    if choice < 0.4 then
+    if choice < self.cfg.BARRIERS then
         kind = self:addBarrier(path, z).kind
-    elseif choice < 0.8 then
+    elseif choice < self.cfg.HURDLES then
         kind = self:addCoinHurdle(path, z)
     end
     table.insert(self.pathLog, { z = z, lane = path, kind = kind })
@@ -189,7 +189,7 @@ function Sim:generateRow()
 
     -- 3. Murs de pieces : ils poussent le joueur vers le couloir sur.
     -- Il garde le debut du troncon pour changer de couloir.
-    local wall = math.min(0.9, 0.45 + z / 12000)
+    local wall = self.cfg.WALL or math.min(0.9, 0.45 + z / 12000)
     local start = prev + math.max(33, self.cruise * 0.6)
     for lane = -1, 1 do
         if lane ~= path and rng() < wall then

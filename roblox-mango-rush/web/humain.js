@@ -8,6 +8,14 @@ const REST = {
 };
 const pose = v => ({ ...REST, ...v });
 export const POSES = {
+  cool(t) { // accueil : un pied sur le skate, la main sur le genou
+    const beat = .5 + .5 * Math.sin(t * 2.2);
+    return pose({
+        up: 0, yaw: .22, spine: -.1 - .025 * beat, bend: -.05, nod: .02 + .05 * beat, look: -.12 + .16 * Math.sin(t * .6), twist: -.08,
+        hipL: -.06, kneeL: .06, ankleL: .1, hipR: 1.1, kneeR: 1.72, ankleR: .6, apart: .13,
+        armL: .02, outL: .26 + .03 * beat, elbowL: .42, armR: .62, outR: .1, elbowR: .62 + .05 * beat,
+    });
+  },
   idle(t) {
     const sway = Math.sin(t * 2.6);
     const beat = 0.5 + 0.5 * Math.sin(t * 5.2);
@@ -215,7 +223,7 @@ export class Moves {
 
     // pose
     let state = 'run', target, rate = 16;
-    if (menu) { state = 'menu'; target = POSES.idle(this.time); }
+    if (menu) { state = 'menu'; target = POSES.idle(this.time); if (this.posing) { state = 'cool'; target = POSES.cool(this.time); } }
     else if (sim.dead) { state = 'dead'; target = POSES.down; rate = 9; }
     else if (sim.roll > 0) { state = 'roll'; target = boarding ? POSES.crouch : POSES.slide; rate = 24; }
     else if (airborne) {

@@ -6,6 +6,7 @@
 local Lighting = game:GetService("Lighting")
 local Human = require(script.Parent:WaitForChild("Human"))
 local Body = require(script.Parent:WaitForChild("Body"))
+local Lobby = require(script.Parent:WaitForChild("Lobby"))
 local Textures = require(script.Parent:WaitForChild("Textures"))
 
 local World = {}
@@ -125,26 +126,36 @@ function World.new(config, sim, isLite, progress)
     self.folder = Instance.new("Folder")
     self.folder.Name = "CoinWorld"
     self.folder.Parent = workspace
+    self.city = Instance.new("Folder") -- piste et immeubles, caches pendant l'accueil
+    self.city.Parent = self.folder
     self:setupLighting()
     images = Textures.load()
     makeCoin()
     self.chunks = {}
     for i = 1, CHUNKS do
         local m = self:buildChunk(i)
-        m.Parent = self.folder
+        m.Parent = self.city
         self.chunks[i] = { model = m }
         progress(i / CHUNKS)
         task.wait() -- laisse respirer l'ecran de chargement
     end
+    self.lobby = Lobby.new(function(cars, color)
+        return self:buildTrain(cars, color)
+    end)
     return self
 end
 
+-- lumiere : { course, accueil }
+local LIGHTS = {
+    ClockTime = { 16.3, 0 }, Brightness = { 3, 1.2 },
+    Ambient = { C(112, 102, 122), C(96, 84, 150) }, OutdoorAmbient = { C(176, 160, 176), C(104, 90, 164) },
+}
+
 function World:setupLighting()
-    Lighting.ClockTime = 16.3 -- lumiere doree de fin d'apres-midi
+    for name, pair in LIGHTS do -- lumiere doree de fin d'apres-midi
+        Lighting[name] = pair[1]
+    end
     Lighting.GeographicLatitude = 38
-    Lighting.Brightness = 3
-    Lighting.Ambient = C(112, 102, 122)
-    Lighting.OutdoorAmbient = C(176, 160, 176)
     Lighting.EnvironmentDiffuseScale = 1
     Lighting.EnvironmentSpecularScale = 1
     Lighting.ShadowSoftness = 0.15
@@ -155,14 +166,15 @@ function World:setupLighting()
             e[key] = value
         end
         e.Parent = parent or Lighting
+        return e
     end
-    effect("Atmosphere", { Density = 0.34, Offset = 0.15, Color = C(255, 196, 160), Decay = C(200, 104, 120), Glare = 0.5, Haze = 2 })
-    effect("BloomEffect", { Intensity = 0.7, Size = 30, Threshold = 1.3 })
+    self.air = effect("Atmosphere", { Density = 0.34, Offset = 0.15, Color = C(255, 196, 160), Decay = C(200, 104, 120), Glare = 0.5, Haze = 2 })
+    self.bloom = effect("BloomEffect", { Intensity = 0.7, Size = 30, Threshold = 1.3 })
     effect("SunRaysEffect", { Intensity = 0.07, Spread = 0.7 })
-    effect("ColorCorrectionEffect", { Contrast = 0.16, Saturation = 0.14, TintColor = C(255, 244, 238) })
+    self.tint = effect("ColorCorrectionEffect", { Contrast = 0.16, Saturation = 0.14, TintColor = C(255, 244, 238) })
     local terrain = workspace:FindFirstChildOfClass("Terrain")
     if terrain then
-        effect("Clouds", { Cover = 0.55, Density = 0.6, Color = C(255, 200, 180) }, terrain)
+        self.clouds = effect("Clouds", { Cover = 0.55, Density = 0.6, Color = C(255, 200, 180) }, terrain)
     end
 end
 
@@ -545,6 +557,10 @@ local function buildTrain(cfg, cars, colorIndex, moving)
 end
 
 -- planche rouge et blanche, un peu usee
+function World:buildTrain(cars, color)
+    return buildTrain(self.cfg, cars, color, false)
+end
+
 local function stripes(m, width, height, y, z)
     for i = 0, 5 do
         local w = width / 6
@@ -650,7 +666,7 @@ function World:spawn(o)
     if o.kind ~= "coin" then
         self:placeObstacle(view)
     end
-    inst.Parent = self.folder
+    inst.Parent = self.city
 end
 
 function World:placeObstacle(view)
@@ -685,7 +701,30 @@ function World:reset(sim)
     end
 end
 
+-- Accueil (ville de nuit) ou course (ville au coucher du soleil)
+function World:showLobby(on)
+    if self.night == on then
+        return
+    end
+    self.night = on
+    self.city.Parent = if on then nil else self.folder
+    self.lobby:show(if on then self.folder else nil)
+    for name, pair in LIGHTS do
+        Lighting[name] = pair[if on then 2 else 1]
+    end
+    self.air.Density, self.air.Haze, self.air.Glare = if on then 0 else 0.34, if on then 0 else 2, if on then 0 else 0.5
+    self.bloom.Intensity, self.bloom.Threshold = if on then 1 else 0.7, if on then 1 else 1.3
+    self.tint.TintColor = if on then C(255, 255, 255) else C(255, 244, 238)
+    if self.clouds then
+        self.clouds.Enabled = not on
+    end
+end
+
 function World:update(dt)
+    if self.night then
+        self.lobby:update(os.clock())
+        return
+    end
     local sim = self.sim
     local rebased = false
     if sim.viewZ - self.origin > REBASE then

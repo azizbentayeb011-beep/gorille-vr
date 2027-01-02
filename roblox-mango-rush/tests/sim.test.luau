@@ -2,9 +2,9 @@
 local Config = require("../src/shared/Config")
 local Sim = require("../src/shared/Sim")
 
-local function newSim(seed, boards)
+local function newSim(seed, boards, config)
     math.randomseed(seed)
-    return Sim.new(Config, {
+    return Sim.new(config or Config, {
         rng = math.random,
         boards = boards or 0,
     })
@@ -148,8 +148,8 @@ test("plus aucun bonus sur la piste : seulement des pieces", function()
 end)
 
 -- Un robot suit le couloir sur : il doit toujours pouvoir survivre.
-local function playBot(seed, seconds, delay)
-    local s = newSim(seed)
+local function playBot(seed, seconds, delay, config)
+    local s = newSim(seed, 0, config)
     local handled, current, passed
     while s.time < seconds and not s.dead and not s.stopped do
         local row
@@ -185,6 +185,16 @@ for _, delay in { 0, 0.3 } do
             end
         end
         assert(died == 0, died .. " morts")
+    end)
+end
+
+for i = 2, #Config.MODES do
+    local mode = Config.MODES[i]
+    test(`mode {mode.Name} : 60 pistes de 3 minutes, toujours un passage`, function()
+        for seed = 1, 60 do
+            local s = playBot(seed, 180, 0.25, mode)
+            assert(not s.dead and not s.stopped, ("graine %d z=%.0f t=%.0f %s"):format(seed, s.z, s.time, if s.dead then "mort" else "piece"))
+        end
     end)
 end
 

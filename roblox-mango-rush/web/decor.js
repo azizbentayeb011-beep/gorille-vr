@@ -78,10 +78,12 @@ export function surface(options) {
 }
 
 // ===== Inscriptions : toutes dans une seule grande image =====
+const HIGH = 2560;
 class Atlas {
   constructor() {
     this.c = document.createElement('canvas');
-    this.c.width = this.c.height = 2048;
+    this.c.width = 2048;
+    this.c.height = HIGH;
     this.g = this.c.getContext('2d');
     this.x = this.y = this.row = 0;
     this.known = new Map();
@@ -103,7 +105,8 @@ class Atlas {
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     g.fillText(t.text, this.x + w / 2, this.y + h / 2 + 3, w);
-    const uv = [this.x / 2048, 1 - (this.y + h) / 2048, (this.x + w) / 2048, 1 - this.y / 2048];
+    if (this.y + h > HIGH) console.warn('image des inscriptions trop petite');
+    const uv = [this.x / 2048, 1 - (this.y + h) / HIGH, (this.x + w) / 2048, 1 - this.y / HIGH];
     this.x += w + 4;
     this.known.set(key, uv);
     this.map.needsUpdate = true;
@@ -127,7 +130,7 @@ export async function loadKit(data, images) {
   function add(list = {}) {
     for (const [id, m] of Object.entries(list)) {
       if (meshes[id]) continue;
-      const shape = m.of ? meshes[m.of] : { p: Float32Array.from(numbers(m.v, Int16Array), x => x / 2000), n: Float32Array.from(numbers(m.n, Int8Array), x => x / 127), f: numbers(m.f, Uint16Array) };
+      const shape = m.of ? meshes[m.of] : { p: Float32Array.from(numbers(m.v, Int16Array), x => x / (m.k ?? 2000)), n: Float32Array.from(numbers(m.n, Int8Array), x => x / 127), f: numbers(m.f, Uint16Array) };
       meshes[id] = { ...shape, c: numbers(m.c, Uint8Array) }; // of : autres couleurs d'une forme deja connue
     }
   }

@@ -247,6 +247,16 @@ function POSES.idle(t)
     })
 end
 
+-- accueil : un pied sur le skate, la main sur le genou
+function POSES.cool(t)
+    local beat = 0.5 + 0.5 * math.sin(t * 2.2)
+    return with({
+        up = 0, yaw = 0.22, spine = -0.1 - 0.025 * beat, bend = -0.05, nod = 0.02 + 0.05 * beat, look = -0.12 + 0.16 * math.sin(t * 0.6), twist = -0.08,
+        hipL = -0.06, kneeL = 0.06, ankleL = 0.1, hipR = 1.1, kneeR = 1.72, ankleR = 0.6, apart = 0.13,
+        armL = 0.02, outL = 0.26 + 0.03 * beat, elbowL = 0.42, armR = 0.62, outR = 0.1, elbowR = 0.62 + 0.05 * beat,
+    })
+end
+
 -- phase : position dans la foulee ; power 0..1 selon la vitesse
 -- Foulee legere : sur la pointe des pieds, corps en l'air quand les jambes sont ouvertes
 function POSES.run(phase, power)

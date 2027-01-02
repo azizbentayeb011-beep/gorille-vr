@@ -189,7 +189,8 @@ local function patterned(pattern, changes)
 end
 
 Looks.skins = {
-    ninja = BASE,
+    -- full noir, liseres reflechissants, gants de skate, semelles blanches, lacets bleus
+    ninja = skin({ glove = C(20, 20, 23), sole = C(226, 228, 234), shoe = C(20, 20, 23), cord = C(214, 216, 222), line = C(178, 184, 198), lace = C(60, 176, 255) }),
     -- sweat rouge uni, bas blanc cotele, lisere jaune a la poche, cagoule verte
     street = skin({
         top = C(214, 26, 24), topDark = C(150, 14, 16), accent = C(214, 26, 24), trim = C(226, 226, 230), cord = C(240, 240, 244), piping = C(240, 186, 50),

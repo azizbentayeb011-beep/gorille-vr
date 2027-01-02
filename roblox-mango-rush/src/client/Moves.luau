@@ -22,6 +22,7 @@ function Moves.new()
     }, Moves)
 end
 
+-- posing (accueil) : il prend la pose, un pied sur le skate
 -- Joue une image : met a jour la pose de `human` et les angles de figure
 function Moves:update(human, dt, sim, mode, gravity)
     self.time += dt
@@ -77,7 +78,7 @@ function Moves:update(human, dt, sim, mode, gravity)
     local state, target, rate = "run", nil, 16
     local add = {}
     if menu then
-        state, target = "menu", POSES.idle(self.time)
+        state, target = if self.posing then "cool" else "menu", if self.posing then POSES.cool(self.time) else POSES.idle(self.time)
     elseif sim.dead then
         state, target, rate = "dead", POSES.down, 9
     elseif sim.roll > 0 then

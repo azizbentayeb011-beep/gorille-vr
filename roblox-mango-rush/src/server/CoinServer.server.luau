@@ -45,7 +45,7 @@ local introSeen = remote("RemoteEvent", "IntroSeen")
 local profiles = {} -- [player] = { data, canSave, dirty, runStart, busy }
 
 local function newData()
-    return { Coins = 0, BestTime = 0, Boards = Config.START_BOARDS, Intro = false, Owned = { ninja = true }, Skin = "ninja", Gifts = {}, Received = { Coins = 0, Boards = 0 } }
+    return { Coins = 0, BestTime = 0, Best = {}, Boards = Config.START_BOARDS, Intro = false, Owned = { ninja = true }, Skin = "ninja", Gifts = {}, Received = { Coins = 0, Boards = 0 } }
 end
 
 -- les bonus n'existent plus : ce qui a ete depense pour eux est rendu
@@ -57,6 +57,9 @@ local function readSave(saved)
         data.Coins = tonumber(saved.Coins) or data.Coins
         data.BestTime = tonumber(saved.BestTime) or data.BestTime
         data.Boards = tonumber(saved.Boards) or data.Boards
+        for _, mode in Config.MODES do -- records des autres modes
+            data.Best[mode.Id] = type(saved.Best) == "table" and tonumber(saved.Best[mode.Id]) or nil
+        end
         data.Intro = saved.Intro == true
         for id, owned in if type(saved.Owned) == "table" then saved.Owned else {} do
             local item = Config.item(id)
@@ -291,10 +294,10 @@ getState.OnServerInvoke = function(player)
     return profile and profile.data
 end
 
-startRun.OnServerEvent:Connect(function(player)
+startRun.OnServerEvent:Connect(function(player, mode)
     local profile = profiles[player]
     if profile then
-        profile.runStart = os.clock()
+        profile.runStart, profile.mode = os.clock(), Config.mode(mode).Id
     end
 end)
 
@@ -334,9 +337,13 @@ endRun.OnServerInvoke = function(player, time)
         local data = profile.data
         local final = cleanNumber(time, elapsed * 100)
         data.Coins += final * Config.COINS_PER_SECOND // 100
-        if final > data.BestTime then
-            data.BestTime = final
+        if final > Config.best(data, profile.mode) then
             record = true
+            if profile.mode == "normal" then
+                data.BestTime = final
+            else
+                data.Best[profile.mode] = final
+            end
         end
         profile.dirty = true
         refreshStats(player, profile)
