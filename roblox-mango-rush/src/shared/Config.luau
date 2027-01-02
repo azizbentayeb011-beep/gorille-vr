@@ -23,6 +23,7 @@ Config.SOUND_IDS = { steps = {}, roof = {}, jump = {}, land = {}, roll = {}, coi
 Config.BARRIERS, Config.HURDLES = 0.4, 0.8
 Config.MODES = {
     { Id = "normal", Name = "Normal", Info = "De plus en plus vite" },
+    { Id = "lave", Name = "Sol en lave", Info = "Reste sur les trains !", LAVA = true, MAX_SPEED = 90, ACCEL = 0.35 },
     { Id = "blitz", Name = "Blitz", Info = "Très vite dès le départ", START_SPEED = 85, MAX_SPEED = 125, ACCEL = 0.8 },
     { Id = "pluie", Name = "Pluie de pièces", Info = "Des pièces partout", BARRIERS = 0, HURDLES = 1, WALL = 1 },
     { Id = "impossible", Name = "Impossible", Info = "Vitesse maximum", START_SPEED = 120, MAX_SPEED = 135, WALL = 1 },
@@ -36,6 +37,7 @@ Config.ROLL_TIME = 0.6
 
 -- Tailles des obstacles
 Config.TRAIN_HEIGHT = 11
+Config.LAVA_LEVEL = 0.6 -- mode Sol en lave : hauteur de la lave
 Config.CAR_LENGTH = 40
 Config.RAMP_LENGTH = 16
 Config.LOW_TOP = 3.5

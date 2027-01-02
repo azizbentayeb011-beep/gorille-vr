@@ -7,12 +7,13 @@ export const Config = {
   BARRIERS: .4, HURDLES: .8,
   MODES: [
     { id: 'normal', name: 'Normal', info: 'De plus en plus vite' },
+    { id: 'lave', name: 'Sol en lave', info: 'Reste sur les trains !', LAVA: true, MAX_SPEED: 90, ACCEL: .35 },
     { id: 'blitz', name: 'Blitz', info: 'Très vite dès le départ', START_SPEED: 85, MAX_SPEED: 125, ACCEL: .8 },
     { id: 'pluie', name: 'Pluie de pièces', info: 'Des pièces partout', BARRIERS: 0, HURDLES: 1, WALL: 1 },
     { id: 'impossible', name: 'Impossible', info: 'Vitesse maximum', START_SPEED: 120, MAX_SPEED: 135, WALL: 1 },
   ],
   LANE_CHANGE_SPEED: 64, GRAVITY: 122, JUMP: 43, ROLL_TIME: 0.6,
-  TRAIN_HEIGHT: 11, CAR_LENGTH: 40, RAMP_LENGTH: 16, LOW_TOP: 3.5, HIGH_BOTTOM: 3.2, HIGH_TOP: 6, BARRIER_LENGTH: 5,
+  TRAIN_HEIGHT: 11, LAVA_LEVEL: .6, CAR_LENGTH: 40, RAMP_LENGTH: 16, LOW_TOP: 3.5, HIGH_BOTTOM: 3.2, HIGH_TOP: 6, BARRIER_LENGTH: 5,
   BOARD_TIME: 30, BOARD_PRICE: 300, START_BOARDS: 3, COINS_PER_SECOND: 5,
   // accessoires de la boutique (memes listes que Config.luau)
   CAPES: [
@@ -62,6 +63,11 @@ export class Sim {
       dead: false, obstacles: [], pickups: [], events: [], nextId: 0, accumulator: 0,
       path: 0, pathLog: [], busy: { '-1': 0, 0: 0, 1: 0 }, rowZ: 0, nextRow: 150,
     });
+    if (config.LAVA) { // on part sur un toit
+      this.y = this.lastY = this.viewY = config.TRAIN_HEIGHT;
+      this.addPlatform(0, -30, 4);
+      this.nextRow = this.busy[0];
+    }
     this.generate();
   }
   emit(kind, obj) { this.events.push({ kind, obj }); }
@@ -93,13 +99,55 @@ export class Sim {
     this.addPickup('coin', lane, z, HIGH_COIN + 2.6);
     return 'high';
   }
+  addRoofHurdle(lane, z) {
+    const H = this.cfg.TRAIN_HEIGHT;
+    if (this.rng() < .6) { for (const k of [-3.5, 0, 3.5]) this.addPickup('coin', lane, z + k, H + LOW_COIN); return 'low'; }
+    for (const k of [-2, 2]) for (const y of [0, 2.6]) this.addPickup('coin', lane, z + k, H + HIGH_COIN + y);
+    return 'high';
+  }
   // rangees de pieces sur le toit : a sauter ou a passer en glissade (voir Sim.luau)
   addRoofCoins(lane, z, len) {
-    const H = this.cfg.TRAIN_HEIGHT;
     for (let d = Math.min(Math.max(20, this.cruise * .4), len / 2); d <= len - 12; d += Math.max(38, this.cruise * 1.05)) {
-      if (this.rng() < .6) for (const k of [-3.5, 0, 3.5]) this.addPickup('coin', lane, z + d + k, H + LOW_COIN);
-      else for (const k of [-2, 2]) for (const y of [0, 2.6]) this.addPickup('coin', lane, z + d + k, H + HIGH_COIN + y);
+      this.addRoofHurdle(lane, z + d);
     }
+  }
+  // ===== Mode Sol en lave (voir Sim.luau) =====
+  addPlatform(lane, z, cars) {
+    const c = this.cfg, color = 1 + Math.floor(this.rng() * 4);
+    for (; cars > 0; cars -= 3) {
+      const n = Math.min(3, cars);
+      this.addObstacle('train', lane, z, n * c.CAR_LENGTH, 0, c.TRAIN_HEIGHT, { cars: n, color });
+      z += n * c.CAR_LENGTH;
+    }
+    this.busy[lane] = z;
+  }
+  generateLava() {
+    const speed = this.cruise, rng = this.rng, size = this.cfg.CAR_LENGTH, from = this.path;
+    let finish = this.busy[from], start, d;
+    const options = [from - 1, from + 1].filter(l => l >= -1 && l <= 1 && this.busy[l] <= finish - speed);
+    if (options.length && rng() < .6) { // un train a cote commence avant la fin de celui-ci
+      this.path = options[Math.floor(rng() * options.length)];
+      start = finish - speed * .9; d = finish + speed * .5;
+      this.pathLog.push({ z: start + speed * .15, lane: from, kind: 'none' });
+    } else { // un trou a sauter
+      start = finish + speed * (.2 + rng() * .14); d = start + speed * .9;
+      this.pathLog.push({ z: finish, lane: from, kind: 'low' });
+    }
+    const path = this.path;
+    this.addPlatform(path, start, Math.ceil(speed * (1.7 + rng() * 1.7) / size));
+    finish = this.busy[path];
+    for (; d <= finish - speed * 1.05; d += Math.max(38, speed * 1.15)) {
+      const kind = this.addRoofHurdle(path, d);
+      this.pathLog.push({ z: kind === 'low' ? d - 3.5 : d, lane: path, kind });
+    }
+    for (let lane = -1; lane <= 1; lane++) { // les autres trains
+      if (lane === path || rng() >= .75) continue;
+      const z = Math.max(this.busy[lane] + speed * .5, start + rng() * speed * .5), room = Math.min(3, Math.floor((finish - speed * 1.2 - z) / size));
+      if (room < 1) continue;
+      this.addPlatform(lane, z, 1 + Math.floor(rng() * room));
+      if (rng() < .6) for (let k = z + 4; k <= this.busy[lane] - 4; k += 6) this.addPickup('coin', lane, k, this.cfg.TRAIN_HEIGHT + 2.5);
+    }
+    this.nextRow = finish;
   }
   addTrain(lane, z, onlyRamp) {
     const c = this.cfg, H = c.TRAIN_HEIGHT;
@@ -154,7 +202,7 @@ export class Sim {
     this.rowZ = z;
     this.nextRow = z + Math.max(55, this.cruise * 1.05);
   }
-  generate() { while (this.nextRow < this.z + this.cfg.VIEW) this.generateRow(); }
+  generate() { while (this.nextRow < this.z + this.cfg.VIEW) this.cfg.LAVA ? this.generateLava() : this.generateRow(); }
 
   // ===== Commandes du joueur =====
   move(dir) { if (!this.dead) this.lane = clamp(this.lane + dir, -1, 1); }
@@ -195,7 +243,8 @@ export class Sim {
     return best;
   }
   clearAhead(distance) {
-    for (let i = this.obstacles.length - 1; i >= 0; i--) if (this.nearOf(this.obstacles[i]) < this.z + distance) this.removeObstacle(i);
+    // sans les trains, on tomberait dans la lave
+    if (!this.cfg.LAVA) for (let i = this.obstacles.length - 1; i >= 0; i--) if (this.nearOf(this.obstacles[i]) < this.z + distance) this.removeObstacle(i);
     for (let i = this.pickups.length - 1; i >= 0; i--) {
       const p = this.pickups[i];
       if (p.kind === 'coin' && p.z < this.z + distance) this.removePickup(i);
@@ -208,7 +257,20 @@ export class Sim {
     this.clearAhead(120);
     this.emit('boardBreak');
   }
+  // tombe dans la lave : perdu, sauf si le skate fait rebondir jusqu'a un toit
+  burn() {
+    if (this.invuln <= 0) {
+      if (this.board <= 0) { this.die('lava'); return; }
+      this.breakBoard();
+    }
+    this.y = this.cfg.LAVA_LEVEL; this.vy = 64;
+  }
   hit(o, lateral) {
+    if (this.cfg.LAVA && (this.invuln > 0 || this.board > 0)) {
+      if (this.invuln <= 0) this.breakBoard();
+      this.y = o.top; this.vy = 0; // remis sur le toit
+      return;
+    }
     if (lateral) {
       const center = o.lane * this.cfg.LANE_WIDTH, side = this.x < center ? -1 : 1;
       this.x = center + side * (HALF_WIDTH[o.kind] + PLAYER_HALF + 0.05);
@@ -270,6 +332,7 @@ export class Sim {
     }
     this.vy -= c.GRAVITY * dt;
     this.y += this.vy * dt;
+    if (c.LAVA && this.y <= c.LAVA_LEVEL) { this.burn(); if (this.dead) return; }
     const floor = this.floor();
     if (this.y <= floor && this.vy <= 0) {
       if (!this.grounded) this.emit('land');

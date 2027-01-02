@@ -1,6 +1,7 @@
 // Coin Runner, version navigateur : affichage, commandes, interface et sons.
 import * as T from 'three';
 import { Sim, Config } from './sim.js';
+import { Lava } from './lave.js';
 import { Night } from './nuit.js';
 import { loadKit, surface } from './decor.js';
 import { Intro } from './intro.js';
@@ -157,25 +158,29 @@ async function start() {
   }
   const night = new Night(kit, data);
   scene.add(night.group);
-  // Accueil (ville de nuit) ou course (coucher du soleil)
-  let dark = null;
-  function setNight(on) {
-    if (dark === on) return;
+  // Accueil (ville de nuit), course (coucher du soleil) ou course dans la lave
+  const lava = new Lava(Config.LAVA_LEVEL);
+  city.add(lava.group);
+  let dark = null, hot = null;
+  function setScenery(on, burning) {
+    if (dark === on && hot === burning) return;
     dark = on;
+    hot = burning;
+    lava.group.visible = hot;
     city.visible = !on;
     night.group.visible = on;
     scene.background = on ? null : cube.texture;
     scene.environmentIntensity = on ? .1 : .3;
-    scene.fog.color.set(on ? '#2c1660' : '#e0a088');
-    scene.fog.density = on ? .0009 : .0022;
+    scene.fog.color.set(on ? '#2c1660' : hot ? '#d0502c' : '#e0a088');
+    scene.fog.density = on ? .0009 : hot ? .0034 : .0022;
     sun.color.set(on ? '#d8d0ff' : '#ffb070');
     sun.intensity = on ? 1.9 : 3.4;
     sunDir.set(...(on ? [.55, .55, .75] : [.8, .5, -.35])).normalize();
     sunRight.set(0, 1, 0).cross(sunDir).normalize();
     sunUp.copy(sunDir).cross(sunRight);
-    glow.color.set(on ? '#8f7cff' : '#c8a8d8');
-    glow.groundColor.set(on ? '#4a2a78' : '#a08c90');
-    glow.intensity = on ? 2.6 : 3.2;
+    glow.color.set(on ? '#8f7cff' : hot ? '#d89890' : '#c8a8d8');
+    glow.groundColor.set(on ? '#4a2a78' : hot ? '#ff5a18' : '#a08c90');
+    glow.intensity = on ? 2.6 : hot ? 4 : 3.2;
   }
   const skin = surface({ side: T.DoubleSide }); // a part : clignote quand on est invincible
   const runner = new Human(kit, data.runner, skin);
@@ -289,12 +294,13 @@ async function start() {
 
   const modeOf = id => Config.MODES.find(m => m.id === id) ?? Config.MODES[0];
   const bestOf = id => (id === 'normal' ? save.times[0] : save.best[id]) ?? 0; // record d'un mode, en centiemes
-  function newSim() {
+  // id : mode de jeu ; l'accueil et le film sont toujours sur la piste normale
+  function newSim(id = 'normal') {
     for (const v of views.values()) release(v);
     views.clear();
     origin = 0;
     fallen = 0;
-    sim = new Sim({ ...Config, ...modeOf(save.mode) }, { rng: Math.random, boards: save.boards });
+    sim = new Sim({ ...Config, ...modeOf(id) }, { rng: Math.random, boards: Math.max(1, save.boards) });
   }
   const keyOf = o => o.kind === 'train' ? `train${o.cars}${o.color}${o.moving ? 'm' : ''}` : o.kind;
   function spawn(o) {
@@ -589,11 +595,12 @@ async function start() {
     show('menu');
   }
   function begin() {
-    newSim();
-    camH = camX = 0;
+    newSim(save.mode);
+    camH = sim.y;
+    camX = 0;
     mode = 'run';
     show('course');
-    say('Évite les pièces !', 2.5);
+    say(sim.cfg.LAVA ? 'Le sol, c\'est de la lave !' : 'Évite les pièces !', 2.5);
     $('aide').hidden = save.times.length >= 3; // rappel des commandes aux premieres parties
     $('aide').innerHTML = phone ? 'Glisse ton doigt : ← → voie · ↑ sauter · ↓ glisser<br>Touche 2 fois l\'écran : skate' : '← → changer de voie · ↑ sauter · ↓ glisser<br>E : skate · P : pause · R : recommencer';
   }
@@ -617,7 +624,7 @@ async function start() {
   function finish() {
     mode = 'over';
     const { h, won, best } = record();
-    $('raison').textContent = sim.dead ? 'Aïe !' : 'Terminé';
+    $('raison').textContent = sim.deathReason === 'lava' ? 'Tombé dans la lave !' : sim.dead ? 'Aïe !' : 'Terminé';
     $('temps').textContent = clock(h);
     $('gain').textContent = '+' + number(won);
     $('detail').textContent = h > best ? 'Nouveau record !' : 'Record : ' + clock(best);
@@ -626,7 +633,7 @@ async function start() {
   const pause = () => { if (mode === 'run' && !sim.dead) { mode = 'pause'; show('pausee'); } };
   const resume = () => { if (mode === 'pause') { mode = 'run'; document.activeElement?.blur(); show('course'); } };
   function useBoard() {
-    if (mode === 'run' && sim.useBoard()) { save.boards--; store(); }
+    if (mode === 'run' && sim.useBoard()) { save.boards = Math.max(0, save.boards - 1); store(); } // un skate offert par course quand il n'en reste plus
   }
   const act = { left: () => sim.move(-1), right: () => sim.move(1), jump: () => sim.jump(), slide: () => sim.slide(), board: useBoard };
   const command = name => { if (mode === 'run') act[name](); };
@@ -692,7 +699,7 @@ async function start() {
     board: () => { sound(500, 900, .2); say('🛹 Skate !'); },
     boardBreak: () => { sound(180, 50, .35, 'sawtooth', .2); say('Sauvé par le skate !'); },
     stumble: () => { sound(160, 70, .25, 'sawtooth', .18); say('Oups !'); },
-    crash: () => { overIn = 1.1; say('Aïe !'); },
+    crash: () => { overIn = 1.1; say('Aïe !'); if (sim.deathReason === 'lava') burst(40, '#ff7a1e', 16, 2); },
   };
 
   const introSounds = {
@@ -717,6 +724,7 @@ async function start() {
         if (n < 400) { I.copy(at(o.lane * LW, o.y, worldZ(o.z), now * 3 - o.z * .05)); for (const m of coinGroup) m.setMatrixAt(n, I); n++; }
       } else inst.position.set(o.lane * LW, 0, worldZ(sim.nearOf(o, sim.viewZ)));
     }
+    if (hot) lava.update(now, worldZ(sim.viewZ), sim.viewZ);
     for (const m of coinGroup) { m.count = n; m.instanceMatrix.needsUpdate = true; }
   }
 
@@ -740,7 +748,8 @@ async function start() {
     showYaw += (wanted - showYaw) * (1 - Math.exp(-dt * 5)); // se tourne pour montrer sa cape
     runner.updateCape(dt, menu ? .1 : sim.dead ? 0 : Math.max(.3, Math.min(1, sim.speed / 95)), sim.grounded || sim.dead ? 0 : sim.vy, sim.viewX);
     // sur le skate, tout suit la pente du sol ; DECK : hauteur de la planche quand les roues touchent le sol
-    const DECK = .67, ground = at(sim.viewX, sim.viewY, z).clone().multiply(new T.Matrix4().makeRotationX(boarding ? moves.slope : 0));
+    const DECK = .67, sunk = sim.deathReason === 'lava' ? Math.min(4, fallen * 5) : 0; // il s'enfonce dans la lave
+    const ground = at(sim.viewX, sim.viewY - sunk, z).clone().multiply(new T.Matrix4().makeRotationX(boarding ? moves.slope : 0));
     runner.place(ground.clone().multiply(at(0, boarding ? (DECK + .08) * K : 0, 0, intro ? intro.yaw - lean : menu ? showYaw : -lean, -lean * .6)).multiply(moves.spinBody(runner.scale)), fixed, moves.float);
     runner.group.visible = !(sim.invuln > 0 && !sim.dead && Math.floor(performance.now() / 83) % 3 === 0);
     ccTag.visible = worn.cape === 'cc';
@@ -836,7 +845,7 @@ async function start() {
     }
     for (const e of sim.drainEvents()) on[e.kind]?.(e.obj);
     const step = mode === 'pause' ? 0 : intro ? intro.step : dt;
-    setNight(mode === 'menu');
+    setScenery(mode === 'menu', !!sim.cfg.LAVA);
     if (dark) night.update(now / 1000); else updateWorld(step);
     updateRunner(step);
     updateCamera(dt);
@@ -846,7 +855,7 @@ async function start() {
   newSim();
   if (save.film) show('menu'); else startIntro();
   progress(95);
-  for (const on of [mode !== 'menu', mode === 'menu']) { setNight(on); await renderer.compileAsync(scene, camera); } // les deux decors, pour ne pas bloquer ensuite
+  for (const [on, burning] of [[false, true], [mode !== 'menu', false], [mode === 'menu', false]]) { setScenery(on, burning); await renderer.compileAsync(scene, camera); } // les deux decors, pour ne pas bloquer ensuite
   renderer.setAnimationLoop(frame);
   progress(100);
   $('charge').classList.add('fini');

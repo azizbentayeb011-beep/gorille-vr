@@ -46,6 +46,12 @@ function Sim.new(config, opts)
     self.pathLog = {} -- { z, lane, kind } (sert aux tests)
     self.busy = { [-1] = 0, [0] = 0, [1] = 0 }
     self.rowZ, self.nextRow = 0, 150
+    if config.LAVA then -- on part sur un toit
+        self.y = config.TRAIN_HEIGHT
+        self.lastY, self.viewY = self.y, self.y
+        self:addPlatform(0, -30, 4)
+        self.nextRow = self.busy[0]
+    end
     self:generate()
     return self
 end
@@ -99,24 +105,94 @@ function Sim:addCoinHurdle(lane, z)
     return "high"
 end
 
+-- Une rangee de pieces sur un toit : basse (a sauter) ou haute (a passer en glissade)
+function Sim:addRoofHurdle(lane, z)
+    local roof = self.cfg.TRAIN_HEIGHT
+    if self.rng() < 0.6 then
+        for k = -1, 1 do
+            self:addPickup("coin", lane, z + k * 3.5, roof + LOW_COIN)
+        end
+        return "low"
+    end
+    for k = -1, 1, 2 do
+        self:addPickup("coin", lane, z + k * 2, roof + HIGH_COIN)
+        self:addPickup("coin", lane, z + k * 2, roof + HIGH_COIN + 2.6)
+    end
+    return "high"
+end
+
 -- Rangees de pieces sur le toit d'un train : a sauter (basses) ou a passer en
 -- glissade (hautes), avec le temps de retomber entre deux.
 function Sim:addRoofCoins(lane, z, len)
-    local roof = self.cfg.TRAIN_HEIGHT
     local d = math.min(math.max(20, self.cruise * 0.4), len / 2)
     while d <= len - 12 do
-        if self.rng() < 0.6 then
-            for k = -1, 1 do
-                self:addPickup("coin", lane, z + d + k * 3.5, roof + LOW_COIN)
-            end
-        else
-            for k = -1, 1, 2 do
-                self:addPickup("coin", lane, z + d + k * 2, roof + HIGH_COIN)
-                self:addPickup("coin", lane, z + d + k * 2, roof + HIGH_COIN + 2.6)
-            end
-        end
+        self:addRoofHurdle(lane, z + d)
         d += math.max(38, self.cruise * 1.05)
     end
+end
+
+-- ===== Mode Sol en lave : des trains a la suite, jamais de sol =====
+
+-- Trains colles les uns aux autres
+function Sim:addPlatform(lane, z, cars)
+    local c = self.cfg
+    local color = 1 + math.floor(self.rng() * 4)
+    while cars > 0 do
+        local n = math.min(3, cars)
+        self:addObstacle("train", lane, z, n * c.CAR_LENGTH, 0, c.TRAIN_HEIGHT, { cars = n, color = color })
+        z += n * c.CAR_LENGTH
+        cars -= n
+    end
+    self.busy[lane] = z
+end
+
+-- Le chemin sur continue : soit un trou a sauter, soit un train a cote qui commence
+-- avant la fin de celui-ci. Les distances suivent la vitesse : on a toujours le temps.
+function Sim:generateLava()
+    local speed, rng, size = self.cruise, self.rng, self.cfg.CAR_LENGTH
+    local from = self.path
+    local finish = self.busy[from]
+    local options = {}
+    for _, lane in { from - 1, from + 1 } do
+        if lane >= -1 and lane <= 1 and self.busy[lane] <= finish - speed then
+            table.insert(options, lane)
+        end
+    end
+    local start, d
+    if #options > 0 and rng() < 0.6 then
+        self.path = options[1 + math.floor(rng() * #options)]
+        start, d = finish - speed * 0.9, finish + speed * 0.5
+        table.insert(self.pathLog, { z = start + speed * 0.15, lane = from, kind = "none" })
+    else
+        start = finish + speed * (0.2 + rng() * 0.14)
+        d = start + speed * 0.9
+        table.insert(self.pathLog, { z = finish, lane = from, kind = "low" }) -- sauter le trou
+    end
+    local path = self.path
+    self:addPlatform(path, start, math.ceil(speed * (1.7 + rng() * 1.7) / size))
+    finish = self.busy[path]
+    -- des pieces sur le toit, mais jamais pres du bord
+    while d <= finish - speed * 1.05 do
+        local kind = self:addRoofHurdle(path, d)
+        table.insert(self.pathLog, { z = if kind == "low" then d - 3.5 else d, lane = path, kind = kind })
+        d += math.max(38, speed * 1.15)
+    end
+    -- les autres trains : souvent couverts de pieces, et ils s'arretent plus tot
+    for lane = -1, 1 do
+        if lane ~= path and rng() < 0.75 then
+            local z = math.max(self.busy[lane] + speed * 0.5, start + rng() * speed * 0.5)
+            local room = math.min(3, math.floor((finish - speed * 1.2 - z) / size))
+            if room >= 1 then
+                self:addPlatform(lane, z, 1 + math.floor(rng() * room))
+                if rng() < 0.6 then
+                    for k = z + 4, self.busy[lane] - 4, 6 do
+                        self:addPickup("coin", lane, k, self.cfg.TRAIN_HEIGHT + 2.5)
+                    end
+                end
+            end
+        end
+    end
+    self.nextRow = finish
 end
 
 function Sim:addTrain(lane, z, onlyRamp)
@@ -207,7 +283,11 @@ end
 
 function Sim:generate()
     while self.nextRow < self.z + self.cfg.VIEW do
-        self:generateRow()
+        if self.cfg.LAVA then
+            self:generateLava()
+        else
+            self:generateRow()
+        end
     end
 end
 
@@ -298,7 +378,7 @@ function Sim:removeObstacle(index)
 end
 
 function Sim:clearAhead(distance)
-    for i = #self.obstacles, 1, -1 do
+    for i = if self.cfg.LAVA then 0 else #self.obstacles, 1, -1 do -- sans les trains, on tomberait dans la lave
         if self:nearOf(self.obstacles[i]) < self.z + distance then
             self:removeObstacle(i)
         end
@@ -325,7 +405,26 @@ function Sim:breakBoard()
     self:emit("boardBreak")
 end
 
+-- Tombe dans la lave : perdu, sauf si le skate fait rebondir assez haut pour remonter sur un toit
+function Sim:burn()
+    if self.invuln <= 0 then
+        if self.board <= 0 then
+            self:die("lava")
+            return
+        end
+        self:breakBoard()
+    end
+    self.y, self.vy = self.cfg.LAVA_LEVEL, 64
+end
+
 function Sim:hit(o, lateral)
+    if self.cfg.LAVA and (self.invuln > 0 or self.board > 0) then
+        if self.invuln <= 0 then
+            self:breakBoard()
+        end
+        self.y, self.vy = o.top, 0 -- remis sur le toit
+        return
+    end
     if lateral then
         -- cogne sur le cote : renvoye dans le couloir d'ou il vient
         local center = o.lane * self.cfg.LANE_WIDTH
@@ -436,6 +535,12 @@ function Sim:tick(dt)
 
     self.vy -= c.GRAVITY * dt
     self.y += self.vy * dt
+    if c.LAVA and self.y <= c.LAVA_LEVEL then
+        self:burn()
+        if self.dead then
+            return
+        end
+    end
     local floor = self:floor()
     if self.y <= floor and self.vy <= 0 then
         if not self.grounded then

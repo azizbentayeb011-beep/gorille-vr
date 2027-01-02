@@ -198,6 +198,40 @@ for i = 2, #Config.MODES do
     end)
 end
 
+local Lave = Config.mode("lave")
+test("sol en lave : on part sur un train, la lave tue, tomber d'un toit aussi", function()
+    local s = newSim(1, 0, Lave)
+    run(s, 1); assert(not s.dead and s.y == Config.TRAIN_HEIGHT)
+    run(s, 20); assert(s.dead)
+    for seed = 1, 50 do -- sans rien faire, on finit toujours dans la lave (ou contre un train)
+        s = newSim(seed, 0, Lave); run(s, 20); assert(s.dead)
+    end
+    s = newSim(2, 0, Lave); s.obstacles, s.pickups, s.nextRow = {}, {}, math.huge
+    run(s, 1); assert(s.dead and s.deathReason == "lava" and not s.stopped)
+end)
+
+test("sol en lave : une piece arrete le minuteur sans tuer", function()
+    local s = newSim(3, 0, Lave); s.pickups = {}
+    s:addPickup("coin", 0, 30, Config.TRAIN_HEIGHT + 2.5)
+    run(s, 1); assert(s.stopped and not s.dead)
+end)
+
+test("sol en lave : le skate sauve une fois et remet sur un toit", function()
+    local back = 0
+    for seed = 1, 100 do
+        local s = newSim(seed, 1, Lave); s.obstacles, s.pickups, s.nextRow = {}, {}, math.huge
+        s:addPlatform(0, 60, 9); assert(s:useBoard()); run(s, 0.6)
+        assert(not s.dead and s.board == 0)
+        run(s, 1.6); assert(not s.dead and s.y >= Config.TRAIN_HEIGHT, "pas remonte")
+        back += 1
+    end
+    assert(back == 100)
+    -- une piece touchee sur le skate ne retire pas les trains
+    local s = newSim(4, 1, Lave); s.pickups = {}; local n = #s.obstacles
+    s:useBoard(); s:addPickup("coin", 0, 20, Config.TRAIN_HEIGHT + 2.5); run(s, 0.6)
+    assert(s.board == 0 and not s.stopped and #s.obstacles >= n - 1)
+end)
+
 -- Les pieces posees sur les trains doivent toujours pouvoir s'eviter
 test("toits des trains : des pieces partout, toutes evitables", function()
     local rows = 0

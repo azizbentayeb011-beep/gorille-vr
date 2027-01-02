@@ -182,7 +182,7 @@ function Hud.new(playerGui, config, actions)
         local size = self.gui.AbsoluteSize
         self.base = math.clamp(math.min(size.X / 560, size.Y / 610), 0.5, 1.4)
         for _, item in self.scales do
-            item.scale.Scale = self.base * item.pop
+            item.scale.Scale = self.base * item.pop * item.fit
         end
         self:placeMenu(size.Y > size.X, size)
     end
@@ -194,7 +194,7 @@ end
 
 -- Adapte un bloc a l'ecran ; renvoie aussi son "rebond" (voir animate)
 function Hud:scaled(f)
-    local item = { scale = make("UIScale", {}, f), pop = 1, speed = 0 }
+    local item = { scale = make("UIScale", {}, f), pop = 1, speed = 0, fit = 1 }
     table.insert(self.scales, item)
     return f, item
 end
@@ -218,7 +218,7 @@ function Hud:animate(dt)
             if math.abs(item.pop - 1) < 0.002 and math.abs(item.speed) < 0.02 then
                 item.pop, item.speed = 1, 0
             end
-            item.scale.Scale = self.base * item.pop
+            item.scale.Scale = self.base * item.pop * item.fit
         end
     end
 end
@@ -335,7 +335,7 @@ function Hud:buildMenu()
     shade(0, { NumberSequenceKeypoint.new(0, 0.25), NumberSequenceKeypoint.new(0.5, 1), NumberSequenceKeypoint.new(1, 1) })
     shade(90, { NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.55, 1), NumberSequenceKeypoint.new(1, 0.15) })
 
-    self.modeList = self:scaled(frame(root, UDim2.fromOffset(440, 260), UDim2.new()))
+    self.modeList, self.modeScale = self:scaled(frame(root, UDim2.fromOffset(440, 110 + 52 * (#self.cfg.MODES - 1)), UDim2.new()))
     self.modes = {}
     for i, mode in self.cfg.MODES do
         self.modes[i] = plain(self.modeList, mode.Name, 34, UDim2.fromOffset(440, 52), UDim2.new(), SOFT, false, nil, function()
@@ -413,6 +413,8 @@ end
 -- Telephone droit : liste en bas, grand bouton sur toute la largeur. Sinon : liste a gauche, bouton a droite.
 function Hud:placeMenu(tall, size)
     local k = self.base
+    self.modeScale.fit = if tall then 0.84 else 1 -- telephone droit : la liste reste sous le personnage
+    self.modeScale.scale.Scale = k * self.modeScale.pop * self.modeScale.fit
     local edge = if tall then 24 else math.max(30, size.X * 0.055)
     local function put(f, x, y, ax, ay)
         f.AnchorPoint, f.Position = Vector2.new(ax, ay), UDim2.new(ax, x, if ay == 0.5 then 0.5 else 1, y)
@@ -813,7 +815,7 @@ end
 
 function Hud:showOver(sim)
     local hundredths = math.floor(sim.clean * 100)
-    self.overTitle.Text = "Aïe !"
+    self.overTitle.Text = if sim.deathReason == "lava" then "Dans la lave !" else "Aïe !"
     self.overScore.Text = self.cfg.formatTime(hundredths)
     self.overInfo.Text = "+" .. Hud.format(hundredths * self.cfg.COINS_PER_SECOND // 100)
     self.overRecord.Text = ""

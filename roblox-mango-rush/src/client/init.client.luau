@@ -35,13 +35,14 @@ local hud
 
 local modeId = "normal" -- mode de jeu choisi a l'accueil
 
-local function newSim()
+-- id : mode de jeu ; l'accueil et le film sont toujours sur la piste normale
+local function newSim(id)
     local rng = Random.new()
-    return Sim.new(Config.mode(modeId), {
+    return Sim.new(Config.mode(id or "normal"), {
         rng = function()
             return rng:NextNumber() * 0.999999 -- toujours < 1
         end,
-        boards = state.Boards,
+        boards = math.max(1, state.Boards), -- un skate offert par course quand il n'en reste plus
     })
 end
 
@@ -118,13 +119,16 @@ local function setState(data)
     end
 end
 
+local camHeight, camX = 0, 0
+
 local function begin()
-    sim = newSim()
+    sim = newSim(modeId)
     sim.started = true
     world:reset(sim)
+    camHeight, camX = sim.y, 0
     mode = "run"
     hud:show("run")
-    hud:say("Évite les pièces !", 2.5)
+    hud:say(if sim.cfg.LAVA then "Le sol, c'est de la lave !" else "Évite les pièces !", 2.5)
     remotes.StartRun:FireServer(modeId)
 end
 
@@ -206,7 +210,7 @@ end
 
 local function useBoard()
     if mode == "run" and sim:useBoard() then
-        state.Boards -= 1
+        state.Boards = math.max(0, state.Boards - 1)
         remotes.UseBoard:FireServer()
     end
 end
@@ -439,6 +443,9 @@ local function handle(event)
         hud:say("Oups !")
     elseif kind == "crash" then
         hud:say("Aïe !") -- perdu : silence, c'est voulu
+        if sim.deathReason == "lava" then
+            runner:effect("lava")
+        end
         local crashed = sim
         task.delay(1.1, function()
             if sim == crashed and mode == "run" then
@@ -449,7 +456,6 @@ local function handle(event)
 end
 
 -- ===== Camera et boucle principale =====
-local camHeight, camX = 0, 0
 
 local function updateCamera(dt)
     local camera = workspace.CurrentCamera

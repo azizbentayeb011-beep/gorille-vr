@@ -118,6 +118,7 @@ Config.SOUND_IDS = { steps = {}, roof = {}, jump = {}, land = {}, roll = {}, coi
 Config.BARRIERS, Config.HURDLES = 0.4, 0.8
 Config.MODES = {
     { Id = "normal", Name = "Normal", Info = "De plus en plus vite" },
+    { Id = "lave", Name = "Sol en lave", Info = "Reste sur les trains !", LAVA = true, MAX_SPEED = 90, ACCEL = 0.35 },
     { Id = "blitz", Name = "Blitz", Info = "Très vite dès le départ", START_SPEED = 85, MAX_SPEED = 125, ACCEL = 0.8 },
     { Id = "pluie", Name = "Pluie de pièces", Info = "Des pièces partout", BARRIERS = 0, HURDLES = 1, WALL = 1 },
     { Id = "impossible", Name = "Impossible", Info = "Vitesse maximum", START_SPEED = 120, MAX_SPEED = 135, WALL = 1 },
@@ -131,6 +132,7 @@ Config.ROLL_TIME = 0.6
 
 -- Tailles des obstacles
 Config.TRAIN_HEIGHT = 11
+Config.LAVA_LEVEL = 0.6 -- mode Sol en lave : hauteur de la lave
 Config.CAR_LENGTH = 40
 Config.RAMP_LENGTH = 16
 Config.LOW_TOP = 3.5
@@ -281,6 +283,12 @@ function Sim.new(config, opts)
     self.pathLog = {} -- { z, lane, kind } (sert aux tests)
     self.busy = { [-1] = 0, [0] = 0, [1] = 0 }
     self.rowZ, self.nextRow = 0, 150
+    if config.LAVA then -- on part sur un toit
+        self.y = config.TRAIN_HEIGHT
+        self.lastY, self.viewY = self.y, self.y
+        self:addPlatform(0, -30, 4)
+        self.nextRow = self.busy[0]
+    end
     self:generate()
     return self
 end
@@ -334,24 +342,94 @@ function Sim:addCoinHurdle(lane, z)
     return "high"
 end
 
+-- Une rangee de pieces sur un toit : basse (a sauter) ou haute (a passer en glissade)
+function Sim:addRoofHurdle(lane, z)
+    local roof = self.cfg.TRAIN_HEIGHT
+    if self.rng() < 0.6 then
+        for k = -1, 1 do
+            self:addPickup("coin", lane, z + k * 3.5, roof + LOW_COIN)
+        end
+        return "low"
+    end
+    for k = -1, 1, 2 do
+        self:addPickup("coin", lane, z + k * 2, roof + HIGH_COIN)
+        self:addPickup("coin", lane, z + k * 2, roof + HIGH_COIN + 2.6)
+    end
+    return "high"
+end
+
 -- Rangees de pieces sur le toit d'un train : a sauter (basses) ou a passer en
 -- glissade (hautes), avec le temps de retomber entre deux.
 function Sim:addRoofCoins(lane, z, len)
-    local roof = self.cfg.TRAIN_HEIGHT
     local d = math.min(math.max(20, self.cruise * 0.4), len / 2)
     while d <= len - 12 do
-        if self.rng() < 0.6 then
-            for k = -1, 1 do
-                self:addPickup("coin", lane, z + d + k * 3.5, roof + LOW_COIN)
-            end
-        else
-            for k = -1, 1, 2 do
-                self:addPickup("coin", lane, z + d + k * 2, roof + HIGH_COIN)
-                self:addPickup("coin", lane, z + d + k * 2, roof + HIGH_COIN + 2.6)
-            end
-        end
+        self:addRoofHurdle(lane, z + d)
         d += math.max(38, self.cruise * 1.05)
     end
+end
+
+-- ===== Mode Sol en lave : des trains a la suite, jamais de sol =====
+
+-- Trains colles les uns aux autres
+function Sim:addPlatform(lane, z, cars)
+    local c = self.cfg
+    local color = 1 + math.floor(self.rng() * 4)
+    while cars > 0 do
+        local n = math.min(3, cars)
+        self:addObstacle("train", lane, z, n * c.CAR_LENGTH, 0, c.TRAIN_HEIGHT, { cars = n, color = color })
+        z += n * c.CAR_LENGTH
+        cars -= n
+    end
+    self.busy[lane] = z
+end
+
+-- Le chemin sur continue : soit un trou a sauter, soit un train a cote qui commence
+-- avant la fin de celui-ci. Les distances suivent la vitesse : on a toujours le temps.
+function Sim:generateLava()
+    local speed, rng, size = self.cruise, self.rng, self.cfg.CAR_LENGTH
+    local from = self.path
+    local finish = self.busy[from]
+    local options = {}
+    for _, lane in { from - 1, from + 1 } do
+        if lane >= -1 and lane <= 1 and self.busy[lane] <= finish - speed then
+            table.insert(options, lane)
+        end
+    end
+    local start, d
+    if #options > 0 and rng() < 0.6 then
+        self.path = options[1 + math.floor(rng() * #options)]
+        start, d = finish - speed * 0.9, finish + speed * 0.5
+        table.insert(self.pathLog, { z = start + speed * 0.15, lane = from, kind = "none" })
+    else
+        start = finish + speed * (0.2 + rng() * 0.14)
+        d = start + speed * 0.9
+        table.insert(self.pathLog, { z = finish, lane = from, kind = "low" }) -- sauter le trou
+    end
+    local path = self.path
+    self:addPlatform(path, start, math.ceil(speed * (1.7 + rng() * 1.7) / size))
+    finish = self.busy[path]
+    -- des pieces sur le toit, mais jamais pres du bord
+    while d <= finish - speed * 1.05 do
+        local kind = self:addRoofHurdle(path, d)
+        table.insert(self.pathLog, { z = if kind == "low" then d - 3.5 else d, lane = path, kind = kind })
+        d += math.max(38, speed * 1.15)
+    end
+    -- les autres trains : souvent couverts de pieces, et ils s'arretent plus tot
+    for lane = -1, 1 do
+        if lane ~= path and rng() < 0.75 then
+            local z = math.max(self.busy[lane] + speed * 0.5, start + rng() * speed * 0.5)
+            local room = math.min(3, math.floor((finish - speed * 1.2 - z) / size))
+            if room >= 1 then
+                self:addPlatform(lane, z, 1 + math.floor(rng() * room))
+                if rng() < 0.6 then
+                    for k = z + 4, self.busy[lane] - 4, 6 do
+                        self:addPickup("coin", lane, k, self.cfg.TRAIN_HEIGHT + 2.5)
+                    end
+                end
+            end
+        end
+    end
+    self.nextRow = finish
 end
 
 function Sim:addTrain(lane, z, onlyRamp)
@@ -442,7 +520,11 @@ end
 
 function Sim:generate()
     while self.nextRow < self.z + self.cfg.VIEW do
-        self:generateRow()
+        if self.cfg.LAVA then
+            self:generateLava()
+        else
+            self:generateRow()
+        end
     end
 end
 
@@ -533,7 +615,7 @@ function Sim:removeObstacle(index)
 end
 
 function Sim:clearAhead(distance)
-    for i = #self.obstacles, 1, -1 do
+    for i = if self.cfg.LAVA then 0 else #self.obstacles, 1, -1 do -- sans les trains, on tomberait dans la lave
         if self:nearOf(self.obstacles[i]) < self.z + distance then
             self:removeObstacle(i)
         end
@@ -560,7 +642,26 @@ function Sim:breakBoard()
     self:emit("boardBreak")
 end
 
+-- Tombe dans la lave : perdu, sauf si le skate fait rebondir assez haut pour remonter sur un toit
+function Sim:burn()
+    if self.invuln <= 0 then
+        if self.board <= 0 then
+            self:die("lava")
+            return
+        end
+        self:breakBoard()
+    end
+    self.y, self.vy = self.cfg.LAVA_LEVEL, 64
+end
+
 function Sim:hit(o, lateral)
+    if self.cfg.LAVA and (self.invuln > 0 or self.board > 0) then
+        if self.invuln <= 0 then
+            self:breakBoard()
+        end
+        self.y, self.vy = o.top, 0 -- remis sur le toit
+        return
+    end
     if lateral then
         -- cogne sur le cote : renvoye dans le couloir d'ou il vient
         local center = o.lane * self.cfg.LANE_WIDTH
@@ -671,6 +772,12 @@ function Sim:tick(dt)
 
     self.vy -= c.GRAVITY * dt
     self.y += self.vy * dt
+    if c.LAVA and self.y <= c.LAVA_LEVEL then
+        self:burn()
+        if self.dead then
+            return
+        end
+    end
     local floor = self:floor()
     if self.y <= floor and self.vy <= 0 then
         if not self.grounded then
@@ -1311,13 +1418,14 @@ local hud
 
 local modeId = "normal" -- mode de jeu choisi a l'accueil
 
-local function newSim()
+-- id : mode de jeu ; l'accueil et le film sont toujours sur la piste normale
+local function newSim(id)
     local rng = Random.new()
-    return Sim.new(Config.mode(modeId), {
+    return Sim.new(Config.mode(id or "normal"), {
         rng = function()
             return rng:NextNumber() * 0.999999 -- toujours < 1
         end,
-        boards = state.Boards,
+        boards = math.max(1, state.Boards), -- un skate offert par course quand il n'en reste plus
     })
 end
 
@@ -1394,13 +1502,16 @@ local function setState(data)
     end
 end
 
+local camHeight, camX = 0, 0
+
 local function begin()
-    sim = newSim()
+    sim = newSim(modeId)
     sim.started = true
     world:reset(sim)
+    camHeight, camX = sim.y, 0
     mode = "run"
     hud:show("run")
-    hud:say("Évite les pièces !", 2.5)
+    hud:say(if sim.cfg.LAVA then "Le sol, c'est de la lave !" else "Évite les pièces !", 2.5)
     remotes.StartRun:FireServer(modeId)
 end
 
@@ -1482,7 +1593,7 @@ end
 
 local function useBoard()
     if mode == "run" and sim:useBoard() then
-        state.Boards -= 1
+        state.Boards = math.max(0, state.Boards - 1)
         remotes.UseBoard:FireServer()
     end
 end
@@ -1715,6 +1826,9 @@ local function handle(event)
         hud:say("Oups !")
     elseif kind == "crash" then
         hud:say("Aïe !") -- perdu : silence, c'est voulu
+        if sim.deathReason == "lava" then
+            runner:effect("lava")
+        end
         local crashed = sim
         task.delay(1.1, function()
             if sim == crashed and mode == "run" then
@@ -1725,7 +1839,6 @@ local function handle(event)
 end
 
 -- ===== Camera et boucle principale =====
-local camHeight, camX = 0, 0
 
 local function updateCamera(dt)
     local camera = workspace.CurrentCamera
@@ -3053,7 +3166,7 @@ function Hud.new(playerGui, config, actions)
         local size = self.gui.AbsoluteSize
         self.base = math.clamp(math.min(size.X / 560, size.Y / 610), 0.5, 1.4)
         for _, item in self.scales do
-            item.scale.Scale = self.base * item.pop
+            item.scale.Scale = self.base * item.pop * item.fit
         end
         self:placeMenu(size.Y > size.X, size)
     end
@@ -3065,7 +3178,7 @@ end
 
 -- Adapte un bloc a l'ecran ; renvoie aussi son "rebond" (voir animate)
 function Hud:scaled(f)
-    local item = { scale = make("UIScale", {}, f), pop = 1, speed = 0 }
+    local item = { scale = make("UIScale", {}, f), pop = 1, speed = 0, fit = 1 }
     table.insert(self.scales, item)
     return f, item
 end
@@ -3089,7 +3202,7 @@ function Hud:animate(dt)
             if math.abs(item.pop - 1) < 0.002 and math.abs(item.speed) < 0.02 then
                 item.pop, item.speed = 1, 0
             end
-            item.scale.Scale = self.base * item.pop
+            item.scale.Scale = self.base * item.pop * item.fit
         end
     end
 end
@@ -3206,7 +3319,7 @@ function Hud:buildMenu()
     shade(0, { NumberSequenceKeypoint.new(0, 0.25), NumberSequenceKeypoint.new(0.5, 1), NumberSequenceKeypoint.new(1, 1) })
     shade(90, { NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.55, 1), NumberSequenceKeypoint.new(1, 0.15) })
 
-    self.modeList = self:scaled(frame(root, UDim2.fromOffset(440, 260), UDim2.new()))
+    self.modeList, self.modeScale = self:scaled(frame(root, UDim2.fromOffset(440, 110 + 52 * (#self.cfg.MODES - 1)), UDim2.new()))
     self.modes = {}
     for i, mode in self.cfg.MODES do
         self.modes[i] = plain(self.modeList, mode.Name, 34, UDim2.fromOffset(440, 52), UDim2.new(), SOFT, false, nil, function()
@@ -3284,6 +3397,8 @@ end
 -- Telephone droit : liste en bas, grand bouton sur toute la largeur. Sinon : liste a gauche, bouton a droite.
 function Hud:placeMenu(tall, size)
     local k = self.base
+    self.modeScale.fit = if tall then 0.84 else 1 -- telephone droit : la liste reste sous le personnage
+    self.modeScale.scale.Scale = k * self.modeScale.pop * self.modeScale.fit
     local edge = if tall then 24 else math.max(30, size.X * 0.055)
     local function put(f, x, y, ax, ay)
         f.AnchorPoint, f.Position = Vector2.new(ax, ay), UDim2.new(ax, x, if ay == 0.5 then 0.5 else 1, y)
@@ -3684,7 +3799,7 @@ end
 
 function Hud:showOver(sim)
     local hundredths = math.floor(sim.clean * 100)
-    self.overTitle.Text = "Aïe !"
+    self.overTitle.Text = if sim.deathReason == "lava" then "Dans la lave !" else "Aïe !"
     self.overScore.Text = self.cfg.formatTime(hundredths)
     self.overInfo.Text = "+" .. Hud.format(hundredths * self.cfg.COINS_PER_SECOND // 100)
     self.overRecord.Text = ""
@@ -5352,6 +5467,8 @@ end
 function Runner:effect(kind)
     if kind == "coin" then
         self.sparks:Emit(30)
+    elseif kind == "lava" then
+        self.sparks:Emit(45)
     elseif kind == "land" then
         self.dust:Emit(8)
     end
@@ -5427,7 +5544,8 @@ function Runner:update(dt, sim, worldZ, mode, yaw)
     end
 
     -- sur le skate, tout suit la pente du sol
-    local ground = CFrame.new(sim.viewX, sim.viewY, worldZ) * CFrame.Angles(if boarding then moves.slope else 0, 0, 0)
+    local sunk = if sim.deathReason == "lava" then math.min(4, (self.fallen or 0) * 5) else 0 -- il s'enfonce dans la lave
+    local ground = CFrame.new(sim.viewX, sim.viewY - sunk, worldZ) * CFrame.Angles(if boarding then moves.slope else 0, 0, 0)
     local lift = if boarding then (DECK + 0.08) * K else 0
     self.fx.CFrame = CFrame.new(sim.viewX, sim.viewY + (if sim.grounded then 0.8 else 2), worldZ)
     local base = ground * CFrame.new(0, lift, 0) * CFrame.Angles(0, -moves.lean, -moves.lean * 0.6)
@@ -5724,16 +5842,31 @@ function World.new(config, sim, isLite, progress)
         progress(i / CHUNKS)
         task.wait() -- laisse respirer l'ecran de chargement
     end
+    -- mode Sol en lave : une dalle par morceau de rue, et des braises
+    self.lava = Instance.new("Folder")
+    self.lavaSlabs = {}
+    for i = 1, CHUNKS do
+        local slab = detail(self.lava, Vector3.new(62, 1, CHUNK), at(0, -50, 0), C(255, 110, 30), M.CrackedLava)
+        local embers = Instance.new("ParticleEmitter")
+        embers.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+        embers.Color = ColorSequence.new(C(255, 210, 110), C(255, 70, 10))
+        embers.Size, embers.Transparency = NumberSequence.new(0.7, 0.1), NumberSequence.new(0, 1)
+        embers.Lifetime, embers.Speed = NumberRange.new(2, 4), NumberRange.new(4, 9)
+        embers.Rate, embers.LightEmission = if isLite then 8 else 22, 1
+        embers.SpreadAngle = Vector2.new(25, 25)
+        embers.Parent = slab
+        self.lavaSlabs[i] = slab
+    end
     self.lobby = Lobby.new(function(cars, color)
         return self:buildTrain(cars, color)
     end)
     return self
 end
 
--- lumiere : { course, accueil }
+-- lumiere : { course, accueil, course dans la lave }
 local LIGHTS = {
-    ClockTime = { 16.3, 0 }, Brightness = { 3, 1.2 },
-    Ambient = { C(112, 102, 122), C(96, 84, 150) }, OutdoorAmbient = { C(176, 160, 176), C(104, 90, 164) },
+    ClockTime = { 16.3, 0, 17.2 }, Brightness = { 3, 1.2, 2.2 },
+    Ambient = { C(112, 102, 122), C(96, 84, 150), C(150, 84, 66) }, OutdoorAmbient = { C(176, 160, 176), C(104, 90, 164), C(206, 116, 84) },
 }
 
 function World:setupLighting()
@@ -6288,18 +6421,21 @@ end
 
 -- Accueil (ville de nuit) ou course (ville au coucher du soleil)
 function World:showLobby(on)
-    if self.night == on then
+    local hot = self.sim.cfg.LAVA == true and not on
+    if self.night == on and self.hot == hot then
         return
     end
-    self.night = on
+    self.night, self.hot = on, hot
+    self.lava.Parent = if hot then self.city else nil
     self.city.Parent = if on then nil else self.folder
     self.lobby:show(if on then self.folder else nil)
     for name, pair in LIGHTS do
-        Lighting[name] = pair[if on then 2 else 1]
+        Lighting[name] = pair[if on then 2 elseif hot then 3 else 1]
     end
     self.air.Density, self.air.Haze, self.air.Glare = if on then 0 else 0.34, if on then 0 else 2, if on then 0 else 0.5
     self.bloom.Intensity, self.bloom.Threshold = if on then 1 else 0.7, if on then 1 else 1.3
-    self.tint.TintColor = if on then C(255, 255, 255) else C(255, 244, 238)
+    self.air.Color, self.air.Decay = if hot then C(255, 130, 70) else C(255, 196, 160), if hot then C(190, 50, 20) else C(200, 104, 120)
+    self.tint.TintColor = if on then C(255, 255, 255) elseif hot then C(255, 228, 210) else C(255, 244, 238)
     if self.clouds then
         self.clouds.Enabled = not on
     end
@@ -6324,6 +6460,7 @@ function World:update(dt)
         if chunk.index ~= i or rebased then
             chunk.index = i
             chunk.model:PivotTo(CFrame.new(0, 0, self:toWorld(i * CHUNK)))
+            self.lavaSlabs[i % CHUNKS + 1].CFrame = CFrame.new(0, self.cfg.LAVA_LEVEL - 0.5, self:toWorld((i + 0.5) * CHUNK))
         end
     end
 

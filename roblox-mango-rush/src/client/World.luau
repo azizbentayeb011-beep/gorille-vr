@@ -139,16 +139,31 @@ function World.new(config, sim, isLite, progress)
         progress(i / CHUNKS)
         task.wait() -- laisse respirer l'ecran de chargement
     end
+    -- mode Sol en lave : une dalle par morceau de rue, et des braises
+    self.lava = Instance.new("Folder")
+    self.lavaSlabs = {}
+    for i = 1, CHUNKS do
+        local slab = detail(self.lava, Vector3.new(62, 1, CHUNK), at(0, -50, 0), C(255, 110, 30), M.CrackedLava)
+        local embers = Instance.new("ParticleEmitter")
+        embers.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+        embers.Color = ColorSequence.new(C(255, 210, 110), C(255, 70, 10))
+        embers.Size, embers.Transparency = NumberSequence.new(0.7, 0.1), NumberSequence.new(0, 1)
+        embers.Lifetime, embers.Speed = NumberRange.new(2, 4), NumberRange.new(4, 9)
+        embers.Rate, embers.LightEmission = if isLite then 8 else 22, 1
+        embers.SpreadAngle = Vector2.new(25, 25)
+        embers.Parent = slab
+        self.lavaSlabs[i] = slab
+    end
     self.lobby = Lobby.new(function(cars, color)
         return self:buildTrain(cars, color)
     end)
     return self
 end
 
--- lumiere : { course, accueil }
+-- lumiere : { course, accueil, course dans la lave }
 local LIGHTS = {
-    ClockTime = { 16.3, 0 }, Brightness = { 3, 1.2 },
-    Ambient = { C(112, 102, 122), C(96, 84, 150) }, OutdoorAmbient = { C(176, 160, 176), C(104, 90, 164) },
+    ClockTime = { 16.3, 0, 17.2 }, Brightness = { 3, 1.2, 2.2 },
+    Ambient = { C(112, 102, 122), C(96, 84, 150), C(150, 84, 66) }, OutdoorAmbient = { C(176, 160, 176), C(104, 90, 164), C(206, 116, 84) },
 }
 
 function World:setupLighting()
@@ -703,18 +718,21 @@ end
 
 -- Accueil (ville de nuit) ou course (ville au coucher du soleil)
 function World:showLobby(on)
-    if self.night == on then
+    local hot = self.sim.cfg.LAVA == true and not on
+    if self.night == on and self.hot == hot then
         return
     end
-    self.night = on
+    self.night, self.hot = on, hot
+    self.lava.Parent = if hot then self.city else nil
     self.city.Parent = if on then nil else self.folder
     self.lobby:show(if on then self.folder else nil)
     for name, pair in LIGHTS do
-        Lighting[name] = pair[if on then 2 else 1]
+        Lighting[name] = pair[if on then 2 elseif hot then 3 else 1]
     end
     self.air.Density, self.air.Haze, self.air.Glare = if on then 0 else 0.34, if on then 0 else 2, if on then 0 else 0.5
     self.bloom.Intensity, self.bloom.Threshold = if on then 1 else 0.7, if on then 1 else 1.3
-    self.tint.TintColor = if on then C(255, 255, 255) else C(255, 244, 238)
+    self.air.Color, self.air.Decay = if hot then C(255, 130, 70) else C(255, 196, 160), if hot then C(190, 50, 20) else C(200, 104, 120)
+    self.tint.TintColor = if on then C(255, 255, 255) elseif hot then C(255, 228, 210) else C(255, 244, 238)
     if self.clouds then
         self.clouds.Enabled = not on
     end
@@ -739,6 +757,7 @@ function World:update(dt)
         if chunk.index ~= i or rebased then
             chunk.index = i
             chunk.model:PivotTo(CFrame.new(0, 0, self:toWorld(i * CHUNK)))
+            self.lavaSlabs[i % CHUNKS + 1].CFrame = CFrame.new(0, self.cfg.LAVA_LEVEL - 0.5, self:toWorld((i + 0.5) * CHUNK))
         end
     end
 

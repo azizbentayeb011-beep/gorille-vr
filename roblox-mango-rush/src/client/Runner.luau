@@ -122,6 +122,8 @@ end
 function Runner:effect(kind)
     if kind == "coin" then
         self.sparks:Emit(30)
+    elseif kind == "lava" then
+        self.sparks:Emit(45)
     elseif kind == "land" then
         self.dust:Emit(8)
     end
@@ -197,7 +199,8 @@ function Runner:update(dt, sim, worldZ, mode, yaw)
     end
 
     -- sur le skate, tout suit la pente du sol
-    local ground = CFrame.new(sim.viewX, sim.viewY, worldZ) * CFrame.Angles(if boarding then moves.slope else 0, 0, 0)
+    local sunk = if sim.deathReason == "lava" then math.min(4, (self.fallen or 0) * 5) else 0 -- il s'enfonce dans la lave
+    local ground = CFrame.new(sim.viewX, sim.viewY - sunk, worldZ) * CFrame.Angles(if boarding then moves.slope else 0, 0, 0)
     local lift = if boarding then (DECK + 0.08) * K else 0
     self.fx.CFrame = CFrame.new(sim.viewX, sim.viewY + (if sim.grounded then 0.8 else 2), worldZ)
     local base = ground * CFrame.new(0, lift, 0) * CFrame.Angles(0, -moves.lean, -moves.lean * 0.6)
