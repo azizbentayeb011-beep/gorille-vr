@@ -47,15 +47,17 @@ local function printed(pattern)
 end
 
 -- ===== Skins =====
--- un adolescent streetwear : sweat oversize, cargo, grosses baskets,
--- capuche, casque, masque et meche. Tous les skins ont la meme forme.
+-- un gamin de dessin anime : grosse tete ronde, grands yeux, petites jambes,
+-- sweat oversize, grosses baskets, capuche et casque. Tous les skins ont la meme forme.
 local BASE = {
-    scale = 0.72, girth = 1.26, shoulders = 1.1, headSize = 1.24, young = true, hood = true, cargo = true,
-    topWide = 1.14, pantsWide = 1.08, shoeSize = 1.28,
-    skin = C(208, 156, 124), hair = C(40, 28, 22), eyes = C(84, 58, 38),
+    cartoon = true, handSize = 1.35,
+    -- longueur des membres par rapport a un adulte (voir Human)
+    long = { spine = 0.82, arm = 0.84, fore = 0.84, thigh = 0.74, shin = 0.74 },
+    scale = 0.72, girth = 1.2, shoulders = 1.1, headSize = 1.85, young = true, hood = true, cargo = true,
+    topWide = 1.14, pantsWide = 1.08, shoeSize = 1.45,
+    skin = C(208, 156, 124), hair = C(40, 28, 22), eyes = C(112, 66, 30),
     -- tenue full noir : seuls de petits ecarts de noir dessinent les details
     top = C(24, 24, 28), topDark = C(13, 13, 16), yoke = C(15, 15, 18), accent = C(58, 59, 67),
-    fringe = C(206, 210, 222), mask = C(20, 20, 24),
     metal = C(62, 64, 72), cord = C(50, 51, 58),
     pants = C(20, 20, 24), pantsWorn = C(34, 35, 40),
     shoe = C(22, 22, 25), sole = C(40, 41, 47),
@@ -69,30 +71,30 @@ Looks.skins = {
     ninja = BASE,
     street = skin({
         top = C(176, 22, 30), topDark = C(26, 26, 30), yoke = C(24, 24, 28), accent = C(236, 236, 240),
-        fringe = C(44, 32, 28), metal = C(200, 30, 38), cord = C(236, 236, 240),
+        metal = C(200, 30, 38), cord = C(236, 236, 240),
         shoe = C(176, 22, 30), sole = C(238, 238, 242),
     }),
     casual = skin({
         top = C(176, 179, 186), topDark = C(132, 135, 143), yoke = C(228, 229, 234), accent = C(36, 110, 214),
-        fringe = C(120, 74, 38), hair = C(92, 56, 30), mask = C(36, 110, 214), metal = C(230, 232, 238), cord = C(240, 240, 244),
+        hair = C(92, 56, 30), metal = C(230, 232, 238), cord = C(240, 240, 244),
         pants = C(48, 70, 114), pantsWorn = C(112, 140, 186), shoe = C(234, 235, 240), sole = C(200, 202, 208),
     }),
     soldat = skin({
         top = C(128, 128, 128), topDark = C(96, 96, 96), yoke = C(112, 112, 112), accent = C(170, 132, 72),
-        fringe = C(64, 44, 30), mask = C(44, 48, 32), metal = C(92, 98, 62), cord = C(170, 132, 72),
+        metal = C(92, 98, 62), cord = C(170, 132, 72),
         pants = C(122, 122, 122), pantsWorn = C(140, 140, 140), shoe = C(104, 80, 50), sole = C(44, 38, 30),
         paint = printed(camo),
     }),
     ["galaxie-skin"] = skin({
         top = C(128, 128, 128), topDark = C(84, 84, 84), yoke = C(100, 100, 100), accent = C(70, 220, 255),
-        fringe = C(196, 96, 255), mask = C(44, 22, 104), metal = C(232, 70, 190), cord = C(70, 220, 255),
-        pants = C(104, 104, 104), pantsWorn = C(128, 128, 128), shoe = C(60, 30, 150), sole = C(70, 220, 255),
+        metal = C(232, 70, 190), cord = C(70, 220, 255),
+        pants = C(104, 104, 104), pantsWorn = C(128, 128, 128), shoe = C(60, 30, 150), sole = C(70, 220, 255), hair = C(120, 50, 190),
         paint = printed(galaxy),
     }),
     ["or"] = skin({
         skin = C(232, 176, 70), hair = C(190, 130, 30), eyes = C(120, 70, 10),
         top = C(246, 190, 62), topDark = C(186, 126, 26), yoke = C(214, 152, 38), accent = C(255, 232, 150),
-        fringe = C(255, 226, 130), mask = C(206, 144, 34), metal = C(255, 232, 150), cord = C(255, 232, 150),
+        metal = C(255, 232, 150), cord = C(255, 232, 150),
         pants = C(226, 166, 46), pantsWorn = C(255, 214, 104), shoe = C(246, 190, 62), sole = C(255, 232, 150),
         material = Enum.Material.Metal,
     }),

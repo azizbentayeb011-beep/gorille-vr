@@ -52,6 +52,21 @@ end
 
 Human.meshPart = meshPart
 
+-- Raccourcit un morceau (enfant) : k = longueur par rapport a un adulte
+local function shorten(piece, k)
+    for i, v in piece.verts do
+        piece.verts[i] = Vector3.new(v.X, v.Y * k, v.Z)
+        local n = piece.normals[i]
+        piece.normals[i] = Vector3.new(n.X, n.Y / k, n.Z).Unit
+    end
+    for _, b in piece.blobs do
+        b.size = Vector3.new(b.size.X, b.size.Y * k, b.size.Z)
+        b.cf = b.cf.Rotation + Vector3.new(b.cf.X, b.cf.Y * k, b.cf.Z)
+    end
+end
+
+local ADULT = { spine = 1, arm = 1, fore = 1, thigh = 1, shin = 1 }
+
 -- look : voir Body.build
 function Human.new(look, parent)
     local self = setmetatable({}, Human)
@@ -63,6 +78,7 @@ function Human.new(look, parent)
     self.girth = (look.girth or 1) * (look.shoulders or 1)
     self.sole = 0.31
     self.scale = look.scale or 1
+    self.long = look.long or ADULT
     self.body, self.cape = {}, {}
     self.version = { body = 0, cape = 0 }
     self.bands, self.wind, self.gust = table.create(Body.CAPE_BANDS, 0.15), 0, 0
@@ -84,6 +100,10 @@ function Human:swap(slot, makePieces, scaleOf, after)
         local useMesh = true
         for _, piece in makePieces() do
             local size = scaleOf(piece)
+            local long = self.long[(piece.bone:gsub("[LR]$", ""))]
+            if long and long ~= 1 then
+                shorten(piece, long)
+            end
             local p, offset
             if useMesh then
                 p, offset = meshPart(piece, size)
@@ -140,6 +160,9 @@ function Human:setLook(look)
         return if piece.bone == "head" then headScale else self.scale
     end, function(add)
         -- yeux
+        if look.cartoon then
+            return -- deja dans le visage (voir Body.buildFace)
+        end
         for side = -1, 1, 2 do
             for _, eye in {
                 { 0.09, -0.262, Color3.fromRGB(232, 228, 222) },
@@ -265,7 +288,7 @@ end
 
 -- base : point au sol sous le personnage. float : 0 = pieds poses, 1 = bassin libre (saut)
 function Human:place(base, fixedHeight, float)
-    local p, b, g = self.pose, {}, self.girth
+    local p, b, g, long = self.pose, {}, self.girth, self.long
     if not p.pitch then
         return
     end
@@ -273,8 +296,8 @@ function Human:place(base, fixedHeight, float)
         b.root = CFrame.new(0, height, 0) * CFrame.Angles(0, p.yaw, 0) * CFrame.Angles(p.pitch, 0, p.roll)
         for side, s in { L = -1, R = 1 } do
             b["thigh" .. side] = b.root * CFrame.new(s * 0.27 * g, -0.12, 0) * CFrame.Angles(0, 0, s * p.apart) * CFrame.Angles(p["hip" .. side], 0, 0)
-            b["shin" .. side] = b["thigh" .. side] * CFrame.new(0, -1.36, 0) * CFrame.Angles(-p["knee" .. side], 0, 0)
-            b["foot" .. side] = b["shin" .. side] * CFrame.new(0, -1.25, 0) * CFrame.Angles(p["ankle" .. side], 0, -s * p.apart)
+            b["shin" .. side] = b["thigh" .. side] * CFrame.new(0, -1.36 * long.thigh, 0) * CFrame.Angles(-p["knee" .. side], 0, 0)
+            b["foot" .. side] = b["shin" .. side] * CFrame.new(0, -1.25 * long.shin, 0) * CFrame.Angles(p["ankle" .. side], 0, -s * p.apart)
         end
     end
     solve(0)
@@ -287,31 +310,31 @@ function Human:place(base, fixedHeight, float)
             end
         end
         height = p.up - lowest
-        height += (2.75 - height) * (float or 0)
+        height += (0.14 + 1.36 * long.thigh + 1.25 * long.shin - height) * (float or 0)
     end
     solve(height)
     b.spine = b.root * CFrame.new(0, 0.28, 0) * CFrame.Angles(p.spine, p.twist, p.bend)
     b.head = b.spine * CFrame.new(0, 2.08, -0.02) * CFrame.Angles(p.nod, p.look, 0)
     for side, s in { L = -1, R = 1 } do
-        b["arm" .. side] = b.spine * CFrame.new(s * 0.66 * g, 1.27, 0.02) * CFrame.Angles(0, 0, s * p["out" .. side]) * CFrame.Angles(p["arm" .. side], 0, 0)
-        b["fore" .. side] = b["arm" .. side] * CFrame.new(0, -0.98, 0) * CFrame.Angles(p["elbow" .. side], 0, 0)
-        b["hand" .. side] = b["fore" .. side] * CFrame.new(0, -0.95, 0)
+        b["arm" .. side] = b.spine * CFrame.new(s * 0.66 * g, 1.27 * long.spine, 0.02) * CFrame.Angles(0, 0, s * p["out" .. side]) * CFrame.Angles(p["arm" .. side], 0, 0)
+        b["fore" .. side] = b["arm" .. side] * CFrame.new(0, -0.98 * long.arm, 0) * CFrame.Angles(p["elbow" .. side], 0, 0)
+        b["hand" .. side] = b["fore" .. side] * CFrame.new(0, -0.95 * long.fore, 0)
     end
     if #self.cape > 0 then
         -- la cape pend des epaules, contre le dos au moins, et jamais sous le sol
-        local long = Body.CAPE_LENGTH / #self.bands
-        local at = (b.spine * CFrame.new(0, 1.42, 0.7)).Position
+        local band = Body.CAPE_LENGTH / #self.bands
+        local at = (b.spine * CFrame.new(0, 1.42 * long.spine, 0.7)).Position
         local back = -(p.pitch + p.spine) + 0.04
         local facing = (p.yaw + p.twist) * (1 - 0.75 * math.min(1, self.wind)) -- le vent la ramene dans l'axe
         for i, angle in self.bands do
             local f = i / #self.bands
             angle = math.max(angle, back * (1 - 0.4 * f))
-            local room = (at.Y - 0.1) / long
+            local room = (at.Y - 0.1) / band
             if room < 1 then
                 angle = math.max(angle, math.acos(math.clamp(room, -0.5, 1)))
             end
             b["cape" .. i] = CFrame.new(at) * CFrame.Angles(0, facing, 0) * CFrame.Angles(-angle, 0, 0)
-            at = (b["cape" .. i] * CFrame.new(0, -long, 0)).Position
+            at = (b["cape" .. i] * CFrame.new(0, -band, 0)).Position
         end
     end
     -- le squelette est calcule a taille adulte, puis reduit

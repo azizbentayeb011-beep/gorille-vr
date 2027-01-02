@@ -10,7 +10,7 @@ local V, C = Vector3.new, Color3.fromRGB
 local TAU = math.pi * 2
 
 -- reglages du personnage en cours de construction (voir Body.build)
-local girth, young = 1, false
+local girth, young, cartoon = 1, false, false
 
 local function smooth(a, b, x)
     local t = math.clamp((x - a) / (b - a), 0, 1)
@@ -174,6 +174,15 @@ end
 
 -- ===== Tete =====
 local function headPoint(d)
+    if cartoon then -- tete ronde d'enfant : grosses joues, petit nez en bouton
+        local low = math.max(0, -d.Y)
+        local x = d.X * 0.335 * (1 + 0.07 * bump(d.Y + 0.4, 0, 0.4, 1) - 0.12 * low ^ 3)
+        local z = d.Z * 0.34
+        if d.Z < 0 then
+            z -= 0.05 * bump(x, d.Y * 0.37 + 0.075, 0.034, 0.03)
+        end
+        return V(x, d.Y * 0.37, z)
+    end
     local x, y, z = d.X * 0.285, d.Y * 0.385, d.Z * 0.345
     if y < 0 then -- machoire
         local t = -y / 0.385
@@ -230,6 +239,12 @@ local function buildHead(look)
     sphereGrid(head, 56, 64, function(d)
         local p = headPoint(d)
         local color = skin
+        if cartoon then
+            if d.Z < 0 then -- joues roses
+                color = color:Lerp(C(240, 112, 100), 0.5 * bump(math.abs(p.X) - 0.2, p.Y + 0.115, 0.06, 0.045))
+            end
+            return p, color
+        end
         if d.Z < 0 then
             local ax = math.abs(p.X)
             local lips = math.max(bump(p.X, p.Y + 0.17, 0.085, 0.014), bump(p.X, p.Y + 0.204, 0.07, 0.015))
@@ -250,11 +265,14 @@ local function buildHead(look)
     for side = -1, 1, 2 do
         -- oreilles
         loft(head, { { 0.085, 0.02, 0.04 }, { 0.03, 0.03, 0.06 }, { -0.04, 0.026, 0.045 }, { -0.085, 0.018, 0.022 } }, {
-            fixed = true, seg = 12, sub = 3, cf = CFrame.new(side * 0.29, 0, 0.03) * CFrame.Angles(0.15, side * 0.35, 0),
+            fixed = true, seg = 12, sub = 3, cf = CFrame.new(side * (if cartoon then 0.33 else 0.29), 0, 0.03) * CFrame.Angles(0.15, side * 0.35, 0),
             color = function(_, a)
                 return shade(skin:Lerp(C(190, 96, 80), 0.25), if math.cos(a) * side > 0.3 then 0.85 else 1)
             end,
         })
+        if cartoon then
+            continue -- yeux et sourcils : voir buildFace
+        end
         -- sourcils et paupieres
         loft(head, { { 0.062, 0.006, 0.006, 0, 0.022 }, { 0.02, 0.012, 0.01 }, { -0.05, 0.013, 0.01, 0, 0.004 } }, {
             fixed = true, seg = 8, sub = 4, cf = CFrame.new(side * 0.108, 0.1, -0.322) * CFrame.Angles(0, 0, -side * (math.pi / 2 - 0.12)),
@@ -270,6 +288,80 @@ local function buildHead(look)
         })
     end
     return head
+end
+
+-- Visage de dessin anime : grands yeux brillants, sourcils, sourire
+local function buildFace(look)
+    local face = newMesh("Face", "head", Enum.Material.SmoothPlastic)
+    -- point du visage a la position x, y, un peu devant la peau
+    local function front(x, y, out)
+        return V(x, y, -0.34 * math.sqrt(math.max(0.05, 1 - (x / 0.345) ^ 2 - (y / 0.37) ^ 2)) - out)
+    end
+    local function oval(x, y, rx, ry, out, color, sink)
+        sink = sink or 0.003
+        local first = #face.verts + 1
+        local rows, seg = 5, 24
+        for r = 0, rows - 1 do
+            local k = math.max(r / (rows - 1), 0.02)
+            for s = 0, seg - 1 do
+                local a = s / seg * TAU
+                -- bombe : le centre ressort, le bord rentre dans la peau
+                table.insert(face.verts, front(x + math.cos(a) * rx * k, y + math.sin(a) * ry * k, out - sink * k ^ 4))
+                table.insert(face.colors, color)
+            end
+        end
+        for r = 0, rows - 2 do
+            for s = 0, seg - 1 do
+                local a, b = first + r * seg + s, first + r * seg + (s + 1) % seg
+                table.insert(face.tris, { a, b + seg, b })
+                table.insert(face.tris, { a, a + seg, b + seg })
+            end
+        end
+        table.insert(face.blobs, { cf = CFrame.new(front(x, y, out - 0.01)), size = V(rx * 2, ry * 2, 0.03), color = color })
+    end
+    for side = -1, 1, 2 do
+        local x = side * 0.118
+        oval(x, 0.012, 0.088, 0.112, 0.014, C(24, 18, 20), 0.02) -- contour
+        oval(x, 0.006, 0.078, 0.1, 0.02, C(252, 252, 250))
+        oval(x - side * 0.012, 0, 0.056, 0.076, 0.026, look.eyes)
+        oval(x - side * 0.012, -0.002, 0.036, 0.052, 0.031, C(12, 10, 14))
+        oval(x - side * 0.012 + 0.02, 0.032, 0.02, 0.024, 0.036, C(255, 255, 255)) -- reflets
+        oval(x - side * 0.012 - 0.018, -0.036, 0.01, 0.012, 0.036, C(255, 255, 255))
+        -- sourcil epais, un peu leve
+        local first, steps, seg = #face.verts + 1, 9, 8
+        for i = 0, steps - 1 do
+            local t = i / (steps - 1)
+            local p = front(side * (0.05 + 0.13 * t), 0.145 + 0.03 * math.sin(t * math.pi) - 0.008 * t, 0.012)
+            local thick = 0.017 * math.sin(math.pi * (0.12 + 0.76 * t))
+            for s = 0, seg - 1 do
+                local a = s / seg * TAU * side
+                table.insert(face.verts, p + V(0, math.cos(a) * thick, math.sin(a) * thick))
+                table.insert(face.colors, look.hair)
+            end
+        end
+        stitch(face, first, steps, seg)
+    end
+    -- sourire ouvert : dents en haut, langue en bas
+    local first, rows, columns = #face.verts + 1, 9, 17
+    for r = 0, rows - 1 do
+        for c = 0, columns - 1 do
+            local t, u = r / (rows - 1), c / (columns - 1) * 2 - 1
+            local top = -0.158 + 0.034 * u * u
+            local p = front(u * 0.098, top - 0.082 * t * math.sqrt(1 - u * u * 0.999), 0.01)
+            table.insert(face.verts, p)
+            local color = if t < 0.3 then C(250, 250, 248) elseif t > 0.7 and math.abs(u) < 0.6 then C(236, 104, 112) else C(92, 22, 30)
+            table.insert(face.colors, color)
+        end
+    end
+    for r = 0, rows - 2 do
+        for c = 0, columns - 2 do
+            local a = first + r * columns + c
+            table.insert(face.tris, { a, a + 1, a + columns + 1 })
+            table.insert(face.tris, { a, a + columns + 1, a + columns })
+        end
+    end
+    table.insert(face.blobs, { cf = CFrame.new(front(0, -0.19, 0)), size = V(0.17, 0.06, 0.03), color = C(92, 22, 30) })
+    return face
 end
 
 local function buildHair(look)
@@ -303,12 +395,12 @@ local function buildHood(look)
     sphereGrid(hood, 56, 72, function(d)
         local p = headPoint(d)
         local x, y = d.X * 0.285, d.Y * 0.385
-        local e = (x / 0.225) ^ 2 + ((y + 0.035) / 0.315) ^ 2
+        local e = (x / (if cartoon then 0.245 else 0.225)) ^ 2 + ((y + 0.035) / 0.315) ^ 2
         local front = smooth(-0.05, 0.3, -d.Z)
         local open = smooth(1.2, 0.95, e) * front
         local rim = math.exp(-((e - 1.4) / 0.3) ^ 2) * front
         local fold = math.noise(d.X * 3, d.Y * 5, d.Z * 3 + 7) + 0.5 * math.noise(d.X * 8, d.Y * 9, d.Z * 8)
-        local out = V(d.X * 0.395, d.Y * (if d.Y > 0 then 0.5 else 0.52), d.Z * (if d.Z < 0 then 0.4 else 0.47)) * (1 + 0.05 * fold)
+        local out = V(d.X * (if cartoon then 0.44 else 0.395), d.Y * (if d.Y > 0 then 0.5 else 0.52), d.Z * (if d.Z < 0 then 0.4 else 0.47)) * (1 + 0.05 * fold)
         -- le haut retombe un peu vers l'arriere, le bord forme un ourlet
         out += V(0, 0, 0.05 * smooth(0.2, 1, d.Y)) + d * 0.03 * rim
         local color = shade(look.top, (1 + 0.14 * fold) * (1 - 0.25 * math.exp(-((e - 1.75) / 0.12) ^ 2) * front))
@@ -326,51 +418,17 @@ local function buildHood(look)
     return hood
 end
 
--- Meche qui depasse de la capuche, balayee sur le cote
-local function buildFringe(look)
-    local fringe = newMesh("Fringe", "head", Enum.Material.Fabric)
-    for i = -4, 4 do
-        local x = i * 0.046
-        local long = 0.2 + 0.05 * math.sin(i * 2.3) + 0.014 * i
-        local sweep = 0.07 + 0.012 * math.cos(i * 1.7)
-        local curve = 0.9 * x * x -- suit la rondeur du front
-        loft(fringe, {
-            { 0.34, 0.036, 0.03, x, -0.3 + curve },
-            { 0.34 - long * 0.35, 0.046, 0.034, x + sweep * 0.25, -0.385 + curve },
-            { 0.34 - long * 0.75, 0.034, 0.024, x + sweep * 0.65, -0.4 + curve },
-            { 0.34 - long * 1.12, 0.006, 0.006, x + sweep * 1.15, -0.375 + curve },
-        }, { fixed = true, seg = 10, sub = 4, color = function(t, a)
-            return shade(look.fringe, (0.72 + 0.34 * t) * (1 + 0.1 * math.sin(a * 3 + i)))
-        end })
-    end
-    return fringe
-end
-
--- Masque noir sur le nez et la bouche
-local function buildMask(look)
-    local mask = newMesh("Mask", "head", Enum.Material.Fabric)
-    sphereGrid(mask, 48, 64, function(d)
-        local p = headPoint(d)
-        local line = -0.065 + 0.05 * math.exp(-(p.X / 0.07) ^ 2)
-        local on = smooth(line + 0.012, line - 0.012, p.Y) * smooth(0.1, -0.02, d.Z)
-        local pleat = math.sin((p.Y + 0.35) * 75) * smooth(0.2, 0.1, math.abs(p.X))
-        local hem = math.exp(-((p.Y - line + 0.022) / 0.012) ^ 2)
-        return p * (0.8 + 0.2 * on) + d * (0.026 + 0.003 * pleat) * on, shade(look.mask, 1 + 0.12 * pleat + 0.7 * hem)
-    end)
-    table.insert(mask.blobs, { cf = CFrame.new(0, -0.18, -0.12), size = V(0.47, 0.36, 0.52), color = look.mask })
-    return mask
-end
-
 -- Casque audio porte par-dessus la capuche
 local function buildHeadphones(look)
     local set = newMesh("Headphones", "head", Enum.Material.SmoothPlastic)
     local first, rows, seg = #set.verts + 1, 25, 12
+    local wide = if cartoon then 0.48 else 0.44
     for i = 0, rows - 1 do
         local a = math.pi * i / (rows - 1)
         local out = V(math.cos(a), math.sin(a), 0)
         for s = 0, seg - 1 do
             local b = s / seg * TAU
-            local p = V(out.X * 0.44, out.Y * 0.56, 0.02) + out * (math.cos(b) * 0.032) + V(0, 0, math.sin(b) * 0.085)
+            local p = V(out.X * wide, out.Y * 0.56, 0.02) + out * (math.cos(b) * 0.032) + V(0, 0, math.sin(b) * 0.085)
             table.insert(set.verts, p)
             table.insert(set.colors, if math.abs(math.sin(b)) < 0.35 then look.accent else C(30, 31, 36))
         end
@@ -381,7 +439,7 @@ local function buildHeadphones(look)
     stitch(set, first, rows, seg)
     for side = -1, 1, 2 do
         loft(set, { { 0.06, 0.17, 0.2 }, { 0.03, 0.2, 0.23 }, { -0.05, 0.2, 0.23 }, { -0.08, 0.16, 0.19 } }, {
-            fixed = true, seg = 28, sub = 4, cf = CFrame.new(side * 0.44, -0.01, 0.02) * CFrame.Angles(0, 0, -side * math.pi / 2), color = function(_, _, p)
+            fixed = true, seg = 28, sub = 4, cf = CFrame.new(side * wide, -0.01, 0.02) * CFrame.Angles(0, 0, -side * math.pi / 2), color = function(_, _, p)
                 local r = math.sqrt(p.X * p.X + p.Z * p.Z)
                 return if p.Y > 0.05 and r < 0.165 then look.accent elseif p.Y > 0.05 then (look.metal or C(210, 212, 218)) else C(30, 31, 36)
             end,
@@ -394,12 +452,12 @@ end
 -- look.scale = taille, girth = corpulence, young = visage jeune, hood = capuche
 -- look : skin, hair, top, topDark, pants, shoe, sole, vest (facultatif)
 function Body.build(look)
-    girth, young = look.girth or 1, look.young or false
+    girth, young, cartoon = look.girth or 1, look.young or false, look.cartoon or false
     local M = Enum.Material
     local pieces = {}
     local function add(mesh)
         computeNormals(mesh)
-        if look.paint and mesh.material == M.Fabric and mesh.name ~= "Hair" and mesh.name ~= "Fringe" and mesh.name ~= "Mask" then
+        if look.paint and mesh.material == M.Fabric and mesh.name ~= "Hair" and mesh.name ~= "Face" then
             for i, color in mesh.colors do
                 mesh.colors[i] = look.paint(mesh.verts[i], color)
             end
@@ -485,16 +543,13 @@ function Body.build(look)
     end })
     add(neck)
     add(buildHead(look))
+    if cartoon then
+        add(buildFace(look))
+    end
     if not look.cap then
         add(buildHair(look))
         if look.hood then
             add(buildHood(look))
-        end
-        if look.fringe then
-            add(buildFringe(look))
-        end
-        if look.mask then
-            add(buildMask(look))
         end
         if look.accent then
             add(buildHeadphones(look))
@@ -548,6 +603,15 @@ function Body.build(look)
         loft(hand, { { 0.02, 0.038, 0.038 }, { -0.1, 0.034, 0.034 }, { -0.2, 0.025, 0.025 } }, {
             seg = 10, sub = 3, cf = CFrame.new(-side * 0.03, -0.09, -0.1) * CFrame.Angles(0.6, 0, -side * 0.35), color = skin,
         })
+        if look.handSize then -- mains rondes de dessin anime
+            for i, v in hand.verts do
+                hand.verts[i] = v * look.handSize
+            end
+            for _, b in hand.blobs do
+                b.size *= look.handSize
+                b.cf = b.cf.Rotation + b.cf.Position * look.handSize
+            end
+        end
         add(hand)
 
         local thigh = newMesh("Thigh" .. tag, "thigh" .. tag, M.Fabric)
@@ -598,7 +662,7 @@ end
 -- Un tissu fait de bandes horizontales articulees ("cape1" en haut) : Human les
 -- fait onduler. Chaque bande part de son bord haut, -Y vers le bas, +Z = dehors.
 Body.CAPE_BANDS = 12
-Body.CAPE_LENGTH = 3
+Body.CAPE_LENGTH = 2.6
 function Body.buildCape(style)
     girth = 1
     local bands, sub, columns = Body.CAPE_BANDS, 4, 44
