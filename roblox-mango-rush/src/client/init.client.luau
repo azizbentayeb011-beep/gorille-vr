@@ -30,7 +30,7 @@ progress(0.15)
 
 local mode = "menu" -- "menu" (aussi pendant le chargement), "intro", "run", "pause", "over"
 local intro -- le film en cours, seulement la toute premiere fois
-local state = { Coins = 0, BestTime = 0, Boards = 0 }
+local state = { Coins = 0, BestTime = 0 }
 local hud
 
 local modeId = "normal" -- mode de jeu choisi a l'accueil
@@ -42,7 +42,6 @@ local function newSim(id)
         rng = function()
             return rng:NextNumber() * 0.999999 -- toujours < 1
         end,
-        boards = math.max(1, state.Boards), -- un skate offert par course quand il n'en reste plus
     })
 end
 
@@ -208,13 +207,6 @@ local function resume()
     end
 end
 
-local function useBoard()
-    if mode == "run" and sim:useBoard() then
-        state.Boards = math.max(0, state.Boards - 1)
-        remotes.UseBoard:FireServer()
-    end
-end
-
 -- Menu Creator (F2, ou le bouton du menu), seulement pour le createur (le serveur verifie aussi)
 local function closeAdmin()
     if hud.screens.admin.Visible then
@@ -241,7 +233,6 @@ hud = Hud.new(player:WaitForChild("PlayerGui"), Config, {
     menu = goMenu,
     pause = pause,
     resume = resume,
-    board = useBoard,
     quit = function()
         if mode == "pause" then
             finish()
@@ -309,8 +300,6 @@ local function command(name)
         sim:jump()
     elseif name == "slide" then
         sim:slide()
-    elseif name == "board" then
-        useBoard()
     end
 end
 
@@ -321,10 +310,9 @@ local KEYS = {
     [K.Right] = "right", [K.D] = "right", [K.DPadRight] = "right",
     [K.Up] = "jump", [K.W] = "jump", [K.Space] = "jump", [K.DPadUp] = "jump", [K.ButtonA] = "jump",
     [K.Down] = "slide", [K.S] = "slide", [K.DPadDown] = "slide", [K.ButtonB] = "slide",
-    [K.E] = "board", [K.ButtonX] = "board",
 }
 
-local swipe, lastTap = nil, 0
+local swipe = nil
 local stickReady = true
 
 UserInputService.InputBegan:Connect(function(input, processed)
@@ -392,15 +380,6 @@ end)
 
 UserInputService.InputEnded:Connect(function(input)
     if swipe and input == swipe.input then
-        -- double tape = skate
-        if not swipe.done and os.clock() - swipe.start < 0.25 then
-            if os.clock() - lastTap < 0.35 then
-                command("board")
-                lastTap = 0
-            else
-                lastTap = os.clock()
-            end
-        end
         swipe = nil
     end
 end)
@@ -432,12 +411,6 @@ local function handle(event)
         if not playCustom(kind) then
             playSound(kind, 0.95 + math.random() * 0.1)
         end
-    elseif kind == "board" then
-        playSound("power", 1.3)
-        hud:say("🛹 Skate !")
-    elseif kind == "boardBreak" then
-        playSound("hit", 1.2)
-        hud:say("Sauvé par le skate !")
     elseif kind == "stumble" then
         playSound("hit", 1.5)
         hud:say("Oups !")
@@ -466,11 +439,11 @@ local function updateCamera(dt)
     local portrait = camera.ViewportSize.Y > camera.ViewportSize.X
     camera.CameraType = Enum.CameraType.Scriptable
     if mode == "menu" then
-        camera.FieldOfView = if portrait then 70 else 50
+        camera.FieldOfView = if portrait then 72 else 52
         camHeight, camX = 0, 0
         if hud:trying() then -- le personnage a cote de la fenetre
             local side = if portrait then 0 else 3.6 * math.min(1.3, camera.ViewportSize.X / camera.ViewportSize.Y / 1.78)
-            camera.CFrame = CFrame.lookAt(Vector3.new(side, 3.6, z + (if portrait then 12.5 else 9.5)), Vector3.new(side, if portrait then -1.7 else 1.9, z))
+            camera.CFrame = CFrame.lookAt(Vector3.new(side, 3.9, z + (if portrait then 13 else 11)), Vector3.new(side, if portrait then -1.2 else 2.6, z))
             return
         end
         -- accueil : le coureur a droite de la liste des modes (au milieu sur un telephone droit)
@@ -526,7 +499,7 @@ RunService:BindToRenderStep("CoinRunner", Enum.RenderPriority.Camera.Value + 1, 
     local wanted = if hud:trying() == "Cape" then 0.55 + 0.35 * sway elseif hud:trying() then math.pi + 0.5 * sway else math.pi
     showYaw += (wanted - showYaw) * (1 - math.exp(-dt * 5))
     runner:update(step, sim, world:toWorld(sim.viewZ), if intro and intro.still then "menu" else mode, if intro then intro.yaw elseif mode == "menu" then showYaw else nil)
-    local running = (mode == "run" or (intro and not intro.still)) and sim.grounded and not sim.dead and sim.roll <= 0 and sim.board <= 0
+    local running = (mode == "run" or (intro and not intro.still)) and sim.grounded and not sim.dead and sim.roll <= 0
     if #custom.steps > 0 then -- un son par pas : le pied touche juste avant que les jambes se croisent
         local stride = math.floor((runner.moves.phase + 0.5) / math.pi)
         if running and stride ~= lastStride then

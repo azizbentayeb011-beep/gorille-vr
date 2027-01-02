@@ -45,11 +45,6 @@ Config.HIGH_BOTTOM = 3.2
 Config.HIGH_TOP = 6 -- assez bas pour sauter par-dessus
 Config.BARRIER_LENGTH = 5 -- assez epais pour courir dessus
 
--- Skate (bouclier)
-Config.BOARD_TIME = 30
-Config.BOARD_PRICE = 300
-Config.START_BOARDS = 3
-
 -- Accessoires de la boutique. Colors : couleurs du dessin dans la boutique.
 Config.CAPES = {
     { Id = "createur", Name = "Cape Creator", Price = 0, Creator = true, Colors = { "#18141e", "#ffc43c" } },

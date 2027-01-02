@@ -38,14 +38,13 @@ local getBoard = remote("RemoteFunction", "GetLeaderboard")
 local admin = remote("RemoteFunction", "Admin") -- menu F2, createur seulement
 local gifted = remote("RemoteEvent", "Gifted")
 local startRun = remote("RemoteEvent", "StartRun")
-local useBoard = remote("RemoteEvent", "UseBoard")
 local introSeen = remote("RemoteEvent", "IntroSeen")
 
 -- ===== Donnees =====
 local profiles = {} -- [player] = { data, canSave, dirty, runStart, busy }
 
 local function newData()
-    return { Coins = 0, BestTime = 0, Best = {}, Boards = Config.START_BOARDS, Intro = false, Owned = { ninja = true }, Skin = "ninja", Gifts = {}, Received = { Coins = 0, Boards = 0 } }
+    return { Coins = 0, BestTime = 0, Best = {}, Intro = false, Owned = { ninja = true }, Skin = "ninja", Gifts = {}, Received = { Coins = 0 } }
 end
 
 -- les bonus n'existent plus : ce qui a ete depense pour eux est rendu
@@ -56,7 +55,7 @@ local function readSave(saved)
     if type(saved) == "table" then
         data.Coins = tonumber(saved.Coins) or data.Coins
         data.BestTime = tonumber(saved.BestTime) or data.BestTime
-        data.Boards = tonumber(saved.Boards) or data.Boards
+        data.Coins += math.max(0, (tonumber(saved.Boards) or 0) - 3) * 300 -- anciens skates achetes : rendus en pieces
         for _, mode in Config.MODES do -- records des autres modes
             data.Best[mode.Id] = type(saved.Best) == "table" and tonumber(saved.Best[mode.Id]) or nil
         end
@@ -117,14 +116,14 @@ local function giveCreatorItems(player, data)
 end
 
 -- Cadeaux du createur, gardes a part pour pouvoir les donner a quelqu'un qui n'est pas connecte :
--- { Items = { cc = true }, Coins = total donne, Boards = total donne }
+-- { Items = { cc = true }, Coins = total donne }
 local function readGift(saved)
-    local gift = { Items = {}, Coins = 0, Boards = 0 }
+    local gift = { Items = {}, Coins = 0 }
     if type(saved) == "table" then
         for id, on in if type(saved.Items) == "table" then saved.Items else {} do
             gift.Items[id] = (on == true and Config.item(id) ~= nil) or nil
         end
-        gift.Coins, gift.Boards = tonumber(saved.Coins) or 0, tonumber(saved.Boards) or 0
+        gift.Coins = tonumber(saved.Coins) or 0
     end
     return gift
 end
@@ -142,13 +141,11 @@ local function applyGift(player, profile, gift)
         end
     end
     data.Gifts = table.clone(gift.Items)
-    for name, word in { Coins = "pièces", Boards = "skates" } do
-        local more = gift[name] - data.Received[name]
-        if more > 0 then
-            data[name] += more
-            data.Received[name] = gift[name]
-            table.insert(news, "+" .. more .. " " .. word)
-        end
+    local more = gift.Coins - data.Received.Coins
+    if more > 0 then
+        data.Coins += more
+        data.Received.Coins = gift.Coins
+        table.insert(news, "+" .. more .. " pièces")
     end
     giveCreatorItems(player, data)
     profile.dirty = true
@@ -309,14 +306,6 @@ introSeen.OnServerEvent:Connect(function(player)
     end
 end)
 
-useBoard.OnServerEvent:Connect(function(player)
-    local profile = profiles[player]
-    if profile and profile.runStart and profile.data.Boards > 0 then
-        profile.data.Boards -= 1
-        profile.dirty = true
-    end
-end)
-
 local function cleanNumber(value, max)
     if type(value) ~= "number" or value ~= value then
         return 0
@@ -360,13 +349,7 @@ buy.OnServerInvoke = function(player, id)
         return nil
     end
     local data = profile.data
-    if id == "board" then
-        if data.Coins >= Config.BOARD_PRICE then
-            data.Coins -= Config.BOARD_PRICE
-            data.Boards += 1
-            profile.dirty = true
-        end
-    elseif Config.item(id) then
+    if Config.item(id) then
         local item, kind = Config.item(id)
         if not item.Creator and not item.Gift and not Config.owns(data, id) and data.Coins >= item.Price then
             data.Coins -= item.Price
@@ -462,10 +445,10 @@ local adminActions = {
         local ok, gift = pcall(giftStore.GetAsync, giftStore, "u_" .. userId)
         return ok and readGift(gift) or nil
     end,
-    -- Offre ou reprend une cape ou un skin ; "Coins" et "Boards" ajoutent une quantite
+    -- Offre ou reprend une cape ou un skin ; "Coins" ajoute des pieces
     give = function(_, userId, what, value)
         local item = Config.item(what)
-        if not (item and not item.Creator) and what ~= "Coins" and what ~= "Boards" then
+        if not (item and not item.Creator) and what ~= "Coins" then
             return nil
         end
         local ok, gift = changeGift(userId, function(gift)

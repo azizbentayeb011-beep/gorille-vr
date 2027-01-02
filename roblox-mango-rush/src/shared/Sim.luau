@@ -18,13 +18,12 @@ local TRAIN_APPROACH = 0.5 -- un train mobile avance de 0.5 stud par stud couru
 local TRAIN_WAKE = 200 -- il demarre quand le joueur est a cette distance
 local HALF_WIDTH = { train = 4, ramp = 4, low = 4, high = 4 }
 
--- opts : rng() -> [0,1[ ; boards = nombre de skates
+-- opts : rng() -> [0,1[
 function Sim.new(config, opts)
     local self = setmetatable({}, Sim)
     self.cfg = config
     self.rng = opts.rng
     self.durations = opts.durations
-    self.boards = opts.boards or 0
 
     -- time est le minuteur : il s'arrete des que dead est vrai
     self.time, self.z = 0, 0
@@ -34,7 +33,7 @@ function Sim.new(config, opts)
     self.cruise, self.speed = config.START_SPEED, config.START_SPEED -- vitesse normale, vitesse reelle
     self.lane, self.x, self.y, self.vy = 0, 0, 0, 0
     self.grounded, self.sinceGround, self.jumpBuffer = true, 0, 0
-    self.roll, self.invuln, self.board = 0, 0, 0
+    self.roll = 0
     self.dead = false
 
     self.obstacles, self.pickups, self.events = {}, {}, {}
@@ -86,12 +85,14 @@ function Sim:addPickup(kind, lane, z, y)
     self:emit("spawn", p)
 end
 
-function Sim:addBarrier(lane, z)
+-- base : hauteur du sol sous la barriere (0, ou le toit d'un train)
+function Sim:addBarrier(lane, z, base)
     local c = self.cfg
+    base = base or 0
     if self.rng() < 0.55 then
-        return self:addObstacle("low", lane, z, c.BARRIER_LENGTH, 0, c.LOW_TOP)
+        return self:addObstacle("low", lane, z, c.BARRIER_LENGTH, base, base + c.LOW_TOP, { base = base })
     end
-    return self:addObstacle("high", lane, z, c.BARRIER_LENGTH, c.HIGH_BOTTOM, c.HIGH_TOP)
+    return self:addObstacle("high", lane, z, c.BARRIER_LENGTH, base + c.HIGH_BOTTOM, base + c.HIGH_TOP, { base = base })
 end
 
 -- Pieces en travers du chemin : il faut sauter ou glisser, comme une barriere
@@ -105,28 +106,32 @@ function Sim:addCoinHurdle(lane, z)
     return "high"
 end
 
--- Une rangee de pieces sur un toit : basse (a sauter) ou haute (a passer en glissade)
-function Sim:addRoofHurdle(lane, z)
+-- Sur un toit : une barriere (si barrier), ou une rangee de pieces, basse (a sauter) ou
+-- haute (a passer en glissade). Renvoie le geste a faire et l'endroit ou ca commence.
+function Sim:addRoofHurdle(lane, z, barrier)
     local roof = self.cfg.TRAIN_HEIGHT
+    if barrier and self.rng() < 0.6 then
+        return self:addBarrier(lane, z, roof).kind, z
+    end
     if self.rng() < 0.6 then
         for k = -1, 1 do
             self:addPickup("coin", lane, z + k * 3.5, roof + LOW_COIN)
         end
-        return "low"
+        return "low", z - 3.5
     end
     for k = -1, 1, 2 do
         self:addPickup("coin", lane, z + k * 2, roof + HIGH_COIN)
         self:addPickup("coin", lane, z + k * 2, roof + HIGH_COIN + 2.6)
     end
-    return "high"
+    return "high", z
 end
 
--- Rangees de pieces sur le toit d'un train : a sauter (basses) ou a passer en
--- glissade (hautes), avec le temps de retomber entre deux.
+-- Barrieres et rangees de pieces sur le toit d'un train, avec le temps de retomber
+-- entre deux. Jamais de barriere collee au debut : on doit la voir venir.
 function Sim:addRoofCoins(lane, z, len)
     local d = math.min(math.max(20, self.cruise * 0.4), len / 2)
     while d <= len - 12 do
-        self:addRoofHurdle(lane, z + d)
+        self:addRoofHurdle(lane, z + d, d >= self.cruise * 0.4)
         d += math.max(38, self.cruise * 1.05)
     end
 end
@@ -173,8 +178,8 @@ function Sim:generateLava()
     finish = self.busy[path]
     -- des pieces sur le toit, mais jamais pres du bord
     while d <= finish - speed * 1.05 do
-        local kind = self:addRoofHurdle(path, d)
-        table.insert(self.pathLog, { z = if kind == "low" then d - 3.5 else d, lane = path, kind = kind })
+        local kind, from = self:addRoofHurdle(path, d, true)
+        table.insert(self.pathLog, { z = from, lane = path, kind = kind })
         d += math.max(38, speed * 1.15)
     end
     -- les autres trains : souvent couverts de pieces, et ils s'arretent plus tot
@@ -188,6 +193,8 @@ function Sim:generateLava()
                     for k = z + 4, self.busy[lane] - 4, 6 do
                         self:addPickup("coin", lane, k, self.cfg.TRAIN_HEIGHT + 2.5)
                     end
+                else
+                    self:addBarrier(lane, (z + self.busy[lane]) / 2, self.cfg.TRAIN_HEIGHT)
                 end
             end
         end
@@ -315,16 +322,6 @@ function Sim:slide()
     self:emit("roll")
 end
 
-function Sim:useBoard()
-    if self.dead or self.board > 0 or self.boards <= 0 then
-        return false
-    end
-    self.boards -= 1
-    self.board = self.cfg.BOARD_TIME
-    self:emit("board")
-    return true
-end
-
 -- ===== Physique =====
 
 function Sim:removePickup(index)
@@ -377,72 +374,20 @@ function Sim:removeObstacle(index)
     self:emit("remove", o)
 end
 
-function Sim:clearAhead(distance)
-    for i = if self.cfg.LAVA then 0 else #self.obstacles, 1, -1 do -- sans les trains, on tomberait dans la lave
-        if self:nearOf(self.obstacles[i]) < self.z + distance then
-            self:removeObstacle(i)
-        end
-    end
-    for i = #self.pickups, 1, -1 do
-        local p = self.pickups[i]
-        if p.kind == "coin" and p.z < self.z + distance then
-            self:removePickup(i)
-        end
-    end
-end
-
 function Sim:die(reason)
     self.dead = true
     self.deathReason = reason
     self:emit("crash")
 end
 
--- Le skate encaisse le choc a la place du joueur
-function Sim:breakBoard()
-    self.board = 0
-    self.invuln = 2
-    self:clearAhead(120)
-    self:emit("boardBreak")
-end
-
--- Tombe dans la lave : perdu, sauf si le skate fait rebondir assez haut pour remonter sur un toit
-function Sim:burn()
-    if self.invuln <= 0 then
-        if self.board <= 0 then
-            self:die("lava")
-            return
-        end
-        self:breakBoard()
-    end
-    self.y, self.vy = self.cfg.LAVA_LEVEL, 64
-end
-
 function Sim:hit(o, lateral)
-    if self.cfg.LAVA and (self.invuln > 0 or self.board > 0) then
-        if self.invuln <= 0 then
-            self:breakBoard()
-        end
-        self.y, self.vy = o.top, 0 -- remis sur le toit
-        return
-    end
     if lateral then
         -- cogne sur le cote : renvoye dans le couloir d'ou il vient
         local center = o.lane * self.cfg.LANE_WIDTH
         local side = if self.x < center then -1 else 1
         self.x = center + side * (HALF_WIDTH[o.kind] + PLAYER_HALF + 0.05)
         self.lane = math.clamp(o.lane + side, -1, 1)
-        if self.invuln > 0 then
-            return
-        end
-        if self.board <= 0 then
-            self:emit("stumble")
-            return
-        end
-    end
-    if self.invuln > 0 then
-        self:clearAhead(20)
-    elseif self.board > 0 then
-        self:breakBoard()
+        self:emit("stumble")
     else
         self:die("crash")
     end
@@ -467,17 +412,10 @@ function Sim:checkObstacles(prevZ)
     end
 end
 
--- Toucher une piece arrete le minuteur et finit la course
+-- Toucher une piece arrete le minuteur ; la course continue
 function Sim:touchCoin(p)
-    if self.invuln > 0 then
-        return
-    end
     self:emit("coin", p)
-    if self.stopped then
-        return -- le minuteur est deja arrete : plus rien a perdre
-    elseif self.board > 0 then
-        self:breakBoard()
-    else
+    if not self.stopped then
         self.stopped = true -- le minuteur s'arrete, la course continue
         self:emit("timerStop")
     end
@@ -524,22 +462,13 @@ function Sim:tick(dt)
 
     -- minuteurs
     self.roll = math.max(0, self.roll - dt)
-    self.invuln = math.max(0, self.invuln - dt)
     self.jumpBuffer = math.max(0, self.jumpBuffer - dt)
-    if self.board > 0 then
-        self.board = math.max(0, self.board - dt)
-        if self.board == 0 then
-            self:emit("boardEnd")
-        end
-    end
 
     self.vy -= c.GRAVITY * dt
     self.y += self.vy * dt
     if c.LAVA and self.y <= c.LAVA_LEVEL then
-        self:burn()
-        if self.dead then
-            return
-        end
+        self:die("lava")
+        return
     end
     local floor = self:floor()
     if self.y <= floor and self.vy <= 0 then

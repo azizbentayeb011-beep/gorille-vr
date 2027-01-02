@@ -98,7 +98,7 @@ local function make(kind, id)
     end
     local bones = Human.still(look, cape)
     -- skin : de trois quarts devant, cadre sur le buste ; cape : de dos, en entier
-    local turn, middle, zoom = if cape then -0.5 else math.pi + 0.42, if cape then 3 else 3.75, if cape then 25 else 35
+    local turn, middle, zoom = if cape then -0.5 else math.pi + 0.42, if cape then 3.05 else 3.7, if cape then 24 else 30
     local view = CFrame.Angles(0.07, turn, 0) * CFrame.new(0, -middle, 0)
     local pixels = draw(pieces, bones, view, zoom, look)
     local image = AssetService:CreateEditableImage({ Size = Vector2.new(W, H) })

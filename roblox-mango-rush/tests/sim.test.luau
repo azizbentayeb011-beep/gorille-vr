@@ -2,11 +2,10 @@
 local Config = require("../src/shared/Config")
 local Sim = require("../src/shared/Sim")
 
-local function newSim(seed, boards, config)
+local function newSim(seed, config)
     math.randomseed(seed)
     return Sim.new(config or Config, {
         rng = math.random,
-        boards = boards or 0,
     })
 end
 
@@ -94,13 +93,6 @@ test("cogner un cote : repousse, jamais perdu", function()
     s:move(1); run(s, 0.5); assert(not s.dead and not s.stopped and s.lane == 0)
 end)
 
-test("le skate sauve une fois et se consomme", function()
-    local s = empty(newSim(1, 1)); s:addObstacle("train", 0, 60, 40, 0, 11)
-    assert(s:useBoard() and not s:useBoard() and s.boards == 0)
-    run(s, 2); assert(not s.dead and s.board == 0)
-    s:addObstacle("train", 0, s.z + 150, 40, 0, 11); run(s, 4); assert(s.dead)
-end)
-
 test("un train mobile rencontre le joueur a z et s'avance", function()
     local s = empty(newSim(1)); local o = s:addObstacle("train", 0, 100, 40, 0, 11, { moving = true })
     assert(s:nearOf(o) == 150); run(s, 4)
@@ -108,12 +100,12 @@ test("un train mobile rencontre le joueur a z et s'avance", function()
 end)
 
 test("toucher une piece arrete le minuteur mais la course continue", function()
-    local s = empty(newSim(1, 1)); s:addPickup("coin", 0, 45, 2.5); run(s, 3)
+    local s = empty(newSim(1)); s:addPickup("coin", 0, 45, 2.5); run(s, 3)
     assert(not s.dead and s.stopped and s.clean > 0.8 and s.clean < 1.1, s.clean)
     local t, z = s.clean, s.z
-    s:useBoard(); s:addPickup("coin", 0, s.z + 30, 2.5); run(s, 2)
-    assert(s.clean == t and s.z > z and not s.dead and s.board > 0, "le skate ne casse plus")
-    s:addObstacle("train", 0, s.z + 20, 40, 0, 11); s.board = 0; run(s, 2)
+    s:addPickup("coin", 0, s.z + 30, 2.5); run(s, 2)
+    assert(s.clean == t and s.z > z and not s.dead, "deuxieme piece")
+    s:addObstacle("train", 0, s.z + 20, 40, 0, 11); run(s, 2)
     assert(s.dead and s.clean == t)
 end)
 
@@ -135,12 +127,8 @@ test("piece basse : sauter ; pieces hautes : glisser", function()
     end
 end)
 
-test("le skate protege une fois des pieces", function()
-    local s = empty(newSim(1, 1)); s:useBoard(); s:addPickup("coin", 0, 45, 2.5); run(s, 2); assert(not s.stopped and s.board == 0)
-end)
-
 test("plus aucun bonus sur la piste : seulement des pieces", function()
-    local s = newSim(3); s.invuln = math.huge
+    local s = newSim(3)
     while s.z < 6000 do
         s.obstacles = {}; s:step(1 / 30)
         for _, p in s.pickups do assert(p.kind == "coin", p.kind) end
@@ -149,7 +137,7 @@ end)
 
 -- Un robot suit le couloir sur : il doit toujours pouvoir survivre.
 local function playBot(seed, seconds, delay, config)
-    local s = newSim(seed, 0, config)
+    local s = newSim(seed, config)
     local handled, current, passed
     while s.time < seconds and not s.dead and not s.stopped do
         local row
@@ -200,56 +188,51 @@ end
 
 local Lave = Config.mode("lave")
 test("sol en lave : on part sur un train, la lave tue, tomber d'un toit aussi", function()
-    local s = newSim(1, 0, Lave)
+    local s = newSim(1, Lave)
     run(s, 1); assert(not s.dead and s.y == Config.TRAIN_HEIGHT)
     run(s, 20); assert(s.dead)
     for seed = 1, 50 do -- sans rien faire, on finit toujours dans la lave (ou contre un train)
-        s = newSim(seed, 0, Lave); run(s, 20); assert(s.dead)
+        s = newSim(seed, Lave); run(s, 20); assert(s.dead)
     end
-    s = newSim(2, 0, Lave); s.obstacles, s.pickups, s.nextRow = {}, {}, math.huge
+    s = newSim(2, Lave); s.obstacles, s.pickups, s.nextRow = {}, {}, math.huge
     run(s, 1); assert(s.dead and s.deathReason == "lava" and not s.stopped)
 end)
 
 test("sol en lave : une piece arrete le minuteur sans tuer", function()
-    local s = newSim(3, 0, Lave); s.pickups = {}
+    local s = newSim(3, Lave); s.pickups = {}
     s:addPickup("coin", 0, 30, Config.TRAIN_HEIGHT + 2.5)
     run(s, 1); assert(s.stopped and not s.dead)
 end)
 
-test("sol en lave : le skate sauve une fois et remet sur un toit", function()
-    local back = 0
-    for seed = 1, 100 do
-        local s = newSim(seed, 1, Lave); s.obstacles, s.pickups, s.nextRow = {}, {}, math.huge
-        s:addPlatform(0, 60, 9); assert(s:useBoard()); run(s, 0.6)
-        assert(not s.dead and s.board == 0)
-        run(s, 1.6); assert(not s.dead and s.y >= Config.TRAIN_HEIGHT, "pas remonte")
-        back += 1
-    end
-    assert(back == 100)
-    -- une piece touchee sur le skate ne retire pas les trains
-    local s = newSim(4, 1, Lave); s.pickups = {}; local n = #s.obstacles
-    s:useBoard(); s:addPickup("coin", 0, 20, Config.TRAIN_HEIGHT + 2.5); run(s, 0.6)
-    assert(s.board == 0 and not s.stopped and #s.obstacles >= n - 1)
-end)
-
--- Les pieces posees sur les trains doivent toujours pouvoir s'eviter
-test("toits des trains : des pieces partout, toutes evitables", function()
-    local rows = 0
+-- Ce qui est pose sur les trains (barrieres et pieces) doit toujours pouvoir s'eviter
+test("toits des trains : des pieces et des barrieres, toutes evitables", function()
+    local H = Config.TRAIN_HEIGHT
+    local count = { coin = 0, low = 0, high = 0 }
     for seed = 1, 200 do
         for _, speed in { 45, 70, 90, 110 } do
             local s = empty(newSim(seed)); s.cfg = table.clone(Config)
             s.cfg.START_SPEED, s.cfg.ACCEL, s.cruise, s.speed = speed, 0, speed, speed
             s.nextRow, s.lane = 1e9, 0
             s:addTrain(0, 90, true)
-            local coins = table.clone(s.pickups)
-            rows += #coins
-            assert(#coins >= 3, "toit sans piece")
+            local todo = {}
+            for _, p in s.pickups do
+                count.coin += 1
+                table.insert(todo, { z = p.z - 4, low = p.y < H + 3, next = p.z + 9 })
+            end
+            for _, o in s.obstacles do
+                if o.base == H then
+                    count[o.kind] += 1
+                    table.insert(todo, { z = o.z - 1, low = o.kind == "low", next = o.z + 9 })
+                end
+            end
+            assert(#todo >= 1, "toit vide")
+            table.sort(todo, function(a, b) return a.z < b.z end)
             local done = 0
             while s.z < s.busy[0] + 60 do
-                for _, p in coins do
-                    if p.z > done and p.z - 4 - s.z < speed * 0.16 and s.y > Config.TRAIN_HEIGHT - 1 then
-                        if p.y < Config.TRAIN_HEIGHT + 3 then s:jump() else s:slide() end
-                        done = p.z + 9
+                for _, p in todo do
+                    if p.z + 4 > done and p.z - s.z < speed * 0.16 and s.y > H - 1 then
+                        if p.low then s:jump() else s:slide() end
+                        done = p.next
                     end
                 end
                 s:step(1 / 60); s:drainEvents()
@@ -257,7 +240,39 @@ test("toits des trains : des pieces partout, toutes evitables", function()
             end
         end
     end
-    assert(rows > 0)
+    print("  sur les toits :", count.coin, "pieces,", count.low, "barrieres basses,", count.high, "hautes")
+    assert(count.coin > 0 and count.low > 100 and count.high > 100)
+end)
+
+test("barriere sur un train : il faut le bon geste, et cogner de cote repousse", function()
+    for _, kind in { "low", "high" } do
+        for _, mode in { "rien", "saut", "glisse" } do
+            local s = empty(newSim(1)); s:addPlatform(0, -10, 6); s.y = 11
+            s.rng = function() return if kind == "low" then 0 else 0.9 end
+            assert(s:addBarrier(0, 45, 11).kind == kind)
+            run(s, 0.8)
+            if mode == "saut" then s:jump() elseif mode == "glisse" then s:slide() end
+            -- comme au sol : toutes se sautent, la haute se glisse aussi
+            run(s, 1); assert(s.dead == (mode == "rien" or (kind == "low" and mode == "glisse")), kind .. " " .. mode)
+        end
+    end
+    local s = empty(newSim(1)); s:addPlatform(0, -10, 6); s:addPlatform(1, -10, 6); s.y = 11
+    s:addBarrier(1, 20, 11).len = 60; run(s, 0.7); s:move(1); run(s, 0.5)
+    assert(not s.dead and s.lane == 0 and s.y == 11)
+    -- au sol, a cote d'un train, la barriere du toit ne gene pas
+    s = empty(newSim(1)); s:addBarrier(0, 45, 11); run(s, 2); assert(not s.dead)
+end)
+
+test("sol en lave : des barrieres rouges sur les trains du chemin", function()
+    local low, high = 0, 0
+    for seed = 1, 20 do
+        local s = newSim(seed, Lave); s.cfg = table.clone(Lave); s.cfg.VIEW = 5000; s:generate()
+        for _, o in s.obstacles do
+            if o.kind == "low" then low += 1 elseif o.kind == "high" then high += 1 end
+            assert(o.kind == "train" or o.base == 11, "barriere dans la lave")
+        end
+    end
+    assert(low > 50 and high > 50)
 end)
 
 test("sans bouger, on perd vite", function()
@@ -277,7 +292,7 @@ test("les objets ne se chevauchent pas dans un couloir", function()
         for lane = -1, 1 do
             local last = 0
             for _, o in s.obstacles do
-                if o.lane == lane then
+                if o.lane == lane and (o.base or 0) == 0 then
                     assert(o.z >= last, "chevauchement"); last = o.z + o.len
                 end
             end

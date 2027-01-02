@@ -148,42 +148,6 @@ local function computeNormals(mesh)
     mesh.normals = sums
 end
 
--- Eclair centre en 0, environ 0.5 x 1 stud
-local BOLT = { { 0.12, 0.5 }, { -0.25, -0.05 }, { -0.03, -0.05 }, { -0.14, -0.5 }, { 0.25, 0.1 }, { 0.03, 0.1 }, { 0.24, 0.5 } }
-
--- Applique un eclair net sur une surface : surface(x, y) donne le point 3D
-local function addBolt(mesh, color, cx, cy, width, height, surface)
-    local first, rows, columns = #mesh.verts + 1, 0, 5
-    -- bord gauche et bord droit du dessin a la hauteur y
-    for i = 0, 40 do
-        local y = 0.4999 - i / 40 * 0.9998
-        local left, right = math.huge, -math.huge
-        for k = 1, #BOLT do
-            local a, b = BOLT[k], BOLT[k % #BOLT + 1]
-            if (a[2] > y) ~= (b[2] > y) then
-                local x = a[1] + (b[1] - a[1]) * (y - a[2]) / (b[2] - a[2])
-                left, right = math.min(left, x), math.max(right, x)
-            end
-        end
-        for c = 0, columns do
-            local x = left + (right - left) * c / columns
-            table.insert(mesh.verts, surface(cx + x * width, cy + y * height))
-            table.insert(mesh.colors, color)
-        end
-        rows += 1
-    end
-    for r = 0, rows - 2 do
-        for c = 0, columns - 1 do
-            local p = first + r * (columns + 1) + c
-            local q = p + columns + 1
-            -- visible de l exterieur
-            for _, t in { { p, q, p + 1 }, { p + 1, q, q + 1 } } do
-                table.insert(mesh.tris, t)
-            end
-        end
-    end
-end
-
 -- ===== Tete =====
 local function headPoint(d)
     if cartoon then -- jeune : machoire nette, pommettes, nez bien dessine
@@ -279,8 +243,8 @@ local function buildHead(look)
             end
             color = shade(color, 1 + 0.025 * math.noise(p.X * 9, p.Y * 9, p.Z * 9))
             if d.Z < 0 then -- la peau s'ouvre derriere les paupieres
-                local e = ((math.abs(p.X) - 0.118) / 0.071) ^ 2 + ((p.Y + 0.01) / 0.047) ^ 2
-                p += V(0, 0, 0.06 * smooth(1, 0.55, e))
+                local e = ((math.abs(p.X) - 0.118) / 0.095) ^ 2 + ((p.Y + 0.004) / 0.058) ^ 2
+                p += V(0, 0, 0.075 * smooth(1, 0.62, e))
             end
             return p, color
         end
@@ -371,7 +335,7 @@ local function buildFace(look)
         end)
     end
 
-    local E = 1.2
+    local E = 1.45
     local R, EY = 0.066 * E, -0.01
     for side = -1, 1, 2 do
         local cx = side * 0.118
@@ -419,7 +383,7 @@ local function buildFace(look)
         -- sourcil epais et net, qui s'affine vers la tempe
         stroke(15, look.hair, function(c)
             local ends = math.min(1, 0.45 + math.min(c, 1 - c) * 8)
-            return side * (0.046 + 0.145 * c), EY + 0.086 + 0.017 * math.sin(c * math.pi * 0.72), 0.0185 * (1 - 0.6 * c ^ 1.6) * ends, 0.01
+            return side * (0.046 + 0.145 * c), EY + 0.106 + 0.017 * math.sin(c * math.pi * 0.72), 0.0185 * (1 - 0.6 * c ^ 1.6) * ends, 0.01
         end)
     end
     return face
@@ -432,7 +396,7 @@ local function buildMask(look)
     sphereGrid(mask, 84, 96, function(d)
         local p = headPoint(d)
         local y = p.Y - 0.006 - 0.02 * math.cos(p.X * 9) -- la fente descend un peu sur le nez
-        local wide, high = 0.262, if y > 0 then 0.098 else 0.09
+        local wide, high = 0.272, if y > 0 then 0.145 else 0.098
         local e = (p.X / wide) ^ 2 + (y / high) ^ 2
         local front = smooth(0, 0.25, -d.Z)
         local open = smooth(1.16, 0.74, e) * front
@@ -454,11 +418,11 @@ end
 local PEAK = V(0, 0.5, 0.86).Unit
 local function hoodPoint(d)
     local fold = math.noise(d.X * 3, d.Y * 5, d.Z * 3 + 7) + 0.5 * math.noise(d.X * 8, d.Y * 9, d.Z * 8)
-    local out = V(d.X * (if cartoon then 0.385 else 0.395), d.Y * (if cartoon then (if d.Y > 0 then 0.455 else 0.5) elseif d.Y > 0 then 0.5 else 0.52), d.Z * (if d.Z < 0 then (if cartoon then 0.375 else 0.4) elseif cartoon then 0.415 else 0.47))
+    local out = V(d.X * (if cartoon then 0.44 - 0.07 * math.abs(d.Y) else 0.395), d.Y * (if cartoon then (if d.Y > 0 then 0.455 else 0.5) elseif d.Y > 0 then 0.5 else 0.52), d.Z * (if d.Z < 0 then (if cartoon then 0.375 else 0.4) elseif cartoon then 0.415 else 0.47))
     out *= 1 + (if cartoon then 0.02 else 0.05) * fold
     if cartoon then
         out *= 1.1
-        out += V(0, 0.07, 0.1) * math.max(0, d:Dot(PEAK)) ^ 3 -- la pointe
+        out += V(0, 0.07, 0.1) * math.max(0, d:Dot(PEAK)) ^ 3 + V(0, 0.1, 0) * math.max(0, d.Y) ^ 5 -- la pointe
         out += V(0, 0.03, -0.075) * smooth(0.1, 0.75, -d.Z) * smooth(-0.6, 0.5, d.Y) -- le bord avance au-dessus du front
     end
     return out, fold
@@ -470,7 +434,7 @@ local function buildHood(look)
     sphereGrid(hood, 56, 72, function(d)
         local p = headPoint(d)
         local x, y = d.X * 0.285, d.Y * 0.385
-        local e = (x / (if cartoon then 0.262 else 0.225)) ^ 2 + ((y + 0.035) / 0.315) ^ 2
+        local e = (x / (if cartoon then 0.275 else 0.225)) ^ 2 + ((y + 0.035) / 0.315) ^ 2
         local front = smooth(-0.05, 0.3, -d.Z)
         local open = smooth(1.2, 0.95, e) * front
         local rim = math.exp(-((e - 1.4) / 0.3) ^ 2) * front
@@ -553,9 +517,6 @@ function Body.build(look)
             return look.trim
         end
         local color = if p.Y < -0.13 and not cartoon then look.topDark else look.top
-        if look.line and math.abs(p.Y - 0.92) < 0.02 then
-            return look.line
-        end
         if look.accent and not look.plain then
             -- empiecement fonce aux epaules, lisere de couleur
             if p.Y > 1.3 then
@@ -613,58 +574,77 @@ function Body.build(look)
             end
             return V(x, y, -0.6 - out)
         end
-        -- poche kangourou : un morceau de tissu pose devant, lisere aux deux ouvertures
-        local LOW, HIGH = -0.14, 0.42
-        local function side(v)
-            return 0.55 - 0.23 * smooth(0.12, 1, v)
+        local function rod(a, b, thick, color, tip)
+            local long = (a - b).Magnitude / 2
+            local up = (a - b).Unit
+            local right = up:Cross(Vector3.zAxis).Unit
+            loft(chest, if tip then { { long, thick, thick }, { -long * 0.8, thick, thick }, { -long * 0.82, thick * 1.35, thick * 1.35 }, { -long, thick * 1.3, thick * 1.3 } } else { { long, thick, thick }, { -long, thick, thick } }, {
+                fixed = true, seg = 8, sub = 3, cf = CFrame.fromMatrix((a + b) / 2, right, up), color = function()
+                    return color
+                end,
+            })
         end
-        local first, rows, columns = #chest.verts + 1, 12, 33
-        for row = 0, rows - 1 do
-            for c = 0, columns - 1 do
-                local u, v = c / (columns - 1) * 2 - 1, row / (rows - 1)
-                local rim = math.min(1 - math.abs(u), v * 1.2 + 0.02, (1 - v) * 0.9)
-                local p = belly(u * side(v), LOW + (HIGH - LOW) * v, -0.03 + 0.085 * smooth(0, 0.07, rim) + 0.015 * smooth(0.05, 0.5, rim))
-                table.insert(chest.verts, p)
-                table.insert(chest.colors, shade(look.top, if rim < 0.03 then 0.55 elseif rim < 0.09 then 0.86 else 1.02 + 0.1 * math.noise(u * 3, v * 4, 2)))
-            end
-        end
-        for row = 0, rows - 2 do
-            for c = 0, columns - 2 do
-                local a = first + row * columns + c
-                table.insert(chest.tris, { a, a + columns + 1, a + 1 })
-                table.insert(chest.tris, { a, a + columns, a + columns + 1 })
-            end
+        -- fermeture eclair claire, du col au milieu du ventre
+        for i = 0, 3 do
+            rod(belly(0, 1.2 - i * 0.2, 0.012), belly(0, 1 - i * 0.2, 0.012), 0.022, look.piping or look.line or look.accent)
         end
         for k = -1, 1, 2 do
-            local function rod(a, b, thick, color, tip)
-                local long = (a - b).Magnitude / 2
-                local up = (a - b).Unit
-                local right = up:Cross(Vector3.zAxis).Unit
-                loft(chest, if tip then { { long, thick, thick }, { -long * 0.8, thick, thick }, { -long * 0.82, thick * 1.35, thick * 1.35 }, { -long, thick * 1.3, thick * 1.3 } } else { { long, thick, thick }, { -long, thick, thick } }, {
-                    fixed = true, seg = 8, sub = 3, cf = CFrame.fromMatrix((a + b) / 2, right, up), color = function()
-                        return color
-                    end,
-                })
-            end
-            local function opening(v)
-                return belly(k * side(v) * 0.985, LOW + (HIGH - LOW) * v, 0.05)
-            end
-            rod(opening(0.9), opening(0.22), 0.02, look.piping or look.accent)
             -- cordons : sortent du col et pendent devant
-            rod(V(k * 0.16, 1.46, -0.655), V(k * 0.14, 1.2, -0.665), 0.03, look.cord)
-            rod(V(k * 0.14, 1.22, -0.665), V(k * 0.12, 0.74, -0.655), 0.03, look.cord, true)
+            rod(V(k * 0.16, 1.46, -0.655), V(k * 0.15, 1.25, -0.665), 0.03, look.cord)
+            rod(V(k * 0.15, 1.27, -0.665), V(k * 0.17, 0.95, -0.69), 0.03, look.cord, true)
         end
     end
     add(chest)
-    if cartoon then -- ceinture a clip par-dessus le sweat
-        local belt = newMesh("Belt", "spine", M.SmoothPlastic)
-        loft(belt, { { -0.17, 0.64, 0.5 }, { -0.18, 0.695, 0.575 }, { -0.29, 0.69, 0.57 }, { -0.3, 0.62, 0.48 } }, { seg = 64, sub = 3, square = 0.92, wide = look.topWide, color = function(t)
-            return if look.line and math.abs(t - 0.5) > 0.3 and math.abs(t - 0.5) < 0.42 then shade(look.line, 0.8) else shade(look.topDark, 1.1)
-        end })
-        loft(belt, { { 0.085, 0.11, 0.03 }, { 0.07, 0.13, 0.045 }, { -0.07, 0.13, 0.045 }, { -0.085, 0.11, 0.03 } }, { fixed = true, seg = 20, sub = 2, square = 0.5, cf = CFrame.new(0, -0.235, -0.87), color = function()
-            return C(150, 154, 166)
-        end })
-        add(belt)
+    if cartoon then -- sangle en travers du buste, de l'epaule droite a la hanche gauche
+        local strap = newMesh("Strap", "spine", M.SmoothPlastic)
+        local wide = girth * (look.topWide or 1)
+        local function spot(a, y)
+            for i = 1, #torso - 1 do
+                local p, q = torso[i], torso[i + 1]
+                if y <= p[1] and y >= q[1] then
+                    local k = (p[1] - y) / (p[1] - q[1])
+                    local ca, sa = math.cos(a), math.sin(a)
+                    return V(math.sign(ca) * math.abs(ca) ^ 0.92 * (p[2] + (q[2] - p[2]) * k) * wide, y, math.sign(sa) * math.abs(sa) ^ 0.92 * (p[3] + (q[3] - p[3]) * k) * wide)
+                end
+            end
+            return V(0, y, 0)
+        end
+        local around = 72
+        local section = { { -0.13, -0.05 }, { -0.14, 0.05 }, { -0.1, 0.085 }, { 0.1, 0.085 }, { 0.14, 0.05 }, { 0.13, -0.05 } } -- hauteur, epaisseur
+        local function frame(a) -- point de la sangle, et ses directions
+            local y = 0.68
+            for _ = 1, 12 do
+                y = 0.5 * y + 0.5 * math.clamp(0.68 + 0.85 * spot(a, y).X, -0.1, 1.42)
+            end
+            return spot(a, y)
+        end
+        for i = 0, around do
+            local a = -i / around * TAU
+            local p = frame(a)
+            local along = (frame(a - 0.03) - frame(a + 0.03)).Unit
+            local out = V(p.X, 0, p.Z).Unit
+            local up = out:Cross(along).Unit
+            if up.Y < 0 then
+                up = -up
+            end
+            for _, c in section do
+                table.insert(strap.verts, p + up * c[1] + out * c[2])
+                table.insert(strap.colors, shade(look.strap, if c[2] < 0.08 then 1.1 else 0.72))
+            end
+        end
+        stitch(strap, 1, around + 1, #section)
+        for _, a in { -2.05, -1.0 } do -- deux boucles de metal
+            local p = frame(a)
+            local along = (frame(a - 0.03) - frame(a + 0.03)).Unit
+            local out = V(math.cos(a) * 0.75, 0, math.sin(a)).Unit
+            loft(strap, { { 0.17, 0.1, 0.03 }, { 0.15, 0.125, 0.05 }, { -0.15, 0.125, 0.05 }, { -0.17, 0.1, 0.03 } }, {
+                fixed = true, seg = 20, sub = 2, square = 0.5, cf = CFrame.fromMatrix(p + out * 0.1, along, out:Cross(along).Unit), color = function()
+                    return C(104, 108, 120)
+                end,
+            })
+        end
+        table.insert(strap.blobs, { cf = CFrame.new(0, 0.65, 0) * CFrame.Angles(0, 0, 0.7), size = V(1.9, 0.26, 1.34), color = look.strap })
+        add(strap)
     end
 
     local neck = newMesh("Neck", "spine", M.SmoothPlastic)
@@ -710,7 +690,7 @@ function Body.build(look)
         end
         local puffy = cartoon -- manches amples
         local upper = newMesh("UpperArm" .. tag, "arm" .. tag, M.Fabric)
-        loft(upper, if puffy then { { 0.17, 0.1, 0.14, -side * 0.17 }, { 0.04, 0.2, 0.225, -side * 0.07 }, { -0.14, 0.245, 0.26 }, { -0.4, 0.24, 0.255 }, { -0.75, 0.235, 0.245 }, { -1, 0.225, 0.235 } } else { { 0.16, 0.13, 0.17, -side * 0.1 }, { 0.02, 0.215, 0.23, -side * 0.03 }, { -0.14, 0.225, 0.24 }, { -0.4, 0.205, 0.225 }, { -0.75, 0.18, 0.19 }, { -1, 0.17, 0.18 } }, { folds = 0.055, crease = near(-0.1, -0.95), sub = 9, seg = 48, wide = look.topWide, color = function(t, a)
+        loft(upper, if puffy then { { 0.17, 0.1, 0.14, -side * 0.17 }, { 0.04, 0.2, 0.225, -side * 0.07 }, { -0.16, 0.25, 0.265 }, { -0.45, 0.275, 0.285 }, { -0.8, 0.265, 0.275 }, { -1, 0.235, 0.245 } } else { { 0.16, 0.13, 0.17, -side * 0.1 }, { 0.02, 0.215, 0.23, -side * 0.03 }, { -0.14, 0.225, 0.24 }, { -0.4, 0.205, 0.225 }, { -0.75, 0.18, 0.19 }, { -1, 0.17, 0.18 } }, { folds = 0.055, crease = near(-0.1, -0.95), sub = 9, seg = 48, wide = look.topWide, color = function(t, a)
             if math.abs(t - 0.2) < 0.012 then
                 return shade(look.top, 0.55) -- couture d'epaule
             end
@@ -721,7 +701,7 @@ function Body.build(look)
         end })
         add(upper)
         local fore = newMesh("ForeArm" .. tag, "fore" .. tag, M.Fabric)
-        loft(fore, if puffy then { { 0.08, 0.215, 0.225 }, { -0.2, 0.24, 0.25 }, { -0.5, 0.245, 0.25 }, { -0.68, 0.235, 0.24 }, { -0.75, 0.18, 0.185 }, { -0.77, 0.14, 0.15 }, { -0.9, 0.135, 0.145 } } else { { 0.06, 0.17, 0.18 }, { -0.2, 0.18, 0.185 }, { -0.5, 0.165, 0.17 }, { -0.74, 0.155, 0.16 }, { -0.81, 0.11, 0.115 }, { -0.9, 0.105, 0.11 } }, { folds = 0.055, crease = near(0, -0.68), rib = function(y)
+        loft(fore, if puffy then { { 0.08, 0.225, 0.235 }, { -0.2, 0.265, 0.275 }, { -0.5, 0.28, 0.285 }, { -0.66, 0.25, 0.255 }, { -0.74, 0.19, 0.195 }, { -0.8, 0.22, 0.225 }, { -0.94, 0.225, 0.23 }, { -1, 0.17, 0.18 } } else { { 0.06, 0.17, 0.18 }, { -0.2, 0.18, 0.185 }, { -0.5, 0.165, 0.17 }, { -0.74, 0.155, 0.16 }, { -0.81, 0.11, 0.115 }, { -0.9, 0.105, 0.11 } }, { folds = 0.055, crease = near(0, -0.68), rib = function(y)
             return y < -0.78
         end, sub = 9, seg = 48, wide = look.topWide, color = sleeve })
         add(fore)
@@ -731,21 +711,34 @@ function Body.build(look)
         local function skin(t)
             return shade(look.skin, 1 - 0.12 * t)
         end
-        -- gants de skate : paume et debut des doigts
+        -- gants : paume et debut des doigts
         local function glove(t)
             return look.glove or skin(t)
         end
-        loft(hand, { { 0.06, 0.06, 0.075 }, { -0.06, 0.06, 0.1 }, { -0.2, 0.06, 0.13 }, { -0.29, 0.05, 0.125 } }, { seg = 16, color = glove })
-        for finger = 0, 3 do
-            local z = -0.095 + finger * 0.062
-            local base = CFrame.new(0, -0.3, z) * CFrame.Angles(0, 0, -side * 0.75)
-            local long = if finger == 3 then 0.11 else 0.14
-            loft(hand, { { 0.03, 0.03, 0.03 }, { -long, 0.028, 0.028 } }, { seg = 8, sub = 2, cf = base, color = glove })
-            loft(hand, { { 0, 0.028, 0.028 }, { -long * 0.9, 0.022, 0.022 } }, { seg = 8, sub = 2, cf = base * CFrame.new(0, -long, 0) * CFrame.Angles(0, 0, -side * 1.1), color = skin })
+        if cartoon then
+            -- poing ferme de dessin anime : gros dos de main, doigts replies, pouce devant
+            loft(hand, { { 0.07, 0.07, 0.08 }, { -0.03, 0.09, 0.11 }, { -0.14, 0.1, 0.135 }, { -0.23, 0.085, 0.13 } }, { fixed = true, seg = 20, sub = 4, square = 0.8, color = glove })
+            for finger = 0, 3 do
+                local z = -0.1 + finger * 0.066
+                local r = if finger == 3 then 0.037 else 0.041
+                -- phalange du dessus, puis bout replie contre la paume
+                loft(hand, { { 0.06, r, r }, { -0.06, r, r } }, { fixed = true, seg = 10, sub = 3, cf = CFrame.new(-side * 0.025, -0.235, z) * CFrame.Angles(0, 0, side * (math.pi / 2 - 0.15)), color = glove })
+                loft(hand, { { 0.045, r, r }, { -0.05, r, r } }, { fixed = true, seg = 10, sub = 3, cf = CFrame.new(-side * 0.1, -0.175, z) * CFrame.Angles(0, 0, -side * 0.15), color = glove })
+            end
+            loft(hand, { { 0.06, 0.042, 0.042 }, { 0, 0.045, 0.045 }, { -0.08, 0.038, 0.038 } }, { fixed = true, seg = 12, sub = 3, cf = CFrame.new(-side * 0.1, -0.1, -0.1) * CFrame.Angles(-0.9, 0, side * 0.2), color = glove })
+        else
+            loft(hand, { { 0.06, 0.06, 0.075 }, { -0.06, 0.06, 0.1 }, { -0.2, 0.06, 0.13 }, { -0.29, 0.05, 0.125 } }, { seg = 16, color = glove })
+            for finger = 0, 3 do
+                local z = -0.095 + finger * 0.062
+                local base = CFrame.new(0, -0.3, z) * CFrame.Angles(0, 0, -side * 0.75)
+                local long = if finger == 3 then 0.11 else 0.14
+                loft(hand, { { 0.03, 0.03, 0.03 }, { -long, 0.028, 0.028 } }, { seg = 8, sub = 2, cf = base, color = glove })
+                loft(hand, { { 0, 0.028, 0.028 }, { -long * 0.9, 0.022, 0.022 } }, { seg = 8, sub = 2, cf = base * CFrame.new(0, -long, 0) * CFrame.Angles(0, 0, -side * 1.1), color = glove })
+            end
+            loft(hand, { { 0.02, 0.038, 0.038 }, { -0.1, 0.034, 0.034 }, { -0.2, 0.025, 0.025 } }, {
+                seg = 10, sub = 3, cf = CFrame.new(-side * 0.03, -0.09, -0.1) * CFrame.Angles(0.6, 0, -side * 0.35), color = glove,
+            })
         end
-        loft(hand, { { 0.02, 0.038, 0.038 }, { -0.1, 0.034, 0.034 }, { -0.2, 0.025, 0.025 } }, {
-            seg = 10, sub = 3, cf = CFrame.new(-side * 0.03, -0.09, -0.1) * CFrame.Angles(0.6, 0, -side * 0.35), color = skin,
-        })
         if look.handSize then -- mains rondes de dessin anime
             for i, v in hand.verts do
                 hand.verts[i] = v * look.handSize
@@ -758,7 +751,7 @@ function Body.build(look)
         add(hand)
 
         local thigh = newMesh("Thigh" .. tag, "thigh" .. tag, M.Fabric)
-        loft(thigh, if cartoon then { { 0.14, 0.22, 0.25, 0, 0.02 }, { -0.12, 0.265, 0.315, 0, 0.02 }, { -0.5, 0.305, 0.345 }, { -1, 0.28, 0.305 }, { -1.38, 0.26, 0.28 } } else { { 0.14, 0.24, 0.28, 0, 0.02 }, { -0.1, 0.3, 0.345, 0, 0.02 }, { -0.5, 0.27, 0.3 }, { -1, 0.215, 0.235 }, { -1.38, 0.2, 0.215 } }, { folds = 0.045, crease = near(0, -1.3), sub = 10, seg = 44, wide = look.pantsWide, color = denim(side) })
+        loft(thigh, if cartoon then { { 0.14, 0.22, 0.25, 0, 0.02 }, { -0.12, 0.265, 0.315, 0, 0.02 }, { -0.5, 0.32, 0.36 }, { -1, 0.32, 0.345 }, { -1.38, 0.29, 0.31 } } else { { 0.14, 0.24, 0.28, 0, 0.02 }, { -0.1, 0.3, 0.345, 0, 0.02 }, { -0.5, 0.27, 0.3 }, { -1, 0.215, 0.235 }, { -1.38, 0.2, 0.215 } }, { folds = 0.045, crease = near(0, -1.3), sub = 10, seg = 44, wide = look.pantsWide, color = denim(side) })
         if cartoon then
             -- poche cargo sur le cote, avec son rabat
             for _, box in { { -0.94, 0.19, 0.06, 0.2, 1.12 }, { -0.76, 0.065, 0.085, 0.22, 1.45 } } do
@@ -792,7 +785,7 @@ function Body.build(look)
             add(chain)
         end
         local shin = newMesh("Shin" .. tag, "shin" .. tag, M.Fabric)
-        loft(shin, if cartoon then { { 0.1, 0.24, 0.26, 0, -0.01 }, { -0.3, 0.275, 0.3, 0, 0.03 }, { -0.7, 0.265, 0.285, 0, 0.02 }, { -0.9, 0.28, 0.3, 0, 0.01 }, { -1.02, 0.27, 0.29 }, { -1.14, 0.29, 0.31, 0, -0.01 }, { -1.2, 0.25, 0.27 } } else { { 0.08, 0.185, 0.195, 0, -0.01 }, { -0.35, 0.205, 0.235, 0, 0.05 }, { -0.8, 0.17, 0.185, 0, 0.03 }, { -1.02, 0.17, 0.185, 0, 0.01 }, { -1.12, 0.125, 0.14 }, { -1.22, 0.12, 0.135 } }, { folds = 0.06, crease = near(0, -0.95), rib = function(y)
+        loft(shin, if cartoon then { { 0.1, 0.27, 0.29, 0, -0.01 }, { -0.25, 0.32, 0.345, 0, 0.02 }, { -0.6, 0.34, 0.36, 0, 0.02 }, { -0.86, 0.315, 0.335, 0, 0.01 }, { -0.98, 0.24, 0.26 }, { -1.08, 0.265, 0.285 }, { -1.2, 0.24, 0.26 } } else { { 0.08, 0.185, 0.195, 0, -0.01 }, { -0.35, 0.205, 0.235, 0, 0.05 }, { -0.8, 0.17, 0.185, 0, 0.03 }, { -1.02, 0.17, 0.185, 0, 0.01 }, { -1.12, 0.125, 0.14 }, { -1.22, 0.12, 0.135 } }, { folds = 0.06, crease = near(0, -0.95), rib = function(y)
             return not cartoon and y < -1.08
         end, sub = 9, seg = 44, wide = look.pantsWide, color = denim(side) })
         add(shin)
@@ -970,32 +963,6 @@ function Body.buildCoin()
         end
     end
     return gold, star
-end
-
--- Planche de skate galbee : grip dessus, bois sur la tranche, dessin dessous
-function Body.buildDeck(accent, accent2)
-    girth = 1
-    local deck = newMesh("Deck", "deck", Enum.Material.SmoothPlastic)
-    local rings = {}
-    for _, r in { { 1.86, 0.2, 0.36 }, { 1.76, 0.42, 0.31 }, { 1.5, 0.55, 0.17 }, { 1.2, 0.585, 0.04 }, { 0.8, 0.59, 0 }, { 0, 0.58, 0 }, { -0.8, 0.59, 0 }, { -1.2, 0.585, 0.04 }, { -1.5, 0.55, 0.17 }, { -1.76, 0.42, 0.31 }, { -1.86, 0.2, 0.36 } } do
-        table.insert(rings, { r[1], r[2], 0.06, 0, -r[3] })
-    end
-    loft(deck, rings, { seg = 56, sub = 9, square = 0.55, flat = true, cf = CFrame.Angles(math.pi / 2, 0, 0), color = function(_, a, p)
-        if math.abs(math.cos(a)) > 0.985 then
-            return C(214, 170, 112)
-        elseif math.sin(a) < 0 then
-            -- grip noir, bande et eclair
-            return if math.abs(math.abs(p.Y) - 1.28) < 0.045 then accent2 else C(26, 27, 31)
-        end
-        local k = (p.Y + 1.86) / 3.72
-        local stripe = math.floor((p.Y + p.X * 0.9) * 3.2) % 3
-        return if stripe == 0 then C(244, 240, 232) else accent:Lerp(accent2, k)
-    end })
-    addBolt(deck, accent, 0, 0, 1.05, 1.9, function(x, y)
-        return V(-x, 0.068, y)
-    end)
-    computeNormals(deck)
-    return deck
 end
 
 return Body

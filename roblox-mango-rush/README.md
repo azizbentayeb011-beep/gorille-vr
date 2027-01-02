@@ -25,7 +25,6 @@ Pour tester la sauvegarde et le classement dans Studio, publie le jeu, puis acti
 | Changer de voie | fleches ou Q / D | glisser a gauche / droite | croix ou stick |
 | Sauter | fleche haut, Z ou Espace | glisser vers le haut | A |
 | Glisser | fleche bas ou S | glisser vers le bas | B |
-| Skate (bouclier) | E | double tape ou bouton | X |
 | Pause | P | bouton II | Start |
 | Recommencer | R | | Y |
 
@@ -37,7 +36,6 @@ Pour tester la sauvegarde et le classement dans Studio, publie le jeu, puis acti
 - Chaque seconde au minuteur rapporte 5 pieces a depenser dans la boutique.
 - Percuter un obstacle de face : perdu. Cogner un cote : tu es juste repousse dans ta voie.
 - Les rampes jaunes menent sur le toit des trains.
-- Le skate te sauve une fois (piece ou choc) pendant 30 secondes. Tu en as 3 au depart.
 
 ## Graphismes
 
@@ -60,16 +58,15 @@ durees...). Le decor est dans **StarterPlayer** -> **StarterPlayerScripts** ->
 ## Pour les developpeurs
 
 - `src/shared/Sim.luau` : toute la logique, sans aucun objet Roblox.
-- Boutique : onglets Skate, Capes et Skins. Les prix sont dans `Config.luau`
+- Boutique : onglets Capes et Skins. Les prix sont dans `Config.luau`
   (`CAPES`, `SKINS`), les couleurs dans `src/client/Looks.luau`.
 - Createur : le compte Roblox qui publie le jeu a l'etiquette "Creator" au-dessus
   de la tete et la cape Creator. Le serveur verifie, personne d'autre ne peut l'avoir.
 - Accueil : ville de nuit construite dans `src/client/Lobby.luau` (le site utilise la meme, exportee dans `world.json`).
 - Modes de jeu : `Config.MODES`. Seul le mode Normal compte pour le classement ; les autres gardent un record personnel.
 - Mode Sol en lave : `LAVA = true` dans `Config.MODES`. Piste dans `Sim:generateLava`, lave dans `World.luau` (Roblox) et `web/lave.js` (site).
-- Skate : un skate est offert a chaque course quand le joueur n'en a plus.
 - Menu Creator : touche F2 ou « Creator » en bas de l'accueil, seulement pour le createur. Il cherche un pseudo et offre
-  (ou reprend) capes, skins, pieces et skates, meme si le joueur est absent. La cape CC,
+  (ou reprend) capes, skins et pieces, meme si le joueur est absent. La cape CC,
   pour ceux qui font des lives et des videos, ne s'obtient que par ce menu.
 - `src/first` : ecran de chargement, affiche avant le reste du jeu.
 - `src/client` : affichage, commandes, camera. `src/server` : pieces, boutique, sauvegarde.

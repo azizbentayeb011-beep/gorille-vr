@@ -32,7 +32,7 @@ local TweenService = game:GetService("TweenService")
 local player = Players.LocalPlayer
 local C = Color3.fromRGB
 local BLACK = C(14, 10, 20)
-local TIPS = { "Évite les pièces le plus longtemps possible !", "Saute par-dessus les barrières", "Le skate te sauve une fois" }
+local TIPS = { "Évite les pièces le plus longtemps possible !", "Saute par-dessus les barrières", "Dans la lave, reste sur les trains !" }
 
 local function make(class, props, parent)
     local i = Instance.new(class)
@@ -139,11 +139,6 @@ Config.LOW_TOP = 3.5
 Config.HIGH_BOTTOM = 3.2
 Config.HIGH_TOP = 6 -- assez bas pour sauter par-dessus
 Config.BARRIER_LENGTH = 5 -- assez epais pour courir dessus
-
--- Skate (bouclier)
-Config.BOARD_TIME = 30
-Config.BOARD_PRICE = 300
-Config.START_BOARDS = 3
 
 -- Accessoires de la boutique. Colors : couleurs du dessin dans la boutique.
 Config.CAPES = {
@@ -255,13 +250,12 @@ local TRAIN_APPROACH = 0.5 -- un train mobile avance de 0.5 stud par stud couru
 local TRAIN_WAKE = 200 -- il demarre quand le joueur est a cette distance
 local HALF_WIDTH = { train = 4, ramp = 4, low = 4, high = 4 }
 
--- opts : rng() -> [0,1[ ; boards = nombre de skates
+-- opts : rng() -> [0,1[
 function Sim.new(config, opts)
     local self = setmetatable({}, Sim)
     self.cfg = config
     self.rng = opts.rng
     self.durations = opts.durations
-    self.boards = opts.boards or 0
 
     -- time est le minuteur : il s'arrete des que dead est vrai
     self.time, self.z = 0, 0
@@ -271,7 +265,7 @@ function Sim.new(config, opts)
     self.cruise, self.speed = config.START_SPEED, config.START_SPEED -- vitesse normale, vitesse reelle
     self.lane, self.x, self.y, self.vy = 0, 0, 0, 0
     self.grounded, self.sinceGround, self.jumpBuffer = true, 0, 0
-    self.roll, self.invuln, self.board = 0, 0, 0
+    self.roll = 0
     self.dead = false
 
     self.obstacles, self.pickups, self.events = {}, {}, {}
@@ -323,12 +317,14 @@ function Sim:addPickup(kind, lane, z, y)
     self:emit("spawn", p)
 end
 
-function Sim:addBarrier(lane, z)
+-- base : hauteur du sol sous la barriere (0, ou le toit d'un train)
+function Sim:addBarrier(lane, z, base)
     local c = self.cfg
+    base = base or 0
     if self.rng() < 0.55 then
-        return self:addObstacle("low", lane, z, c.BARRIER_LENGTH, 0, c.LOW_TOP)
+        return self:addObstacle("low", lane, z, c.BARRIER_LENGTH, base, base + c.LOW_TOP, { base = base })
     end
-    return self:addObstacle("high", lane, z, c.BARRIER_LENGTH, c.HIGH_BOTTOM, c.HIGH_TOP)
+    return self:addObstacle("high", lane, z, c.BARRIER_LENGTH, base + c.HIGH_BOTTOM, base + c.HIGH_TOP, { base = base })
 end
 
 -- Pieces en travers du chemin : il faut sauter ou glisser, comme une barriere
@@ -342,28 +338,32 @@ function Sim:addCoinHurdle(lane, z)
     return "high"
 end
 
--- Une rangee de pieces sur un toit : basse (a sauter) ou haute (a passer en glissade)
-function Sim:addRoofHurdle(lane, z)
+-- Sur un toit : une barriere (si barrier), ou une rangee de pieces, basse (a sauter) ou
+-- haute (a passer en glissade). Renvoie le geste a faire et l'endroit ou ca commence.
+function Sim:addRoofHurdle(lane, z, barrier)
     local roof = self.cfg.TRAIN_HEIGHT
+    if barrier and self.rng() < 0.6 then
+        return self:addBarrier(lane, z, roof).kind, z
+    end
     if self.rng() < 0.6 then
         for k = -1, 1 do
             self:addPickup("coin", lane, z + k * 3.5, roof + LOW_COIN)
         end
-        return "low"
+        return "low", z - 3.5
     end
     for k = -1, 1, 2 do
         self:addPickup("coin", lane, z + k * 2, roof + HIGH_COIN)
         self:addPickup("coin", lane, z + k * 2, roof + HIGH_COIN + 2.6)
     end
-    return "high"
+    return "high", z
 end
 
--- Rangees de pieces sur le toit d'un train : a sauter (basses) ou a passer en
--- glissade (hautes), avec le temps de retomber entre deux.
+-- Barrieres et rangees de pieces sur le toit d'un train, avec le temps de retomber
+-- entre deux. Jamais de barriere collee au debut : on doit la voir venir.
 function Sim:addRoofCoins(lane, z, len)
     local d = math.min(math.max(20, self.cruise * 0.4), len / 2)
     while d <= len - 12 do
-        self:addRoofHurdle(lane, z + d)
+        self:addRoofHurdle(lane, z + d, d >= self.cruise * 0.4)
         d += math.max(38, self.cruise * 1.05)
     end
 end
@@ -410,8 +410,8 @@ function Sim:generateLava()
     finish = self.busy[path]
     -- des pieces sur le toit, mais jamais pres du bord
     while d <= finish - speed * 1.05 do
-        local kind = self:addRoofHurdle(path, d)
-        table.insert(self.pathLog, { z = if kind == "low" then d - 3.5 else d, lane = path, kind = kind })
+        local kind, from = self:addRoofHurdle(path, d, true)
+        table.insert(self.pathLog, { z = from, lane = path, kind = kind })
         d += math.max(38, speed * 1.15)
     end
     -- les autres trains : souvent couverts de pieces, et ils s'arretent plus tot
@@ -425,6 +425,8 @@ function Sim:generateLava()
                     for k = z + 4, self.busy[lane] - 4, 6 do
                         self:addPickup("coin", lane, k, self.cfg.TRAIN_HEIGHT + 2.5)
                     end
+                else
+                    self:addBarrier(lane, (z + self.busy[lane]) / 2, self.cfg.TRAIN_HEIGHT)
                 end
             end
         end
@@ -552,16 +554,6 @@ function Sim:slide()
     self:emit("roll")
 end
 
-function Sim:useBoard()
-    if self.dead or self.board > 0 or self.boards <= 0 then
-        return false
-    end
-    self.boards -= 1
-    self.board = self.cfg.BOARD_TIME
-    self:emit("board")
-    return true
-end
-
 -- ===== Physique =====
 
 function Sim:removePickup(index)
@@ -614,72 +606,20 @@ function Sim:removeObstacle(index)
     self:emit("remove", o)
 end
 
-function Sim:clearAhead(distance)
-    for i = if self.cfg.LAVA then 0 else #self.obstacles, 1, -1 do -- sans les trains, on tomberait dans la lave
-        if self:nearOf(self.obstacles[i]) < self.z + distance then
-            self:removeObstacle(i)
-        end
-    end
-    for i = #self.pickups, 1, -1 do
-        local p = self.pickups[i]
-        if p.kind == "coin" and p.z < self.z + distance then
-            self:removePickup(i)
-        end
-    end
-end
-
 function Sim:die(reason)
     self.dead = true
     self.deathReason = reason
     self:emit("crash")
 end
 
--- Le skate encaisse le choc a la place du joueur
-function Sim:breakBoard()
-    self.board = 0
-    self.invuln = 2
-    self:clearAhead(120)
-    self:emit("boardBreak")
-end
-
--- Tombe dans la lave : perdu, sauf si le skate fait rebondir assez haut pour remonter sur un toit
-function Sim:burn()
-    if self.invuln <= 0 then
-        if self.board <= 0 then
-            self:die("lava")
-            return
-        end
-        self:breakBoard()
-    end
-    self.y, self.vy = self.cfg.LAVA_LEVEL, 64
-end
-
 function Sim:hit(o, lateral)
-    if self.cfg.LAVA and (self.invuln > 0 or self.board > 0) then
-        if self.invuln <= 0 then
-            self:breakBoard()
-        end
-        self.y, self.vy = o.top, 0 -- remis sur le toit
-        return
-    end
     if lateral then
         -- cogne sur le cote : renvoye dans le couloir d'ou il vient
         local center = o.lane * self.cfg.LANE_WIDTH
         local side = if self.x < center then -1 else 1
         self.x = center + side * (HALF_WIDTH[o.kind] + PLAYER_HALF + 0.05)
         self.lane = math.clamp(o.lane + side, -1, 1)
-        if self.invuln > 0 then
-            return
-        end
-        if self.board <= 0 then
-            self:emit("stumble")
-            return
-        end
-    end
-    if self.invuln > 0 then
-        self:clearAhead(20)
-    elseif self.board > 0 then
-        self:breakBoard()
+        self:emit("stumble")
     else
         self:die("crash")
     end
@@ -704,17 +644,10 @@ function Sim:checkObstacles(prevZ)
     end
 end
 
--- Toucher une piece arrete le minuteur et finit la course
+-- Toucher une piece arrete le minuteur ; la course continue
 function Sim:touchCoin(p)
-    if self.invuln > 0 then
-        return
-    end
     self:emit("coin", p)
-    if self.stopped then
-        return -- le minuteur est deja arrete : plus rien a perdre
-    elseif self.board > 0 then
-        self:breakBoard()
-    else
+    if not self.stopped then
         self.stopped = true -- le minuteur s'arrete, la course continue
         self:emit("timerStop")
     end
@@ -761,22 +694,13 @@ function Sim:tick(dt)
 
     -- minuteurs
     self.roll = math.max(0, self.roll - dt)
-    self.invuln = math.max(0, self.invuln - dt)
     self.jumpBuffer = math.max(0, self.jumpBuffer - dt)
-    if self.board > 0 then
-        self.board = math.max(0, self.board - dt)
-        if self.board == 0 then
-            self:emit("boardEnd")
-        end
-    end
 
     self.vy -= c.GRAVITY * dt
     self.y += self.vy * dt
     if c.LAVA and self.y <= c.LAVA_LEVEL then
-        self:burn()
-        if self.dead then
-            return
-        end
+        self:die("lava")
+        return
     end
     local floor = self:floor()
     if self.y <= floor and self.vy <= 0 then
@@ -880,14 +804,13 @@ local getBoard = remote("RemoteFunction", "GetLeaderboard")
 local admin = remote("RemoteFunction", "Admin") -- menu F2, createur seulement
 local gifted = remote("RemoteEvent", "Gifted")
 local startRun = remote("RemoteEvent", "StartRun")
-local useBoard = remote("RemoteEvent", "UseBoard")
 local introSeen = remote("RemoteEvent", "IntroSeen")
 
 -- ===== Donnees =====
 local profiles = {} -- [player] = { data, canSave, dirty, runStart, busy }
 
 local function newData()
-    return { Coins = 0, BestTime = 0, Best = {}, Boards = Config.START_BOARDS, Intro = false, Owned = { ninja = true }, Skin = "ninja", Gifts = {}, Received = { Coins = 0, Boards = 0 } }
+    return { Coins = 0, BestTime = 0, Best = {}, Intro = false, Owned = { ninja = true }, Skin = "ninja", Gifts = {}, Received = { Coins = 0 } }
 end
 
 -- les bonus n'existent plus : ce qui a ete depense pour eux est rendu
@@ -898,7 +821,7 @@ local function readSave(saved)
     if type(saved) == "table" then
         data.Coins = tonumber(saved.Coins) or data.Coins
         data.BestTime = tonumber(saved.BestTime) or data.BestTime
-        data.Boards = tonumber(saved.Boards) or data.Boards
+        data.Coins += math.max(0, (tonumber(saved.Boards) or 0) - 3) * 300 -- anciens skates achetes : rendus en pieces
         for _, mode in Config.MODES do -- records des autres modes
             data.Best[mode.Id] = type(saved.Best) == "table" and tonumber(saved.Best[mode.Id]) or nil
         end
@@ -959,14 +882,14 @@ local function giveCreatorItems(player, data)
 end
 
 -- Cadeaux du createur, gardes a part pour pouvoir les donner a quelqu'un qui n'est pas connecte :
--- { Items = { cc = true }, Coins = total donne, Boards = total donne }
+-- { Items = { cc = true }, Coins = total donne }
 local function readGift(saved)
-    local gift = { Items = {}, Coins = 0, Boards = 0 }
+    local gift = { Items = {}, Coins = 0 }
     if type(saved) == "table" then
         for id, on in if type(saved.Items) == "table" then saved.Items else {} do
             gift.Items[id] = (on == true and Config.item(id) ~= nil) or nil
         end
-        gift.Coins, gift.Boards = tonumber(saved.Coins) or 0, tonumber(saved.Boards) or 0
+        gift.Coins = tonumber(saved.Coins) or 0
     end
     return gift
 end
@@ -984,13 +907,11 @@ local function applyGift(player, profile, gift)
         end
     end
     data.Gifts = table.clone(gift.Items)
-    for name, word in { Coins = "pièces", Boards = "skates" } do
-        local more = gift[name] - data.Received[name]
-        if more > 0 then
-            data[name] += more
-            data.Received[name] = gift[name]
-            table.insert(news, "+" .. more .. " " .. word)
-        end
+    local more = gift.Coins - data.Received.Coins
+    if more > 0 then
+        data.Coins += more
+        data.Received.Coins = gift.Coins
+        table.insert(news, "+" .. more .. " pièces")
     end
     giveCreatorItems(player, data)
     profile.dirty = true
@@ -1151,14 +1072,6 @@ introSeen.OnServerEvent:Connect(function(player)
     end
 end)
 
-useBoard.OnServerEvent:Connect(function(player)
-    local profile = profiles[player]
-    if profile and profile.runStart and profile.data.Boards > 0 then
-        profile.data.Boards -= 1
-        profile.dirty = true
-    end
-end)
-
 local function cleanNumber(value, max)
     if type(value) ~= "number" or value ~= value then
         return 0
@@ -1202,13 +1115,7 @@ buy.OnServerInvoke = function(player, id)
         return nil
     end
     local data = profile.data
-    if id == "board" then
-        if data.Coins >= Config.BOARD_PRICE then
-            data.Coins -= Config.BOARD_PRICE
-            data.Boards += 1
-            profile.dirty = true
-        end
-    elseif Config.item(id) then
+    if Config.item(id) then
         local item, kind = Config.item(id)
         if not item.Creator and not item.Gift and not Config.owns(data, id) and data.Coins >= item.Price then
             data.Coins -= item.Price
@@ -1304,10 +1211,10 @@ local adminActions = {
         local ok, gift = pcall(giftStore.GetAsync, giftStore, "u_" .. userId)
         return ok and readGift(gift) or nil
     end,
-    -- Offre ou reprend une cape ou un skin ; "Coins" et "Boards" ajoutent une quantite
+    -- Offre ou reprend une cape ou un skin ; "Coins" ajoute des pieces
     give = function(_, userId, what, value)
         local item = Config.item(what)
-        if not (item and not item.Creator) and what ~= "Coins" and what ~= "Boards" then
+        if not (item and not item.Creator) and what ~= "Coins" then
             return nil
         end
         local ok, gift = changeGift(userId, function(gift)
@@ -1413,7 +1320,7 @@ progress(0.15)
 
 local mode = "menu" -- "menu" (aussi pendant le chargement), "intro", "run", "pause", "over"
 local intro -- le film en cours, seulement la toute premiere fois
-local state = { Coins = 0, BestTime = 0, Boards = 0 }
+local state = { Coins = 0, BestTime = 0 }
 local hud
 
 local modeId = "normal" -- mode de jeu choisi a l'accueil
@@ -1425,7 +1332,6 @@ local function newSim(id)
         rng = function()
             return rng:NextNumber() * 0.999999 -- toujours < 1
         end,
-        boards = math.max(1, state.Boards), -- un skate offert par course quand il n'en reste plus
     })
 end
 
@@ -1591,13 +1497,6 @@ local function resume()
     end
 end
 
-local function useBoard()
-    if mode == "run" and sim:useBoard() then
-        state.Boards = math.max(0, state.Boards - 1)
-        remotes.UseBoard:FireServer()
-    end
-end
-
 -- Menu Creator (F2, ou le bouton du menu), seulement pour le createur (le serveur verifie aussi)
 local function closeAdmin()
     if hud.screens.admin.Visible then
@@ -1624,7 +1523,6 @@ hud = Hud.new(player:WaitForChild("PlayerGui"), Config, {
     menu = goMenu,
     pause = pause,
     resume = resume,
-    board = useBoard,
     quit = function()
         if mode == "pause" then
             finish()
@@ -1692,8 +1590,6 @@ local function command(name)
         sim:jump()
     elseif name == "slide" then
         sim:slide()
-    elseif name == "board" then
-        useBoard()
     end
 end
 
@@ -1704,10 +1600,9 @@ local KEYS = {
     [K.Right] = "right", [K.D] = "right", [K.DPadRight] = "right",
     [K.Up] = "jump", [K.W] = "jump", [K.Space] = "jump", [K.DPadUp] = "jump", [K.ButtonA] = "jump",
     [K.Down] = "slide", [K.S] = "slide", [K.DPadDown] = "slide", [K.ButtonB] = "slide",
-    [K.E] = "board", [K.ButtonX] = "board",
 }
 
-local swipe, lastTap = nil, 0
+local swipe = nil
 local stickReady = true
 
 UserInputService.InputBegan:Connect(function(input, processed)
@@ -1775,15 +1670,6 @@ end)
 
 UserInputService.InputEnded:Connect(function(input)
     if swipe and input == swipe.input then
-        -- double tape = skate
-        if not swipe.done and os.clock() - swipe.start < 0.25 then
-            if os.clock() - lastTap < 0.35 then
-                command("board")
-                lastTap = 0
-            else
-                lastTap = os.clock()
-            end
-        end
         swipe = nil
     end
 end)
@@ -1815,12 +1701,6 @@ local function handle(event)
         if not playCustom(kind) then
             playSound(kind, 0.95 + math.random() * 0.1)
         end
-    elseif kind == "board" then
-        playSound("power", 1.3)
-        hud:say("🛹 Skate !")
-    elseif kind == "boardBreak" then
-        playSound("hit", 1.2)
-        hud:say("Sauvé par le skate !")
     elseif kind == "stumble" then
         playSound("hit", 1.5)
         hud:say("Oups !")
@@ -1849,11 +1729,11 @@ local function updateCamera(dt)
     local portrait = camera.ViewportSize.Y > camera.ViewportSize.X
     camera.CameraType = Enum.CameraType.Scriptable
     if mode == "menu" then
-        camera.FieldOfView = if portrait then 70 else 50
+        camera.FieldOfView = if portrait then 72 else 52
         camHeight, camX = 0, 0
         if hud:trying() then -- le personnage a cote de la fenetre
             local side = if portrait then 0 else 3.6 * math.min(1.3, camera.ViewportSize.X / camera.ViewportSize.Y / 1.78)
-            camera.CFrame = CFrame.lookAt(Vector3.new(side, 3.6, z + (if portrait then 12.5 else 9.5)), Vector3.new(side, if portrait then -1.7 else 1.9, z))
+            camera.CFrame = CFrame.lookAt(Vector3.new(side, 3.9, z + (if portrait then 13 else 11)), Vector3.new(side, if portrait then -1.2 else 2.6, z))
             return
         end
         -- accueil : le coureur a droite de la liste des modes (au milieu sur un telephone droit)
@@ -1909,7 +1789,7 @@ RunService:BindToRenderStep("CoinRunner", Enum.RenderPriority.Camera.Value + 1, 
     local wanted = if hud:trying() == "Cape" then 0.55 + 0.35 * sway elseif hud:trying() then math.pi + 0.5 * sway else math.pi
     showYaw += (wanted - showYaw) * (1 - math.exp(-dt * 5))
     runner:update(step, sim, world:toWorld(sim.viewZ), if intro and intro.still then "menu" else mode, if intro then intro.yaw elseif mode == "menu" then showYaw else nil)
-    local running = (mode == "run" or (intro and not intro.still)) and sim.grounded and not sim.dead and sim.roll <= 0 and sim.board <= 0
+    local running = (mode == "run" or (intro and not intro.still)) and sim.grounded and not sim.dead and sim.roll <= 0
     if #custom.steps > 0 then -- un son par pas : le pied touche juste avant que les jambes se croisent
         local stride = math.floor((runner.moves.phase + 0.5) / math.pi)
         if running and stride ~= lastStride then
@@ -2125,42 +2005,6 @@ local function computeNormals(mesh)
     mesh.normals = sums
 end
 
--- Eclair centre en 0, environ 0.5 x 1 stud
-local BOLT = { { 0.12, 0.5 }, { -0.25, -0.05 }, { -0.03, -0.05 }, { -0.14, -0.5 }, { 0.25, 0.1 }, { 0.03, 0.1 }, { 0.24, 0.5 } }
-
--- Applique un eclair net sur une surface : surface(x, y) donne le point 3D
-local function addBolt(mesh, color, cx, cy, width, height, surface)
-    local first, rows, columns = #mesh.verts + 1, 0, 5
-    -- bord gauche et bord droit du dessin a la hauteur y
-    for i = 0, 40 do
-        local y = 0.4999 - i / 40 * 0.9998
-        local left, right = math.huge, -math.huge
-        for k = 1, #BOLT do
-            local a, b = BOLT[k], BOLT[k % #BOLT + 1]
-            if (a[2] > y) ~= (b[2] > y) then
-                local x = a[1] + (b[1] - a[1]) * (y - a[2]) / (b[2] - a[2])
-                left, right = math.min(left, x), math.max(right, x)
-            end
-        end
-        for c = 0, columns do
-            local x = left + (right - left) * c / columns
-            table.insert(mesh.verts, surface(cx + x * width, cy + y * height))
-            table.insert(mesh.colors, color)
-        end
-        rows += 1
-    end
-    for r = 0, rows - 2 do
-        for c = 0, columns - 1 do
-            local p = first + r * (columns + 1) + c
-            local q = p + columns + 1
-            -- visible de l exterieur
-            for _, t in { { p, q, p + 1 }, { p + 1, q, q + 1 } } do
-                table.insert(mesh.tris, t)
-            end
-        end
-    end
-end
-
 -- ===== Tete =====
 local function headPoint(d)
     if cartoon then -- jeune : machoire nette, pommettes, nez bien dessine
@@ -2256,8 +2100,8 @@ local function buildHead(look)
             end
             color = shade(color, 1 + 0.025 * math.noise(p.X * 9, p.Y * 9, p.Z * 9))
             if d.Z < 0 then -- la peau s'ouvre derriere les paupieres
-                local e = ((math.abs(p.X) - 0.118) / 0.071) ^ 2 + ((p.Y + 0.01) / 0.047) ^ 2
-                p += V(0, 0, 0.06 * smooth(1, 0.55, e))
+                local e = ((math.abs(p.X) - 0.118) / 0.095) ^ 2 + ((p.Y + 0.004) / 0.058) ^ 2
+                p += V(0, 0, 0.075 * smooth(1, 0.62, e))
             end
             return p, color
         end
@@ -2348,7 +2192,7 @@ local function buildFace(look)
         end)
     end
 
-    local E = 1.2
+    local E = 1.45
     local R, EY = 0.066 * E, -0.01
     for side = -1, 1, 2 do
         local cx = side * 0.118
@@ -2396,7 +2240,7 @@ local function buildFace(look)
         -- sourcil epais et net, qui s'affine vers la tempe
         stroke(15, look.hair, function(c)
             local ends = math.min(1, 0.45 + math.min(c, 1 - c) * 8)
-            return side * (0.046 + 0.145 * c), EY + 0.086 + 0.017 * math.sin(c * math.pi * 0.72), 0.0185 * (1 - 0.6 * c ^ 1.6) * ends, 0.01
+            return side * (0.046 + 0.145 * c), EY + 0.106 + 0.017 * math.sin(c * math.pi * 0.72), 0.0185 * (1 - 0.6 * c ^ 1.6) * ends, 0.01
         end)
     end
     return face
@@ -2409,7 +2253,7 @@ local function buildMask(look)
     sphereGrid(mask, 84, 96, function(d)
         local p = headPoint(d)
         local y = p.Y - 0.006 - 0.02 * math.cos(p.X * 9) -- la fente descend un peu sur le nez
-        local wide, high = 0.262, if y > 0 then 0.098 else 0.09
+        local wide, high = 0.272, if y > 0 then 0.145 else 0.098
         local e = (p.X / wide) ^ 2 + (y / high) ^ 2
         local front = smooth(0, 0.25, -d.Z)
         local open = smooth(1.16, 0.74, e) * front
@@ -2431,11 +2275,11 @@ end
 local PEAK = V(0, 0.5, 0.86).Unit
 local function hoodPoint(d)
     local fold = math.noise(d.X * 3, d.Y * 5, d.Z * 3 + 7) + 0.5 * math.noise(d.X * 8, d.Y * 9, d.Z * 8)
-    local out = V(d.X * (if cartoon then 0.385 else 0.395), d.Y * (if cartoon then (if d.Y > 0 then 0.455 else 0.5) elseif d.Y > 0 then 0.5 else 0.52), d.Z * (if d.Z < 0 then (if cartoon then 0.375 else 0.4) elseif cartoon then 0.415 else 0.47))
+    local out = V(d.X * (if cartoon then 0.44 - 0.07 * math.abs(d.Y) else 0.395), d.Y * (if cartoon then (if d.Y > 0 then 0.455 else 0.5) elseif d.Y > 0 then 0.5 else 0.52), d.Z * (if d.Z < 0 then (if cartoon then 0.375 else 0.4) elseif cartoon then 0.415 else 0.47))
     out *= 1 + (if cartoon then 0.02 else 0.05) * fold
     if cartoon then
         out *= 1.1
-        out += V(0, 0.07, 0.1) * math.max(0, d:Dot(PEAK)) ^ 3 -- la pointe
+        out += V(0, 0.07, 0.1) * math.max(0, d:Dot(PEAK)) ^ 3 + V(0, 0.1, 0) * math.max(0, d.Y) ^ 5 -- la pointe
         out += V(0, 0.03, -0.075) * smooth(0.1, 0.75, -d.Z) * smooth(-0.6, 0.5, d.Y) -- le bord avance au-dessus du front
     end
     return out, fold
@@ -2447,7 +2291,7 @@ local function buildHood(look)
     sphereGrid(hood, 56, 72, function(d)
         local p = headPoint(d)
         local x, y = d.X * 0.285, d.Y * 0.385
-        local e = (x / (if cartoon then 0.262 else 0.225)) ^ 2 + ((y + 0.035) / 0.315) ^ 2
+        local e = (x / (if cartoon then 0.275 else 0.225)) ^ 2 + ((y + 0.035) / 0.315) ^ 2
         local front = smooth(-0.05, 0.3, -d.Z)
         local open = smooth(1.2, 0.95, e) * front
         local rim = math.exp(-((e - 1.4) / 0.3) ^ 2) * front
@@ -2530,9 +2374,6 @@ function Body.build(look)
             return look.trim
         end
         local color = if p.Y < -0.13 and not cartoon then look.topDark else look.top
-        if look.line and math.abs(p.Y - 0.92) < 0.02 then
-            return look.line
-        end
         if look.accent and not look.plain then
             -- empiecement fonce aux epaules, lisere de couleur
             if p.Y > 1.3 then
@@ -2590,58 +2431,77 @@ function Body.build(look)
             end
             return V(x, y, -0.6 - out)
         end
-        -- poche kangourou : un morceau de tissu pose devant, lisere aux deux ouvertures
-        local LOW, HIGH = -0.14, 0.42
-        local function side(v)
-            return 0.55 - 0.23 * smooth(0.12, 1, v)
+        local function rod(a, b, thick, color, tip)
+            local long = (a - b).Magnitude / 2
+            local up = (a - b).Unit
+            local right = up:Cross(Vector3.zAxis).Unit
+            loft(chest, if tip then { { long, thick, thick }, { -long * 0.8, thick, thick }, { -long * 0.82, thick * 1.35, thick * 1.35 }, { -long, thick * 1.3, thick * 1.3 } } else { { long, thick, thick }, { -long, thick, thick } }, {
+                fixed = true, seg = 8, sub = 3, cf = CFrame.fromMatrix((a + b) / 2, right, up), color = function()
+                    return color
+                end,
+            })
         end
-        local first, rows, columns = #chest.verts + 1, 12, 33
-        for row = 0, rows - 1 do
-            for c = 0, columns - 1 do
-                local u, v = c / (columns - 1) * 2 - 1, row / (rows - 1)
-                local rim = math.min(1 - math.abs(u), v * 1.2 + 0.02, (1 - v) * 0.9)
-                local p = belly(u * side(v), LOW + (HIGH - LOW) * v, -0.03 + 0.085 * smooth(0, 0.07, rim) + 0.015 * smooth(0.05, 0.5, rim))
-                table.insert(chest.verts, p)
-                table.insert(chest.colors, shade(look.top, if rim < 0.03 then 0.55 elseif rim < 0.09 then 0.86 else 1.02 + 0.1 * math.noise(u * 3, v * 4, 2)))
-            end
-        end
-        for row = 0, rows - 2 do
-            for c = 0, columns - 2 do
-                local a = first + row * columns + c
-                table.insert(chest.tris, { a, a + columns + 1, a + 1 })
-                table.insert(chest.tris, { a, a + columns, a + columns + 1 })
-            end
+        -- fermeture eclair claire, du col au milieu du ventre
+        for i = 0, 3 do
+            rod(belly(0, 1.2 - i * 0.2, 0.012), belly(0, 1 - i * 0.2, 0.012), 0.022, look.piping or look.line or look.accent)
         end
         for k = -1, 1, 2 do
-            local function rod(a, b, thick, color, tip)
-                local long = (a - b).Magnitude / 2
-                local up = (a - b).Unit
-                local right = up:Cross(Vector3.zAxis).Unit
-                loft(chest, if tip then { { long, thick, thick }, { -long * 0.8, thick, thick }, { -long * 0.82, thick * 1.35, thick * 1.35 }, { -long, thick * 1.3, thick * 1.3 } } else { { long, thick, thick }, { -long, thick, thick } }, {
-                    fixed = true, seg = 8, sub = 3, cf = CFrame.fromMatrix((a + b) / 2, right, up), color = function()
-                        return color
-                    end,
-                })
-            end
-            local function opening(v)
-                return belly(k * side(v) * 0.985, LOW + (HIGH - LOW) * v, 0.05)
-            end
-            rod(opening(0.9), opening(0.22), 0.02, look.piping or look.accent)
             -- cordons : sortent du col et pendent devant
-            rod(V(k * 0.16, 1.46, -0.655), V(k * 0.14, 1.2, -0.665), 0.03, look.cord)
-            rod(V(k * 0.14, 1.22, -0.665), V(k * 0.12, 0.74, -0.655), 0.03, look.cord, true)
+            rod(V(k * 0.16, 1.46, -0.655), V(k * 0.15, 1.25, -0.665), 0.03, look.cord)
+            rod(V(k * 0.15, 1.27, -0.665), V(k * 0.17, 0.95, -0.69), 0.03, look.cord, true)
         end
     end
     add(chest)
-    if cartoon then -- ceinture a clip par-dessus le sweat
-        local belt = newMesh("Belt", "spine", M.SmoothPlastic)
-        loft(belt, { { -0.17, 0.64, 0.5 }, { -0.18, 0.695, 0.575 }, { -0.29, 0.69, 0.57 }, { -0.3, 0.62, 0.48 } }, { seg = 64, sub = 3, square = 0.92, wide = look.topWide, color = function(t)
-            return if look.line and math.abs(t - 0.5) > 0.3 and math.abs(t - 0.5) < 0.42 then shade(look.line, 0.8) else shade(look.topDark, 1.1)
-        end })
-        loft(belt, { { 0.085, 0.11, 0.03 }, { 0.07, 0.13, 0.045 }, { -0.07, 0.13, 0.045 }, { -0.085, 0.11, 0.03 } }, { fixed = true, seg = 20, sub = 2, square = 0.5, cf = CFrame.new(0, -0.235, -0.87), color = function()
-            return C(150, 154, 166)
-        end })
-        add(belt)
+    if cartoon then -- sangle en travers du buste, de l'epaule droite a la hanche gauche
+        local strap = newMesh("Strap", "spine", M.SmoothPlastic)
+        local wide = girth * (look.topWide or 1)
+        local function spot(a, y)
+            for i = 1, #torso - 1 do
+                local p, q = torso[i], torso[i + 1]
+                if y <= p[1] and y >= q[1] then
+                    local k = (p[1] - y) / (p[1] - q[1])
+                    local ca, sa = math.cos(a), math.sin(a)
+                    return V(math.sign(ca) * math.abs(ca) ^ 0.92 * (p[2] + (q[2] - p[2]) * k) * wide, y, math.sign(sa) * math.abs(sa) ^ 0.92 * (p[3] + (q[3] - p[3]) * k) * wide)
+                end
+            end
+            return V(0, y, 0)
+        end
+        local around = 72
+        local section = { { -0.13, -0.05 }, { -0.14, 0.05 }, { -0.1, 0.085 }, { 0.1, 0.085 }, { 0.14, 0.05 }, { 0.13, -0.05 } } -- hauteur, epaisseur
+        local function frame(a) -- point de la sangle, et ses directions
+            local y = 0.68
+            for _ = 1, 12 do
+                y = 0.5 * y + 0.5 * math.clamp(0.68 + 0.85 * spot(a, y).X, -0.1, 1.42)
+            end
+            return spot(a, y)
+        end
+        for i = 0, around do
+            local a = -i / around * TAU
+            local p = frame(a)
+            local along = (frame(a - 0.03) - frame(a + 0.03)).Unit
+            local out = V(p.X, 0, p.Z).Unit
+            local up = out:Cross(along).Unit
+            if up.Y < 0 then
+                up = -up
+            end
+            for _, c in section do
+                table.insert(strap.verts, p + up * c[1] + out * c[2])
+                table.insert(strap.colors, shade(look.strap, if c[2] < 0.08 then 1.1 else 0.72))
+            end
+        end
+        stitch(strap, 1, around + 1, #section)
+        for _, a in { -2.05, -1.0 } do -- deux boucles de metal
+            local p = frame(a)
+            local along = (frame(a - 0.03) - frame(a + 0.03)).Unit
+            local out = V(math.cos(a) * 0.75, 0, math.sin(a)).Unit
+            loft(strap, { { 0.17, 0.1, 0.03 }, { 0.15, 0.125, 0.05 }, { -0.15, 0.125, 0.05 }, { -0.17, 0.1, 0.03 } }, {
+                fixed = true, seg = 20, sub = 2, square = 0.5, cf = CFrame.fromMatrix(p + out * 0.1, along, out:Cross(along).Unit), color = function()
+                    return C(104, 108, 120)
+                end,
+            })
+        end
+        table.insert(strap.blobs, { cf = CFrame.new(0, 0.65, 0) * CFrame.Angles(0, 0, 0.7), size = V(1.9, 0.26, 1.34), color = look.strap })
+        add(strap)
     end
 
     local neck = newMesh("Neck", "spine", M.SmoothPlastic)
@@ -2687,7 +2547,7 @@ function Body.build(look)
         end
         local puffy = cartoon -- manches amples
         local upper = newMesh("UpperArm" .. tag, "arm" .. tag, M.Fabric)
-        loft(upper, if puffy then { { 0.17, 0.1, 0.14, -side * 0.17 }, { 0.04, 0.2, 0.225, -side * 0.07 }, { -0.14, 0.245, 0.26 }, { -0.4, 0.24, 0.255 }, { -0.75, 0.235, 0.245 }, { -1, 0.225, 0.235 } } else { { 0.16, 0.13, 0.17, -side * 0.1 }, { 0.02, 0.215, 0.23, -side * 0.03 }, { -0.14, 0.225, 0.24 }, { -0.4, 0.205, 0.225 }, { -0.75, 0.18, 0.19 }, { -1, 0.17, 0.18 } }, { folds = 0.055, crease = near(-0.1, -0.95), sub = 9, seg = 48, wide = look.topWide, color = function(t, a)
+        loft(upper, if puffy then { { 0.17, 0.1, 0.14, -side * 0.17 }, { 0.04, 0.2, 0.225, -side * 0.07 }, { -0.16, 0.25, 0.265 }, { -0.45, 0.275, 0.285 }, { -0.8, 0.265, 0.275 }, { -1, 0.235, 0.245 } } else { { 0.16, 0.13, 0.17, -side * 0.1 }, { 0.02, 0.215, 0.23, -side * 0.03 }, { -0.14, 0.225, 0.24 }, { -0.4, 0.205, 0.225 }, { -0.75, 0.18, 0.19 }, { -1, 0.17, 0.18 } }, { folds = 0.055, crease = near(-0.1, -0.95), sub = 9, seg = 48, wide = look.topWide, color = function(t, a)
             if math.abs(t - 0.2) < 0.012 then
                 return shade(look.top, 0.55) -- couture d'epaule
             end
@@ -2698,7 +2558,7 @@ function Body.build(look)
         end })
         add(upper)
         local fore = newMesh("ForeArm" .. tag, "fore" .. tag, M.Fabric)
-        loft(fore, if puffy then { { 0.08, 0.215, 0.225 }, { -0.2, 0.24, 0.25 }, { -0.5, 0.245, 0.25 }, { -0.68, 0.235, 0.24 }, { -0.75, 0.18, 0.185 }, { -0.77, 0.14, 0.15 }, { -0.9, 0.135, 0.145 } } else { { 0.06, 0.17, 0.18 }, { -0.2, 0.18, 0.185 }, { -0.5, 0.165, 0.17 }, { -0.74, 0.155, 0.16 }, { -0.81, 0.11, 0.115 }, { -0.9, 0.105, 0.11 } }, { folds = 0.055, crease = near(0, -0.68), rib = function(y)
+        loft(fore, if puffy then { { 0.08, 0.225, 0.235 }, { -0.2, 0.265, 0.275 }, { -0.5, 0.28, 0.285 }, { -0.66, 0.25, 0.255 }, { -0.74, 0.19, 0.195 }, { -0.8, 0.22, 0.225 }, { -0.94, 0.225, 0.23 }, { -1, 0.17, 0.18 } } else { { 0.06, 0.17, 0.18 }, { -0.2, 0.18, 0.185 }, { -0.5, 0.165, 0.17 }, { -0.74, 0.155, 0.16 }, { -0.81, 0.11, 0.115 }, { -0.9, 0.105, 0.11 } }, { folds = 0.055, crease = near(0, -0.68), rib = function(y)
             return y < -0.78
         end, sub = 9, seg = 48, wide = look.topWide, color = sleeve })
         add(fore)
@@ -2708,21 +2568,34 @@ function Body.build(look)
         local function skin(t)
             return shade(look.skin, 1 - 0.12 * t)
         end
-        -- gants de skate : paume et debut des doigts
+        -- gants : paume et debut des doigts
         local function glove(t)
             return look.glove or skin(t)
         end
-        loft(hand, { { 0.06, 0.06, 0.075 }, { -0.06, 0.06, 0.1 }, { -0.2, 0.06, 0.13 }, { -0.29, 0.05, 0.125 } }, { seg = 16, color = glove })
-        for finger = 0, 3 do
-            local z = -0.095 + finger * 0.062
-            local base = CFrame.new(0, -0.3, z) * CFrame.Angles(0, 0, -side * 0.75)
-            local long = if finger == 3 then 0.11 else 0.14
-            loft(hand, { { 0.03, 0.03, 0.03 }, { -long, 0.028, 0.028 } }, { seg = 8, sub = 2, cf = base, color = glove })
-            loft(hand, { { 0, 0.028, 0.028 }, { -long * 0.9, 0.022, 0.022 } }, { seg = 8, sub = 2, cf = base * CFrame.new(0, -long, 0) * CFrame.Angles(0, 0, -side * 1.1), color = skin })
+        if cartoon then
+            -- poing ferme de dessin anime : gros dos de main, doigts replies, pouce devant
+            loft(hand, { { 0.07, 0.07, 0.08 }, { -0.03, 0.09, 0.11 }, { -0.14, 0.1, 0.135 }, { -0.23, 0.085, 0.13 } }, { fixed = true, seg = 20, sub = 4, square = 0.8, color = glove })
+            for finger = 0, 3 do
+                local z = -0.1 + finger * 0.066
+                local r = if finger == 3 then 0.037 else 0.041
+                -- phalange du dessus, puis bout replie contre la paume
+                loft(hand, { { 0.06, r, r }, { -0.06, r, r } }, { fixed = true, seg = 10, sub = 3, cf = CFrame.new(-side * 0.025, -0.235, z) * CFrame.Angles(0, 0, side * (math.pi / 2 - 0.15)), color = glove })
+                loft(hand, { { 0.045, r, r }, { -0.05, r, r } }, { fixed = true, seg = 10, sub = 3, cf = CFrame.new(-side * 0.1, -0.175, z) * CFrame.Angles(0, 0, -side * 0.15), color = glove })
+            end
+            loft(hand, { { 0.06, 0.042, 0.042 }, { 0, 0.045, 0.045 }, { -0.08, 0.038, 0.038 } }, { fixed = true, seg = 12, sub = 3, cf = CFrame.new(-side * 0.1, -0.1, -0.1) * CFrame.Angles(-0.9, 0, side * 0.2), color = glove })
+        else
+            loft(hand, { { 0.06, 0.06, 0.075 }, { -0.06, 0.06, 0.1 }, { -0.2, 0.06, 0.13 }, { -0.29, 0.05, 0.125 } }, { seg = 16, color = glove })
+            for finger = 0, 3 do
+                local z = -0.095 + finger * 0.062
+                local base = CFrame.new(0, -0.3, z) * CFrame.Angles(0, 0, -side * 0.75)
+                local long = if finger == 3 then 0.11 else 0.14
+                loft(hand, { { 0.03, 0.03, 0.03 }, { -long, 0.028, 0.028 } }, { seg = 8, sub = 2, cf = base, color = glove })
+                loft(hand, { { 0, 0.028, 0.028 }, { -long * 0.9, 0.022, 0.022 } }, { seg = 8, sub = 2, cf = base * CFrame.new(0, -long, 0) * CFrame.Angles(0, 0, -side * 1.1), color = glove })
+            end
+            loft(hand, { { 0.02, 0.038, 0.038 }, { -0.1, 0.034, 0.034 }, { -0.2, 0.025, 0.025 } }, {
+                seg = 10, sub = 3, cf = CFrame.new(-side * 0.03, -0.09, -0.1) * CFrame.Angles(0.6, 0, -side * 0.35), color = glove,
+            })
         end
-        loft(hand, { { 0.02, 0.038, 0.038 }, { -0.1, 0.034, 0.034 }, { -0.2, 0.025, 0.025 } }, {
-            seg = 10, sub = 3, cf = CFrame.new(-side * 0.03, -0.09, -0.1) * CFrame.Angles(0.6, 0, -side * 0.35), color = skin,
-        })
         if look.handSize then -- mains rondes de dessin anime
             for i, v in hand.verts do
                 hand.verts[i] = v * look.handSize
@@ -2735,7 +2608,7 @@ function Body.build(look)
         add(hand)
 
         local thigh = newMesh("Thigh" .. tag, "thigh" .. tag, M.Fabric)
-        loft(thigh, if cartoon then { { 0.14, 0.22, 0.25, 0, 0.02 }, { -0.12, 0.265, 0.315, 0, 0.02 }, { -0.5, 0.305, 0.345 }, { -1, 0.28, 0.305 }, { -1.38, 0.26, 0.28 } } else { { 0.14, 0.24, 0.28, 0, 0.02 }, { -0.1, 0.3, 0.345, 0, 0.02 }, { -0.5, 0.27, 0.3 }, { -1, 0.215, 0.235 }, { -1.38, 0.2, 0.215 } }, { folds = 0.045, crease = near(0, -1.3), sub = 10, seg = 44, wide = look.pantsWide, color = denim(side) })
+        loft(thigh, if cartoon then { { 0.14, 0.22, 0.25, 0, 0.02 }, { -0.12, 0.265, 0.315, 0, 0.02 }, { -0.5, 0.32, 0.36 }, { -1, 0.32, 0.345 }, { -1.38, 0.29, 0.31 } } else { { 0.14, 0.24, 0.28, 0, 0.02 }, { -0.1, 0.3, 0.345, 0, 0.02 }, { -0.5, 0.27, 0.3 }, { -1, 0.215, 0.235 }, { -1.38, 0.2, 0.215 } }, { folds = 0.045, crease = near(0, -1.3), sub = 10, seg = 44, wide = look.pantsWide, color = denim(side) })
         if cartoon then
             -- poche cargo sur le cote, avec son rabat
             for _, box in { { -0.94, 0.19, 0.06, 0.2, 1.12 }, { -0.76, 0.065, 0.085, 0.22, 1.45 } } do
@@ -2769,7 +2642,7 @@ function Body.build(look)
             add(chain)
         end
         local shin = newMesh("Shin" .. tag, "shin" .. tag, M.Fabric)
-        loft(shin, if cartoon then { { 0.1, 0.24, 0.26, 0, -0.01 }, { -0.3, 0.275, 0.3, 0, 0.03 }, { -0.7, 0.265, 0.285, 0, 0.02 }, { -0.9, 0.28, 0.3, 0, 0.01 }, { -1.02, 0.27, 0.29 }, { -1.14, 0.29, 0.31, 0, -0.01 }, { -1.2, 0.25, 0.27 } } else { { 0.08, 0.185, 0.195, 0, -0.01 }, { -0.35, 0.205, 0.235, 0, 0.05 }, { -0.8, 0.17, 0.185, 0, 0.03 }, { -1.02, 0.17, 0.185, 0, 0.01 }, { -1.12, 0.125, 0.14 }, { -1.22, 0.12, 0.135 } }, { folds = 0.06, crease = near(0, -0.95), rib = function(y)
+        loft(shin, if cartoon then { { 0.1, 0.27, 0.29, 0, -0.01 }, { -0.25, 0.32, 0.345, 0, 0.02 }, { -0.6, 0.34, 0.36, 0, 0.02 }, { -0.86, 0.315, 0.335, 0, 0.01 }, { -0.98, 0.24, 0.26 }, { -1.08, 0.265, 0.285 }, { -1.2, 0.24, 0.26 } } else { { 0.08, 0.185, 0.195, 0, -0.01 }, { -0.35, 0.205, 0.235, 0, 0.05 }, { -0.8, 0.17, 0.185, 0, 0.03 }, { -1.02, 0.17, 0.185, 0, 0.01 }, { -1.12, 0.125, 0.14 }, { -1.22, 0.12, 0.135 } }, { folds = 0.06, crease = near(0, -0.95), rib = function(y)
             return not cartoon and y < -1.08
         end, sub = 9, seg = 44, wide = look.pantsWide, color = denim(side) })
         add(shin)
@@ -2947,32 +2820,6 @@ function Body.buildCoin()
         end
     end
     return gold, star
-end
-
--- Planche de skate galbee : grip dessus, bois sur la tranche, dessin dessous
-function Body.buildDeck(accent, accent2)
-    girth = 1
-    local deck = newMesh("Deck", "deck", Enum.Material.SmoothPlastic)
-    local rings = {}
-    for _, r in { { 1.86, 0.2, 0.36 }, { 1.76, 0.42, 0.31 }, { 1.5, 0.55, 0.17 }, { 1.2, 0.585, 0.04 }, { 0.8, 0.59, 0 }, { 0, 0.58, 0 }, { -0.8, 0.59, 0 }, { -1.2, 0.585, 0.04 }, { -1.5, 0.55, 0.17 }, { -1.76, 0.42, 0.31 }, { -1.86, 0.2, 0.36 } } do
-        table.insert(rings, { r[1], r[2], 0.06, 0, -r[3] })
-    end
-    loft(deck, rings, { seg = 56, sub = 9, square = 0.55, flat = true, cf = CFrame.Angles(math.pi / 2, 0, 0), color = function(_, a, p)
-        if math.abs(math.cos(a)) > 0.985 then
-            return C(214, 170, 112)
-        elseif math.sin(a) < 0 then
-            -- grip noir, bande et eclair
-            return if math.abs(math.abs(p.Y) - 1.28) < 0.045 then accent2 else C(26, 27, 31)
-        end
-        local k = (p.Y + 1.86) / 3.72
-        local stripe = math.floor((p.Y + p.X * 0.9) * 3.2) % 3
-        return if stripe == 0 then C(244, 240, 232) else accent:Lerp(accent2, k)
-    end })
-    addBolt(deck, accent, 0, 0, 1.05, 1.9, function(x, y)
-        return V(-x, 0.068, y)
-    end)
-    computeNormals(deck)
-    return deck
 end
 
 return Body
@@ -3244,21 +3091,6 @@ function Hud:buildRun()
         card(stop.face, UDim2.fromOffset(11, 32), UDim2.new(0.5, side * 11, 0.5, 0), Vector2.new(0.5, 0.5), WHITE, 4, 3)
     end
 
-    self.boardButton = self:scaled(frame(root, UDim2.fromOffset(140, 80), UDim2.new(0, 18, 1, -20), Vector2.new(0, 1)))
-    self.boardText = button(self.boardButton, "🛹 0", 36, UDim2.fromScale(1, 1), UDim2.new(), ORANGE, self.actions.board)
-
-    local list = self:scaled(frame(root, UDim2.fromOffset(230, 300), UDim2.new(1, -18, 1, -20), Vector2.new(1, 1)))
-    make("UIListLayout", { Padding = UDim.new(0, 14), VerticalAlignment = Enum.VerticalAlignment.Bottom }, list)
-    -- temps restant du skate
-    local row = frame(list, UDim2.new(1, 0, 0, 40), UDim2.new())
-    local track = card(row, UDim2.new(1, -30, 0, 24), UDim2.fromOffset(30, 8), nil, WELL, 12)
-    self.boardFill = frame(track, UDim2.fromScale(1, 1), UDim2.new(), nil, YELLOW, 12)
-    gradient(self.boardFill, WHITE, C(255, 190, 150))
-    local badge = card(row, UDim2.fromOffset(44, 44), UDim2.fromOffset(0, -2), nil, PINK, 22)
-    label(badge, "🛹", 25, UDim2.fromScale(1, 1), UDim2.new())
-    row.Visible = false
-    self.boardRow = row
-
     self.toastLabel, self.toastPop = self:scaled(frame(root, UDim2.fromOffset(540, 60), UDim2.fromScale(0.5, 0.26), Vector2.new(0.5, 0.5)))
     self.toastText = label(self.toastLabel, "", 42, UDim2.fromScale(1, 1), UDim2.new(), YELLOW)
     self.toastText.Rotation = -3
@@ -3282,10 +3114,6 @@ function Hud:updateRun(dt, sim)
     self.stopped = stopped
     self.timerBox.BackgroundColor3 = if stopped then RED else PANEL
     self.timer.TextColor3 = if self.bestTime > 0 and hundredths > self.bestTime then YELLOW else WHITE
-    self.boardText.setText("🛹 " .. sim.boards)
-    self.boardButton.Visible = sim.boards > 0 and sim.board <= 0
-    self.boardRow.Visible = sim.board > 0
-    self.boardFill.Size = UDim2.fromScale(math.clamp(sim.board / self.cfg.BOARD_TIME, 0, 1), 1)
     self.toastLeft -= dt
     self.toastLabel.Visible = self.toastLeft > 0
 end
@@ -3338,7 +3166,7 @@ function Hud:buildMenu()
     end
     link("Boutique", 122, function()
         self:show("shop")
-        self:openTab("Board")
+        self:openTab("Cape")
     end)
     link("Top", 68, function()
         self:show("board")
@@ -3437,7 +3265,7 @@ function Hud:itemCard(shelf, item, onClick)
     return { hit = hit, edge = box:FindFirstChildWhichIsA("UIStroke"), note = note, picture = picture, swatch = swatch }
 end
 
--- Trois onglets : skate, capes, skins. Une cape ou un skin s'essaie avant d'acheter.
+-- Deux onglets : capes, skins. Une cape ou un skin s'essaie avant d'acheter.
 function Hud:buildShop()
     local f = self:panel("shop", "Boutique", 560, ORANGE)
     self.shop = f
@@ -3447,24 +3275,13 @@ function Hud:buildShop()
     end
     f:FindFirstChildWhichIsA("Frame").ZIndex = 2 -- le titre passe devant
     self.tabs, self.pages = {}, {}
-    for i, tab in { { "Board", "Skate" }, { "Cape", "Capes" }, { "Skin", "Skins" } } do
+    for i, tab in { { "Cape", "Capes" }, { "Skin", "Skins" } } do
         local id = tab[1]
-        self.tabs[id] = button(f, tab[2], 24, UDim2.fromOffset(146, 50), UDim2.fromOffset(20 + (i - 1) * 157, 62), GREY, function()
+        self.tabs[id] = button(f, tab[2], 24, UDim2.fromOffset(224, 50), UDim2.fromOffset(20 + (i - 1) * 236, 62), GREY, function()
             self:openTab(id)
         end)
         self.pages[id] = frame(f, UDim2.fromOffset(460, 356), UDim2.fromOffset(20, 124))
     end
-
-    local r = card(self.pages.Board, UDim2.fromOffset(460, 346), UDim2.fromOffset(0, 4), nil, ROW, 20, 4)
-    local badge = card(r, UDim2.fromOffset(130, 130), UDim2.fromOffset(165, 18), nil, PINK, 30, 4)
-    label(badge, "🛹", 84, UDim2.fromScale(1, 1), UDim2.new())
-    self.boardCount = label(r, "", 32, UDim2.fromOffset(440, 40), UDim2.fromOffset(10, 158))
-    label(r, "Te sauve une fois, pendant 30 secondes", 20, UDim2.fromOffset(440, 26), UDim2.fromOffset(10, 200), C(232, 224, 255))
-    self.boardBuy = button(r, Hud.format(self.cfg.BOARD_PRICE), 32, UDim2.fromOffset(300, 72), UDim2.fromOffset(80, 246), GREEN, function()
-        self.actions.buy("board")
-    end)
-    self.boardBuy.text.Position = UDim2.fromOffset(16, 0)
-    coin(self.boardBuy.face, 34, UDim2.new(0, 84, 0.5, 0))
 
     -- capes et skins : une grille de cartes et un gros bouton
     self.itemCards, self.picked, self.itemButton, self.shelves = {}, {}, {}, {}
@@ -3508,24 +3325,20 @@ function Hud:openTab(id)
     end
     -- la fenetre se pousse pour laisser voir le personnage
     local size = self.gui.AbsoluteSize
-    if id == "Board" then
-        self.shop.AnchorPoint, self.shop.Position = Vector2.new(0.5, 0.5), UDim2.new(0.5, 0, 0.5, 16)
-    elseif size.Y > size.X then
+    if size.Y > size.X then
         self.shop.AnchorPoint, self.shop.Position = Vector2.new(0.5, 1), UDim2.new(0.5, 0, 1, -18)
     else
         self.shop.AnchorPoint, self.shop.Position = Vector2.new(1, 0.5), UDim2.new(1, -24, 0.5, 16)
     end
-    if id ~= "Board" then
-        local worn = self.data and self.data[id]
-        self.picked[id] = if worn and worn ~= "" then worn else nil
-        self:drawItems()
-    end
+    local worn = self.data and self.data[id]
+    self.picked[id] = if worn and worn ~= "" then worn else nil
+    self:drawItems()
     self.actions.try(nil)
 end
 
 -- "Cape" ou "Skin" quand on essaie des accessoires, sinon nil
 function Hud:trying()
-    return if self.screens.shop.Visible and self.tab ~= "Board" then self.tab else nil
+    return if self.screens.shop.Visible then self.tab else nil
 end
 
 function Hud:drawItems()
@@ -3613,13 +3426,10 @@ function Hud:buildAdmin()
         end
     end
     shelf.CanvasSize = UDim2.fromOffset(0, math.ceil(place / 3) * 178 + 6)
-    button(f, "+1 000 pièces", 21, UDim2.fromOffset(168, 56), UDim2.fromOffset(20, 452), ORANGE, function()
+    button(f, "+1 000 pièces", 21, UDim2.fromOffset(222, 56), UDim2.fromOffset(20, 452), ORANGE, function()
         self:adminGive("Coins", 1000)
     end)
-    button(f, "+5 skates", 21, UDim2.fromOffset(136, 56), UDim2.fromOffset(198, 452), ORANGE, function()
-        self:adminGive("Boards", 5)
-    end)
-    button(f, "Fermer", 23, UDim2.fromOffset(136, 56), UDim2.fromOffset(344, 452), RED, function()
+    button(f, "Fermer", 23, UDim2.fromOffset(222, 56), UDim2.fromOffset(258, 452), RED, function()
         self.actions.closeAdmin()
     end)
     label(f, "Touche une carte pour offrir, encore une fois pour reprendre", 16, UDim2.fromOffset(460, 22), UDim2.fromOffset(20, 526), WHITE)
@@ -3686,7 +3496,7 @@ function Hud:adminGive(what, value)
     if self.adminTarget == target then
         self.adminGift = gift or self.adminGift
         local item = self.cfg.item(what)
-        local name = if item then item.Name elseif what == "Coins" then "+" .. value .. " pièces" else "+" .. value .. " skates"
+        local name = if item then item.Name else "+" .. value .. " pièces"
         self:drawAdmin(if not gift then "Raté, réessaie" elseif value == false then name .. " : repris à " .. target.Name else name .. " : offert à " .. target.Name .. " !")
     end
 end
@@ -3818,8 +3628,6 @@ function Hud:setState(data)
     self.wallet.Text = Hud.format(data.Coins)
     self:drawRecord()
     self.shopCoins.Text = Hud.format(data.Coins)
-    self.boardCount.Text = `Skate ×{data.Boards}`
-    self.boardBuy.paint(if data.Coins >= self.cfg.BOARD_PRICE then GREEN else GREY)
 end
 
 return Hud
@@ -3977,7 +3785,6 @@ function Human:swap(slot, makePieces, scaleOf, after)
         for _, item in list do
             item.part.Parent = self.folder
         end
-        self.faded = nil
         if slot == "body" then
             self.ready = true
         end
@@ -4078,13 +3885,13 @@ function POSES.idle(t)
     })
 end
 
--- accueil : un pied sur le skate, la main sur le genou
+-- accueil : bien campe sur ses jambes, le regard qui balaie
 function POSES.cool(t)
-    local beat = 0.5 + 0.5 * math.sin(t * 2.2)
+    local beat, look = 0.5 + 0.5 * math.sin(t * 2.2), math.sin(t * 0.6)
     return with({
-        up = 0, yaw = 0.22, spine = -0.1 - 0.025 * beat, bend = -0.05, nod = 0.02 + 0.05 * beat, look = -0.12 + 0.16 * math.sin(t * 0.6), twist = -0.08,
-        hipL = -0.06, kneeL = 0.06, ankleL = 0.1, hipR = 1.1, kneeR = 1.72, ankleR = 0.6, apart = 0.13,
-        armL = 0.02, outL = 0.26 + 0.03 * beat, elbowL = 0.42, armR = 0.62, outR = 0.1, elbowR = 0.62 + 0.05 * beat,
+        yaw = 0.2, roll = -0.03, spine = -0.04 - 0.02 * beat, bend = 0.05, nod = 0.03 + 0.05 * beat, look = -0.1 + 0.2 * look, twist = -0.1,
+        hipL = -0.05, kneeL = 0.05, ankleL = 0.05, hipR = 0.3, kneeR = 0.42, ankleR = 0.12, apart = 0.19,
+        armL = -0.1, outL = 0.34 + 0.03 * beat, elbowL = 0.55, armR = 0.12, outR = 0.36 + 0.03 * beat, elbowR = 0.7,
     })
 end
 
@@ -4107,22 +3914,11 @@ function POSES.run(phase, power)
     })
 end
 
-function POSES.skate(t)
-    local sway = math.sin(t * 3.2)
-    return with({
-        yaw = -1.15, pitch = -0.1, spine = -0.2 + 0.04 * sway, bend = 0.07 * sway, look = 0.9, apart = 0.42,
-        hipL = 0.72 + 0.1 * sway, kneeL = 1 + 0.18 * sway, ankleL = 0.3 + 0.08 * sway, hipR = 0.72 + 0.1 * sway, kneeR = 1 + 0.18 * sway, ankleR = 0.3 + 0.08 * sway,
-        armL = 0.25, outL = 1.05 + 0.16 * sway, elbowL = 0.4, armR = 0.2, outR = 0.95 - 0.16 * sway, elbowR = 0.5,
-    })
-end
-
 POSES.grab = with({ pitch = -0.05, yaw = -0.35, spine = -0.3, nod = 0.1, hipL = 1.75, kneeL = 1.9, ankleL = -0.3, hipR = 0.55, kneeR = 1.5, ankleR = -0.5, apart = 0.2, armL = 0.75, elbowL = 0.25, outL = 0.25, armR = 0.4, elbowR = 0.35, outR = 2.1 })
 POSES.spin = with({ pitch = -0.04, spine = -0.06, hipL = 0.9, kneeL = 1.5, ankleL = -0.5, hipR = -0.1, kneeR = 0.45, ankleR = -0.6, armL = 0.9, elbowL = 1.7, outL = 0.25, armR = 0.7, elbowR = 1.7, outR = 0.25, look = 0.3 })
 POSES.flip = with({ pitch = -0.1, spine = -0.6, nod = -0.4, hipL = 1.95, kneeL = 2.1, ankleL = -0.3, hipR = 1.8, kneeR = 2.15, ankleR = -0.3, apart = 0.12, armL = 1.15, elbowL = 0.9, outL = 0.15, armR = 1.15, elbowR = 0.9, outR = 0.15 })
 POSES.fall = with({ pitch = -0.1, spine = -0.06, hipL = 0.75, kneeL = 0.85, ankleL = -0.35, hipR = 0.05, kneeR = 0.45, ankleR = -0.45, apart = 0.12, armL = 0.35, outL = 1.35, elbowL = 0.4, armR = 0.15, outR = 1.35, elbowR = 0.4 })
 POSES.slide = with({ pitch = 1.1, yaw = -0.3, roll = 0.12, spine = -0.35, nod = -0.5, look = 0.25, hipL = 0.5, kneeL = 0.08, ankleL = 0.1, hipR = 1.25, kneeR = 1.75, armL = -0.8, outL = 0.45, elbowL = 0.25, armR = 0.9, outR = 1.3, elbowR = 0.5 })
-POSES.ollie = with({ yaw = -1.15, pitch = -0.1, spine = -0.35, nod = 0.15, hipL = 1.5, kneeL = 1.85, ankleL = 0.35, hipR = 1.35, kneeR = 1.8, ankleR = 0.35, apart = 0.34, look = 0.9, armL = 0.2, outL = 1.5, elbowL = 0.35, armR = 0.1, outR = 1.35, elbowR = 0.45 })
-POSES.crouch = with({ yaw = -1.15, pitch = -0.35, spine = -0.75, nod = 0.5, hipL = 1.75, kneeL = 2.25, ankleL = 0.45, hipR = 1.75, kneeR = 2.25, ankleR = 0.45, apart = 0.4, look = 0.9, armL = 0.9, outL = 0.8, elbowL = 0.5, armR = 0.1, outR = 0.9, elbowR = 0.5 })
 POSES.down = with({ pitch = 1.5, spine = 0.05, hipL = 0.35, kneeL = 0.7, hipR = 0.02, kneeR = 0.15, apart = 0.2, armL = 0.3, outL = 1.15, elbowL = 0.5, armR = 0.2, outR = 1.3, elbowR = 0.4, look = 0.4 })
 Human.POSES = POSES
 
@@ -4163,7 +3959,7 @@ function Human:place(base, fixedHeight, float)
     end
     solve(height)
     b.spine = b.root * CFrame.new(0, 0.28, 0) * CFrame.Angles(p.spine, p.twist, p.bend)
-    b.head = b.spine * CFrame.new(0, 2.08, -0.02) * CFrame.Angles(p.nod, p.look, 0)
+    b.head = b.spine * CFrame.new(0, 1.95, -0.02) * CFrame.Angles(p.nod, p.look, 0)
     for side, s in { L = -1, R = 1 } do
         b["arm" .. side] = b.spine * CFrame.new(s * 0.66 * g, 1.27 * long.spine, 0.02) * CFrame.Angles(0, 0, s * p["out" .. side]) * CFrame.Angles(p["arm" .. side], 0, 0)
         b["fore" .. side] = b["arm" .. side] * CFrame.new(0, -0.98 * long.arm, 0) * CFrame.Angles(p["elbow" .. side], 0, 0)
@@ -4195,15 +3991,6 @@ function Human:place(base, fixedHeight, float)
         parts[i], frames[i] = item.part, self.bones[item.bone] * item.offset
     end
     workspace:BulkMoveTo(parts, frames, Enum.BulkMoveMode.FireCFrameChanged)
-end
-
-function Human:setFaded(faded)
-    if faded ~= self.faded then
-        self.faded = faded
-        for _, item in self.items do
-            item.part.LocalTransparencyModifier = if faded then 0.6 else 0
-        end
-    end
 end
 
 -- Squelette au repos, sans rien creer dans le monde (images de la boutique)
@@ -4877,15 +4664,15 @@ local function quilted(x, y, z, name)
 end
 
 -- ===== Skins =====
--- gros sweat a capuche ample, col epais, longs cordons, poche devant, bas cotele,
+-- corps de dessin anime : grosse tete, buste court, gros poings. Sweat a capuche ample, sangle en travers,
 -- pantalon large, grosses chaussures et cagoule qui ne laisse voir que les yeux. Tous les skins ont la meme forme.
 local BASE = {
-    cartoon = true, handSize = 1.35,
+    cartoon = true, handSize = 2.1,
     -- longueur des membres par rapport a un adulte (voir Human)
-    long = { spine = 0.82, arm = 0.84, fore = 0.84, thigh = 0.8, shin = 0.8 },
-    scale = 0.98, girth = 1.3, shoulders = 1.08, headSize = 1.48, young = true, hood = true, plain = true,
-    topWide = 1.14, pantsWide = 1.08, shoeSize = 1.45,
-    skin = C(178, 112, 70), hair = C(44, 28, 24), mask = C(17, 17, 20), trim = C(62, 63, 70), eyes = C(92, 50, 28),
+    long = { spine = 0.72, arm = 0.72, fore = 0.72, thigh = 0.62, shin = 0.66 },
+    scale = 1.05, girth = 1.3, shoulders = 1.08, headSize = 1.9, young = true, hood = true, plain = true,
+    topWide = 1.14, pantsWide = 1.12, shoeSize = 1.65,
+    skin = C(178, 112, 70), hair = C(44, 28, 24), mask = C(17, 17, 20), trim = C(40, 41, 47), strap = C(52, 53, 60), glove = C(20, 20, 23), eyes = C(92, 50, 28),
     -- tenue full noir : seuls de petits ecarts de noir dessinent les details
     top = C(29, 29, 33), topDark = C(16, 16, 19), yoke = C(19, 19, 23), accent = C(58, 59, 67),
     cord = C(150, 152, 160),
@@ -4908,8 +4695,8 @@ local function patterned(pattern, changes)
 end
 
 Looks.skins = {
-    -- full noir, liseres reflechissants, gants de skate, semelles blanches, lacets bleus
-    ninja = skin({ glove = C(20, 20, 23), sole = C(226, 228, 234), shoe = C(20, 20, 23), cord = C(214, 216, 222), line = C(178, 184, 198), lace = C(60, 176, 255) }),
+    -- full noir, liseres reflechissants, gants, semelles blanches, lacets bleus
+    ninja = skin({ sole = C(226, 228, 234), shoe = C(20, 20, 23), eyes = C(44, 128, 236), cord = C(214, 216, 222), line = C(178, 184, 198), lace = C(60, 176, 255) }),
     -- sweat rouge uni, bas blanc cotele, lisere jaune a la poche, cagoule verte
     street = skin({
         top = C(214, 26, 24), topDark = C(150, 14, 16), accent = C(214, 26, 24), trim = C(226, 226, 230), cord = C(240, 240, 244), piping = C(240, 186, 50),
@@ -5053,22 +4840,20 @@ Moves.__index = Moves
 
 local TAU = math.pi * 2
 local TRICKS = { "grab", "spin", "flip" } -- une figure differente a chaque saut
-local BOARD_TRICKS = { "kickflip", "spin" }
 
 function Moves.new()
     return setmetatable({
         time = 0, phase = 0, lean = 0, leanSpeed = 0, dash = 0,
-        land = 0, float = 0, slope = 0, lastY = 0, lastZ = 0, turn = 0, air = 0, airTime = 1, jumps = 0,
+        land = 0, float = 0, turn = 0, air = 0, airTime = 1, jumps = 0,
         airborne = false, state = "", since = 0,
     }, Moves)
 end
 
--- posing (accueil) : il prend la pose, un pied sur le skate
+-- posing (accueil) : il prend la pose
 -- Joue une image : met a jour la pose de `human` et les angles de figure
 function Moves:update(human, dt, sim, mode, gravity)
     self.time += dt
     local menu = mode == "menu"
-    local boarding = sim.board > 0
     local gap = if menu or sim.dead then 0 else sim.lane * 9 - sim.viewX
 
     -- inclinaison : douce, sans rebond
@@ -5085,8 +4870,7 @@ function Moves:update(human, dt, sim, mode, gravity)
         self.air, self.turn, self.trick = 0, 0, nil
         if sim.vy > 20 then
             self.jumps += 1
-            local list = if boarding then BOARD_TRICKS else TRICKS
-            self.trick = list[(self.jumps - 1) % #list + 1]
+            self.trick = TRICKS[(self.jumps - 1) % #TRICKS + 1]
             self.airTime = 2 * sim.vy / gravity
         end
     elseif self.airborne and sim.grounded and not sim.dead then
@@ -5107,14 +4891,6 @@ function Moves:update(human, dt, sim, mode, gravity)
     end
     self.float += ((if airborne and sim.roll <= 0 then 0.8 else 0) - self.float) * (1 - math.exp(-dt * 12))
 
-    -- pente du sol (rampes), pour poser les quatre roues du skate
-    local ahead = sim.viewZ - self.lastZ
-    if ahead > 0.01 or ahead < 0 then
-        local rise = if airborne or ahead < 0 then 0 else math.atan2(sim.viewY - self.lastY, ahead)
-        self.slope += (math.clamp(rise, 0, 0.7) - self.slope) * (1 - math.exp(-dt * 25))
-        self.lastY, self.lastZ = sim.viewY, sim.viewZ
-    end
-
     -- pose
     local state, target, rate = "run", nil, 16
     local add = {}
@@ -5123,15 +4899,13 @@ function Moves:update(human, dt, sim, mode, gravity)
     elseif sim.dead then
         state, target, rate = "dead", POSES.down, 9
     elseif sim.roll > 0 then
-        state, target, rate = "roll", if boarding then POSES.crouch else POSES.slide, 24
+        state, target, rate = "roll", POSES.slide, 24
     elseif airborne then
         if p < 0.8 and self.trick then
-            state, target = self.trick, if boarding then POSES.ollie else POSES[self.trick]
+            state, target = self.trick, POSES[self.trick]
         else
-            state, target, rate = "fall", if boarding then POSES.skate(self.time) else POSES.fall, 12
+            state, target, rate = "fall", POSES.fall, 12
         end
-    elseif boarding then
-        state, target, rate = "skate", POSES.skate(self.time), 12
     else
         self.phase += dt * (10 + sim.speed * 0.06)
         target, rate = POSES.run(self.phase, (sim.speed - 45) / 65), 40
@@ -5142,10 +4916,10 @@ function Moves:update(human, dt, sim, mode, gravity)
     self.since += dt
     rate = math.min(rate, 13 + self.since * 130) -- passage en douceur d'un mouvement a l'autre
 
-    if state == "run" or state == "skate" then
+    if state == "run" then
         local d, a = self.dash, math.abs(self.dash)
         -- bond de cote
-        add.up = (if state == "run" then 0.6 else 0.15) * a
+        add.up = 0.6 * a
         add.outL, add.outR = 0.5 * a, 0.5 * a
         add.bend, add.look = -0.14 * d, -0.25 * d
         -- amorti
@@ -5162,22 +4936,12 @@ function Moves:spinBody(scale)
     if self.turn <= 0 then
         return CFrame.new()
     elseif self.trick == "flip" then
-        local center = CFrame.new(0, 2.7 * scale, 0)
+        local center = CFrame.new(0, 2.4 * scale, 0)
         return center * CFrame.Angles(-self.turn, 0, 0) * center:Inverse()
     elseif self.trick == "spin" then
         return CFrame.Angles(0, self.turn, 0)
     end
     return CFrame.new()
-end
-
--- Rotation de la planche
-function Moves:spinBoard()
-    if self.turn <= 0 then
-        return CFrame.new()
-    elseif self.trick == "kickflip" then
-        return CFrame.Angles(0, 0, self.turn)
-    end
-    return CFrame.Angles(0, self.turn, 0)
 end
 
 return Moves
@@ -5287,7 +5051,7 @@ local function make(kind, id)
     end
     local bones = Human.still(look, cape)
     -- skin : de trois quarts devant, cadre sur le buste ; cape : de dos, en entier
-    local turn, middle, zoom = if cape then -0.5 else math.pi + 0.42, if cape then 3 else 3.75, if cape then 25 else 35
+    local turn, middle, zoom = if cape then -0.5 else math.pi + 0.42, if cape then 3.05 else 3.7, if cape then 24 else 30
     local view = CFrame.Angles(0.07, turn, 0) * CFrame.new(0, -middle, 0)
     local pixels = draw(pieces, bones, view, zoom, look)
     local image = AssetService:CreateEditableImage({ Size = Vector2.new(W, H) })
@@ -5345,7 +5109,7 @@ return Preview
             <string name="Name">Runner</string>
             <string name="Source"><![CDATA[--[[
     COIN RUNNER - le coureur
-    Un humain (voir Human) et son skate, selon l'etat de la course.
+    Un humain (voir Human), selon l'etat de la course.
 ]]
 local Human = require(script.Parent:WaitForChild("Human"))
 local Body = require(script.Parent:WaitForChild("Body"))
@@ -5357,13 +5121,7 @@ local Runner = {}
 Runner.__index = Runner
 
 local C = Color3.fromRGB
-local ORANGE, VIOLET = C(255, 106, 32), C(150, 60, 255) -- skate
 local LOOK = Looks.skins.ninja
-
-local K = LOOK.scale / 0.88 -- le skate suit la taille du perso
-
-local WHEEL = 0.3 -- rayon des roues
-local DECK = 0.37 + WHEEL -- hauteur de la planche quand les roues touchent le sol
 
 local function gadget(size, color, material)
     local p = Instance.new("Part")
@@ -5380,68 +5138,8 @@ function Runner.new(parent)
     self.human = Human.new(LOOK, parent)
     self.skin, self.capeId = "ninja", ""
 
-    -- skate : planche, grip, bouts releves, roues
-    local wood, grip, steel = Color3.fromRGB(150, 104, 62), Color3.fromRGB(30, 30, 32), Color3.fromRGB(150, 154, 160)
-    self.skate = {}
-    local function add(list, p, x, y, z, angles)
-        p.Size *= K
-        table.insert(list, { part = p, offset = CFrame.new(x * K, y * K, z * K) * (angles or CFrame.new()) })
-        return p
-    end
-    -- planche simple, remplacee par la planche galbee si Roblox accepte le maillage
-    local simple = {
-        add(self.skate, gadget(Vector3.new(1.15, 0.12, 2.9), grip), 0, 0, 0),
-        add(self.skate, gadget(Vector3.new(0.16, 0.13, 2.9), ORANGE), 0, 0, 0),
-    }
-    for side = -1, 1, 2 do
-        table.insert(simple, add(self.skate, gadget(Vector3.new(1.1, 0.12, 0.75), ORANGE), 0, 0.13, side * 1.72, CFrame.Angles(-side * 0.4, 0, 0)))
-    end
-    task.spawn(function()
-        local deck, offset = Human.meshPart(Body.buildDeck(ORANGE, VIOLET), K)
-        if deck then
-            deck.Anchored = true
-            deck.CanCollide, deck.CanTouch, deck.CanQuery = false, false, false
-            deck.Reflectance = 0.03
-            for i = #self.skate, 1, -1 do
-                if table.find(simple, self.skate[i].part) then
-                    self.skate[i].part:Destroy()
-                    table.remove(self.skate, i)
-                end
-            end
-            table.insert(self.skate, { part = deck, offset = offset })
-        end
-    end)
-    -- cachee dans la planche : porte les trainees
-    local core = add(self.skate, gadget(Vector3.new(0.5, 0.05, 1.5), grip), 0, 0, 0)
-    for side = -1, 1, 2 do
-        -- essieu et grosses roues claires, qui depassent de la planche
-        add(self.skate, gadget(Vector3.new(0.42, 0.3, 0.5), steel, Enum.Material.Metal), 0, -0.2, side * 1.12)
-        local axle = add(self.skate, gadget(Vector3.new(1.3, 0.15, 0.15), steel, Enum.Material.Metal), 0, -0.37, side * 1.12)
-        axle.Shape = Enum.PartType.Cylinder
-        for wheel = -1, 1, 2 do
-            for _, w in { { 0.32, WHEEL * 2, C(246, 240, 224) }, { 0.35, 0.32, ORANGE }, { 0.38, 0.13, steel } } do -- pneu, jante, ecrou
-                local disc = add(self.skate, gadget(Vector3.new(w[1], w[2], w[2]), w[3]), wheel * 0.58, -0.37, side * 1.12)
-                disc.Shape = Enum.PartType.Cylinder
-            end
-        end
-    end
-
-    -- trainees lumineuses derriere la planche
-    for side = -1, 1, 2 do
-        local top, bottom = Instance.new("Attachment"), Instance.new("Attachment")
-        top.Position, bottom.Position = Vector3.new(side * 0.22, 0, 0.7), Vector3.new(side * 0.3, 0, 0.7)
-        top.Parent, bottom.Parent = core, core
-        local trail = Instance.new("Trail")
-        trail.Attachment0, trail.Attachment1 = top, bottom
-        trail.Color = ColorSequence.new(ORANGE, VIOLET)
-        trail.Transparency = NumberSequence.new(0.2, 1)
-        trail.LightEmission, trail.Lifetime, trail.MaxLength = 1, 0.35, 16
-        trail.FaceCamera = true
-        trail.Parent = core
-    end
-
     -- etincelles des pieces, poussiere a l'atterrissage
-    self.fx = gadget(Vector3.one, ORANGE)
+    self.fx = gadget(Vector3.one, C(255, 255, 255))
     self.fx.Transparency = 1
     self.fx.Parent = parent
     local function emitter(texture, color, size, speed, emission)
@@ -5498,7 +5196,7 @@ function Runner:setTag(kind)
         self.tag = nil
     end
     if kind then
-        local anchor = gadget(Vector3.one * 0.1, ORANGE)
+        local anchor = gadget(Vector3.one * 0.1, C(255, 255, 255))
         anchor.Transparency = 1
         anchor.Parent = self.parent
         local gui = Instance.new("BillboardGui")
@@ -5538,17 +5236,14 @@ end
 -- mode : "menu", "run", "pause", "over"
 function Runner:update(dt, sim, worldZ, mode, yaw)
     local human, moves = self.human, self.moves
-    local boarding = sim.board > 0
     if mode ~= "pause" then
         moves:update(human, dt, sim, mode, Config.GRAVITY)
     end
 
-    -- sur le skate, tout suit la pente du sol
     local sunk = if sim.deathReason == "lava" then math.min(4, (self.fallen or 0) * 5) else 0 -- il s'enfonce dans la lave
-    local ground = CFrame.new(sim.viewX, sim.viewY - sunk, worldZ) * CFrame.Angles(if boarding then moves.slope else 0, 0, 0)
-    local lift = if boarding then (DECK + 0.08) * K else 0
+    local ground = CFrame.new(sim.viewX, sim.viewY - sunk, worldZ)
     self.fx.CFrame = CFrame.new(sim.viewX, sim.viewY + (if sim.grounded then 0.8 else 2), worldZ)
-    local base = ground * CFrame.new(0, lift, 0) * CFrame.Angles(0, -moves.lean, -moves.lean * 0.6)
+    local base = ground * CFrame.Angles(0, -moves.lean, -moves.lean * 0.6)
     yaw = yaw or (if mode == "menu" then math.pi else 0)
     if yaw ~= 0 then
         base *= CFrame.Angles(0, yaw, 0)
@@ -5556,9 +5251,9 @@ function Runner:update(dt, sim, worldZ, mode, yaw)
     -- hauteur du bassin imposee quand les pieds ne touchent pas le sol
     local fixed = nil
     if sim.dead and mode ~= "menu" then
-        fixed = math.max(0.42, 2.7 - (self.fallen or 0) * 7)
+        fixed = math.max(0.42, 2.2 - (self.fallen or 0) * 7)
         self.fallen = (self.fallen or 0) + (if mode == "pause" then 0 else dt)
-    elseif sim.roll > 0 and sim.grounded and not boarding then
+    elseif sim.roll > 0 and sim.grounded then
         fixed = 0.58
     end
     if not sim.dead then
@@ -5573,27 +5268,9 @@ function Runner:update(dt, sim, worldZ, mode, yaw)
     if self.tag and human.bones.head then
         local small = if mode == "menu" then 0.55 else 1 -- a l'accueil : petit, sous le titre
         self.tagGui.Size = UDim2.fromScale(self.tagWide * small, self.tagHigh * small)
-        self.tag.CFrame = CFrame.new(human.bones.head.Position + Vector3.new(0, 0.4 + 1.15 * small + math.sin(os.clock() * 3) * 0.07, 0))
+        self.tag.CFrame = CFrame.new(human.bones.head.Position + Vector3.new(0, 1.05 + 1.15 * small + math.sin(os.clock() * 3) * 0.07, 0))
     end
 
-    -- clignote quand on est invincible
-    human:setFaded(sim.invuln > 0 and not sim.dead and math.floor(os.clock() * 12) % 2 == 0)
-
-    local function show(list, visible, origin)
-        for _, item in list do
-            item.part.Parent = if visible then self.parent else nil
-            if visible then
-                item.part.CFrame = origin * item.offset
-            end
-        end
-    end
-    local board = ground * CFrame.new(0, DECK * K, 0) * CFrame.Angles(0, -moves.lean * 1.6, -moves.lean * 1.5 * moves.float) * moves:spinBoard()
-    local posing = mode == "menu" and moves.posing and human.bones.footR
-    if posing then -- accueil : la planche est sous son pied
-        local foot = human.bones.footR.Position
-        board = CFrame.new(foot.X, sim.viewY + DECK * K, foot.Z) * CFrame.Angles(0, 1.2, 0)
-    end
-    show(self.skate, boarding or posing, board)
 end
 
 return Runner
@@ -6274,15 +5951,22 @@ local function buildTrain(cfg, cars, colorIndex, moving)
     end)
 end
 
--- planche rouge et blanche, un peu usee
 function World:buildTrain(cars, color)
     return buildTrain(self.cfg, cars, color, false)
 end
 
+local RED, WHITE = C(226, 28, 34), C(250, 248, 242)
+
+-- Panneau rouge a bandes blanches penchees, des deux cotes. Une bande = deux coins colles.
 local function stripes(m, width, height, y, z)
-    for i = 0, 5 do
-        local w = width / 6
-        detail(m, Vector3.new(w, height, 0.3), at(-width / 2 + w * (i + 0.5), y, z), if i % 2 == 0 then C(164, 36, 30) else C(214, 210, 200), M.SmoothPlastic)
+    part(m, Vector3.new(width, height, 0.36), at(0, y, z), RED, M.SmoothPlastic)
+    local half = width / 8
+    for i = 0, 3 do
+        local x = -width / 2 + i * half * 2
+        for k = 0, 1 do
+            local turn = CFrame.Angles(0, math.pi / 2, 0)
+            wedge(m, Vector3.new(0.44, height, half), at(x + half * (k + 0.5), y, z) * (if k == 0 then turn else CFrame.Angles(0, 0, math.pi) * turn), WHITE, M.SmoothPlastic)
+        end
     end
 end
 
@@ -6309,39 +5993,36 @@ local BUILDERS = {
     low = function(cfg)
         return model(function(m)
             local h, len = cfg.LOW_TOP, cfg.BARRIER_LENGTH
-            part(m, Vector3.new(8.6, 0.35, len), at(0, h - 0.175, -len / 2), C(150, 112, 72), M.WoodPlanks)
+            part(m, Vector3.new(8.6, 0.4, len), at(0, h - 0.2, -len / 2), RED, M.SmoothPlastic)
+            fine(m, Vector3.new(7.6, 0.06, len - 1), at(0, h + 0.02, -len / 2), WHITE, M.SmoothPlastic)
             for _, z in { -0.2, 0.2 - len } do
-                stripes(m, 8.6, 1.1, h - 0.95, z)
-                stripes(m, 8.6, 0.7, h - 2.3, z)
+                stripes(m, 8.6, 1.75, h - 0.9, z)
+                part(m, Vector3.new(8.2, 0.45, 0.3), at(0, 0.85, z), RED, M.SmoothPlastic)
             end
             for side = -1, 1, 2 do
                 for _, z in { -0.55, 0.55 - len } do
-                    part(m, Vector3.new(0.4, h - 0.35, 0.4), at(side * 3.9, (h - 0.35) / 2, z), C(120, 122, 126), M.Metal)
+                    part(m, Vector3.new(0.55, h - 0.4, 0.55), at(side * 3.7, (h - 0.4) / 2, z), WHITE, M.SmoothPlastic)
                 end
-                part(m, Vector3.new(0.9, 0.5, len - 0.6), at(side * 3.7, 0.25, -len / 2), C(96, 82, 58), M.Fabric) -- sac de sable
-                cylinder(m, 0.3, 0.6, at(side * 3.9, h - 0.95, 0.15) * CFrame.Angles(0, math.pi / 2, 0), C(255, 160, 30), M.Neon)
+                part(m, Vector3.new(1.1, 0.3, len + 0.4), at(side * 3.7, 0.15, -len / 2), DARK, M.Metal)
+                cylinder(m, 0.75, 0.5, at(side * 3.7, h + 0.25, -0.5), C(255, 176, 30), M.Neon) -- feu orange
             end
         end)
     end,
     high = function(cfg)
         return model(function(m)
             local b, t, len = cfg.HIGH_BOTTOM, cfg.HIGH_TOP, cfg.BARRIER_LENGTH
-            part(m, Vector3.new(8.6, 0.35, len), at(0, t - 0.175, -len / 2), STEEL, M.DiamondPlate)
+            part(m, Vector3.new(8.6, 0.4, len), at(0, t - 0.2, -len / 2), RED, M.SmoothPlastic)
+            fine(m, Vector3.new(7.6, 0.06, len - 1), at(0, t + 0.02, -len / 2), WHITE, M.SmoothPlastic)
             for _, z in { -0.2, 0.2 - len } do
-                part(m, Vector3.new(8.6, t - b - 1.15, 0.4), at(0, (b + 0.8 + t - 0.35) / 2, z), C(28, 66, 118), M.Metal)
-                stripes(m, 8.6, 0.8, b + 0.4, z)
+                stripes(m, 8.6, t - b - 0.1, (b + t) / 2, z)
             end
-            -- fleches : on passe dessus ou dessous
             for side = -1, 1, 2 do
-                local x, y = side * 1.6, (b + 0.8 + t - 0.35) / 2
-                detail(m, Vector3.new(0.3, 1.3, 0.1), at(x, y, 0.05), C(226, 226, 220), M.SmoothPlastic)
-                for tip = -1, 1, 2 do
-                    detail(m, Vector3.new(0.3, 0.85, 0.1), at(x + tip * 0.27, y + side * 0.38, 0.07) * CFrame.Angles(0, 0, side * tip * 0.75), C(226, 226, 220), M.SmoothPlastic)
+                for _, z in { -0.55, 0.55 - len } do
+                    part(m, Vector3.new(0.55, t - 0.4, 0.55), at(side * 4, (t - 0.4) / 2, z), WHITE, M.SmoothPlastic)
+                    part(m, Vector3.new(0.6, 0.6, 0.6), at(side * 4, 1.6, z), RED, M.SmoothPlastic)
                 end
-                for _, z in { -0.5, 0.5 - len } do
-                    part(m, Vector3.new(0.45, t - 0.35, 0.45), at(side * 4.05, (t - 0.35) / 2, z), C(108, 112, 116), M.Metal)
-                end
-                part(m, Vector3.new(0.8, 0.5, len), at(side * 4.05, 0.25, -len / 2), C(140, 136, 128), M.Concrete)
+                part(m, Vector3.new(0.9, 0.3, len + 0.4), at(side * 4, 0.15, -len / 2), DARK, M.Metal)
+                cylinder(m, 0.75, 0.5, at(side * 3.7, t + 0.25, -0.5), C(255, 176, 30), M.Neon)
             end
         end)
     end,
@@ -6389,7 +6070,7 @@ end
 
 function World:placeObstacle(view)
     local o = view.obj
-    view.inst:PivotTo(CFrame.new(o.lane * self.cfg.LANE_WIDTH, 0, self:toWorld(self.sim:nearOf(o, self.sim.viewZ))))
+    view.inst:PivotTo(CFrame.new(o.lane * self.cfg.LANE_WIDTH, o.base or 0, self:toWorld(self.sim:nearOf(o, self.sim.viewZ))))
 end
 
 function World:remove(o)

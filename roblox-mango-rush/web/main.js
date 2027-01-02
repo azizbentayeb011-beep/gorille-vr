@@ -15,13 +15,15 @@ const phone = matchMedia('(pointer:coarse)').matches;
 
 // ===== Sauvegarde (dans ce navigateur seulement) =====
 const KEY = 'coin-runner-v1';
-const save = { coins: 0, boards: Config.START_BOARDS, times: [], best: {}, mode: 'normal', pseudo: '', film: false, owned: ['ninja'], skin: 'ninja', cape: null, gifts: {}, received: { coins: 0, boards: 0 } };
+const save = { coins: 0, times: [], best: {}, mode: 'normal', pseudo: '', film: false, owned: ['ninja'], skin: 'ninja', cape: null, gifts: {}, received: { coins: 0 } };
 try {
   const old = JSON.parse(localStorage.getItem(KEY) ?? '{}');
   Object.assign(save, old);
   // les bonus n'existent plus : ce qui a ete depense pour eux est rendu
   for (const id in old.levels ?? {}) save.coins += (id === 'jet' ? 400 : 250) * (2 ** old.levels[id] - 1);
   delete save.levels;
+  save.coins += Math.max(0, (save.boards ?? 0) - 3) * 300; // anciens skates achetes
+  delete save.boards;
 } catch { /* premiere visite, ou stockage bloque */ }
 const store = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* tant pis */ } };
 const number = n => String(Math.floor(n)).replace(/\B(?=(\d{3})+$)/g, ' ');
@@ -182,15 +184,13 @@ async function start() {
     glow.groundColor.set(on ? '#4a2a78' : hot ? '#ff5a18' : '#a08c90');
     glow.intensity = on ? 2.6 : hot ? 4 : 3.2;
   }
-  const skin = surface({ side: T.DoubleSide }); // a part : clignote quand on est invincible
+  const skin = surface({ side: T.DoubleSide });
   const runner = new Human(kit, data.runner, skin);
-  const skate = kit.build(kit.bake(data.skate));
-  skate.matrixAutoUpdate = false;
-  const moves = new Moves(), K = runner.scale / .88; // le skate suit la taille du perso
-  scene.add(runner.group, skate);
+  const moves = new Moves();
+  scene.add(runner.group);
 
   // ===== Tenue =====
-  let creator = false, gifts, tab = 'board', tried = {}, showYaw = Math.PI; // tried : ce qu'on essaie dans la boutique
+  let creator = false, gifts, tab = 'cape', picked = null, tried = {}, showYaw = Math.PI; // tried : ce qu'on essaie dans la boutique
   const worn = { skin: 'ninja', cape: '' };
   const has = id => save.owned.includes(id) || save.gifts[id] === true || (creator && (id === 'createur' || id === 'cc'));
   // la cape Creator est mise d'office tant que le createur n'a rien choisi
@@ -300,7 +300,7 @@ async function start() {
     views.clear();
     origin = 0;
     fallen = 0;
-    sim = new Sim({ ...Config, ...modeOf(id) }, { rng: Math.random, boards: Math.max(1, save.boards) });
+    sim = new Sim({ ...Config, ...modeOf(id) }, { rng: Math.random });
   }
   const keyOf = o => o.kind === 'train' ? `train${o.cars}${o.color}${o.moving ? 'm' : ''}` : o.kind;
   function spawn(o) {
@@ -322,7 +322,7 @@ async function start() {
     for (const s of screens) $(s).hidden = !(s === name || (s === 'course' && name === 'pausee'));
     if (name === 'menu') { mode = 'menu'; newSim(); }
     tried = {};
-    if (name === 'boutique') { tab = 'board'; drawShop(); }
+    if (name === 'boutique') { tab = 'cape'; picked = chosen(tab); drawShop(); }
     dress();
     if (name === 'classement') drawRanking();
     refresh();
@@ -348,17 +348,13 @@ async function start() {
     wordLeft = seconds;
     $('mot').animate?.([{ scale: .5 }, { scale: 1.15 }, { scale: 1 }], 260);
   }
-  // Onglets : skate, capes, skins. Une cape ou un skin s'essaie avant d'acheter.
-  let picked = null;
+  // Onglets : capes, skins. Une cape ou un skin s'essaie avant d'acheter.
   function drawShop() {
     for (const b of document.querySelectorAll('[data-onglet]')) {
       b.className = b.dataset.onglet === tab ? 'orange' : 'gris';
       b.setAttribute('aria-pressed', b.dataset.onglet === tab);
     }
-    $('boutique').classList.toggle('essai', tab !== 'board');
-    $('achat').hidden = tab === 'board';
-    if (tab !== 'board') { drawItems(); return; }
-    $('rayon').innerHTML = `<div class="planche"><i>🛹</i><b>Skate ×${save.boards}</b><small>Te sauve une fois, pendant ${Config.BOARD_TIME} secondes</small><button class="${save.coins >= Config.BOARD_PRICE ? 'vert' : 'gris'}" data-id="board"><span class="piece"></span>${Config.BOARD_PRICE}</button></div>`;
+    drawItems();
   }
   const items = () => (tab === 'cape' ? Config.CAPES : Config.SKINS).filter(i => i.gift ? has(i.id) : !i.creator || creator);
   function drawItems() {
@@ -380,7 +376,7 @@ async function start() {
   for (const b of document.querySelectorAll('[data-onglet]')) b.onclick = () => {
     tab = b.dataset.onglet;
     tried = {};
-    picked = tab === 'board' ? null : chosen(tab);
+    picked = chosen(tab);
     dress();
     drawShop();
   };
@@ -411,13 +407,6 @@ async function start() {
       $('rayon').querySelector(`[data-essai="${picked}"]`).focus({ preventScroll: true });
       return;
     }
-    if (e.target.closest('button')?.dataset.id !== 'board' || save.coins < Config.BOARD_PRICE) return;
-    save.coins -= Config.BOARD_PRICE;
-    save.boards++;
-    store();
-    sound(600, 1200, .2);
-    drawShop();
-    refresh();
   });
   function drawRanking() {
     $('liste').replaceChildren(...ranking.rows.map((r, i) => {
@@ -463,12 +452,11 @@ async function start() {
       if (!creator) save[item.kind] = item.id; // mis tout de suite
     }
     save.gifts = Object.fromEntries(catalog.filter(i => gift.items[i.id] === true).map(i => [i.id, true]));
-    for (const [key, word] of [['coins', 'pièces'], ['boards', 'skates']]) {
-      const more = gift[key] - save.received[key];
-      if (!(more > 0)) continue;
-      save[key] += more;
-      save.received[key] = gift[key];
-      news.push(`+${number(more)} ${word}`);
+    const more = gift.coins - save.received.coins;
+    if (more > 0) {
+      save.coins += more;
+      save.received.coins = gift.coins;
+      news.push(`+${number(more)} pièces`);
     }
     store();
     dress();
@@ -517,7 +505,7 @@ async function start() {
   async function give(what, amount) {
     const p = admin.target, item = catalog.find(i => i.id === what);
     if (!p || !admin.gift) return;
-    const on = !admin.gift.items[what], name = item ? item.name : `+${number(amount)} ${what === 'coins' ? 'pièces' : 'skates'}`;
+    const on = !admin.gift.items[what], name = item ? item.name : `+${number(amount)} pièces`;
     try {
       const gift = await gifts.change(p.id, g => { if (!item) g[what] += amount; else if (on) g.items[what] = true; else delete g.items[what]; });
       if (admin.target === p) { admin.gift = gift; drawGifts(); }
@@ -551,10 +539,6 @@ async function start() {
     $('chrono').classList.toggle('stop', sim.stopped || sim.dead);
     const best = bestOf(save.mode);
     $('chrono').style.color = best && h > best ? '#ffd02c' : '#fff';
-    $('skate').hidden = !(sim.boards > 0 && sim.board <= 0);
-    if ($('skate').textContent !== `🛹 ${sim.boards}`) $('skate').textContent = `🛹 ${sim.boards}`;
-    $('reste').hidden = sim.board <= 0;
-    if (sim.board > 0) $('reste').lastElementChild.style.setProperty('--v', sim.board / Config.BOARD_TIME * 100 + '%');
     wordLeft -= dt;
     $('mot').hidden = wordLeft <= 0;
     if (sim.time > 4 || sim.dead) $('aide').hidden = true;
@@ -602,7 +586,7 @@ async function start() {
     show('course');
     say(sim.cfg.LAVA ? 'Le sol, c\'est de la lave !' : 'Évite les pièces !', 2.5);
     $('aide').hidden = save.times.length >= 3; // rappel des commandes aux premieres parties
-    $('aide').innerHTML = phone ? 'Glisse ton doigt : ← → voie · ↑ sauter · ↓ glisser<br>Touche 2 fois l\'écran : skate' : '← → changer de voie · ↑ sauter · ↓ glisser<br>E : skate · P : pause · R : recommencer';
+    $('aide').innerHTML = phone ? 'Glisse ton doigt : ← → voie · ↑ sauter · ↓ glisser' : '← → changer de voie · ↑ sauter · ↓ glisser<br>P : pause · R : recommencer';
   }
   // Enregistre le temps de la course
   function record() {
@@ -632,21 +616,17 @@ async function start() {
   }
   const pause = () => { if (mode === 'run' && !sim.dead) { mode = 'pause'; show('pausee'); } };
   const resume = () => { if (mode === 'pause') { mode = 'run'; document.activeElement?.blur(); show('course'); } };
-  function useBoard() {
-    if (mode === 'run' && sim.useBoard()) { save.boards = Math.max(0, save.boards - 1); store(); } // un skate offert par course quand il n'en reste plus
-  }
-  const act = { left: () => sim.move(-1), right: () => sim.move(1), jump: () => sim.jump(), slide: () => sim.slide(), board: useBoard };
+  const act = { left: () => sim.move(-1), right: () => sim.move(1), jump: () => sim.jump(), slide: () => sim.slide() };
   const command = name => { if (mode === 'run') act[name](); };
   $('jouer').onclick = $('rejouer').onclick = play;
   $('passer').onclick = endIntro;
   $('pause').onclick = pause;
   $('continuer').onclick = resume;
   $('abandon').onclick = finish;
-  $('skate').onclick = useBoard;
   for (const b of document.querySelectorAll('[data-va]')) b.onclick = () => show(b.dataset.va);
 
   // les touches suivent leur place : WASD = ZQSD sur un clavier AZERTY
-  const KEYS = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'jump', KeyW: 'jump', Space: 'jump', ArrowDown: 'slide', KeyS: 'slide', KeyE: 'board' };
+  const KEYS = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'jump', KeyW: 'jump', Space: 'jump', ArrowDown: 'slide', KeyS: 'slide' };
   addEventListener('pointerdown', unlockSound, true);
   addEventListener('pointerup', unlockSound, true);
   addEventListener('keydown', unlockSound, true);
@@ -665,8 +645,8 @@ async function start() {
       if (!e.repeat) command(KEYS[e.code]);
     } else if (e.code === 'Enter' && e.target === document.body && (mode === 'over' || !$('menu').hidden)) play();
   });
-  let swipe, lastTap = 0;
-  addEventListener('pointerdown', e => { if (!e.target.closest('button,input,label')) swipe = { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp }; });
+  let swipe;
+  addEventListener('pointerdown', e => { if (!e.target.closest('button,input,label')) swipe = { id: e.pointerId, x: e.clientX, y: e.clientY }; });
   addEventListener('pointermove', e => {
     if (!swipe || swipe.id !== e.pointerId || swipe.done) return;
     const dx = e.clientX - swipe.x, dy = e.clientY - swipe.y;
@@ -676,9 +656,6 @@ async function start() {
   });
   const release2 = e => {
     if (!swipe || swipe.id !== e.pointerId) return;
-    if (!swipe.done && e.timeStamp - swipe.t < 250) {
-      if (e.timeStamp - lastTap < 350) { command('board'); lastTap = 0; } else lastTap = e.timeStamp;
-    }
     swipe = null;
   };
   addEventListener('pointerup', release2);
@@ -696,8 +673,6 @@ async function start() {
     land: () => { landed = performance.now(); sample('chute', .5); burst(6, '#b8a898', 5, 2.2); },
     jump: () => { sample('saut', .5); },
     roll: () => sample('glisse', .55),
-    board: () => { sound(500, 900, .2); say('🛹 Skate !'); },
-    boardBreak: () => { sound(180, 50, .35, 'sawtooth', .2); say('Sauvé par le skate !'); },
     stumble: () => { sound(160, 70, .25, 'sawtooth', .18); say('Oups !'); },
     crash: () => { overIn = 1.1; say('Aïe !'); if (sim.deathReason === 'lava') burst(40, '#ff7a1e', 16, 2); },
   };
@@ -722,15 +697,15 @@ async function start() {
     for (const { o, inst } of views.values()) {
       if (o.kind === 'coin') {
         if (n < 400) { I.copy(at(o.lane * LW, o.y, worldZ(o.z), now * 3 - o.z * .05)); for (const m of coinGroup) m.setMatrixAt(n, I); n++; }
-      } else inst.position.set(o.lane * LW, 0, worldZ(sim.nearOf(o, sim.viewZ)));
+      } else inst.position.set(o.lane * LW, o.base ?? 0, worldZ(sim.nearOf(o, sim.viewZ)));
     }
     if (hot) lava.update(now, worldZ(sim.viewZ), sim.viewZ);
     for (const m of coinGroup) { m.count = n; m.instanceMatrix.needsUpdate = true; }
   }
 
-  const trying = () => !$('boutique').hidden && tab !== 'board'; // il montre une tenue de la boutique
+  const trying = () => !$('boutique').hidden; // il montre une tenue de la boutique
   function updateRunner(dt) {
-    const boarding = sim.board > 0, z = worldZ(sim.viewZ), menu = mode === 'menu' || !!intro?.still;
+    const z = worldZ(sim.viewZ), menu = mode === 'menu' || !!intro?.still;
     moves.posing = mode === 'menu' && !trying();
     if (dt) {
       // le pied touche le sol juste avant que les jambes se croisent
@@ -741,30 +716,21 @@ async function start() {
       }
     }
     let fixed = null;
-    if (sim.dead && !menu) { fixed = Math.max(.42, 2.7 - fallen * 7); fallen += dt; }
-    else if (sim.roll > 0 && sim.grounded && !boarding) fixed = .58;
+    if (sim.dead && !menu) { fixed = Math.max(.42, 2.2 - fallen * 7); fallen += dt; }
+    else if (sim.roll > 0 && sim.grounded) fixed = .58;
     const { lean } = moves, showing = mode === 'menu' && trying() ? tab : '';
     const sway = Math.sin(performance.now() / 1250), wanted = showing === 'cape' ? .55 + .35 * sway : Math.PI + (showing ? .5 * sway : 0);
     showYaw += (wanted - showYaw) * (1 - Math.exp(-dt * 5)); // se tourne pour montrer sa cape
     runner.updateCape(dt, menu ? .1 : sim.dead ? 0 : Math.max(.3, Math.min(1, sim.speed / 95)), sim.grounded || sim.dead ? 0 : sim.vy, sim.viewX);
-    // sur le skate, tout suit la pente du sol ; DECK : hauteur de la planche quand les roues touchent le sol
-    const DECK = .67, sunk = sim.deathReason === 'lava' ? Math.min(4, fallen * 5) : 0; // il s'enfonce dans la lave
-    const ground = at(sim.viewX, sim.viewY - sunk, z).clone().multiply(new T.Matrix4().makeRotationX(boarding ? moves.slope : 0));
-    runner.place(ground.clone().multiply(at(0, boarding ? (DECK + .08) * K : 0, 0, intro ? intro.yaw - lean : menu ? showYaw : -lean, -lean * .6)).multiply(moves.spinBody(runner.scale)), fixed, moves.float);
-    runner.group.visible = !(sim.invuln > 0 && !sim.dead && Math.floor(performance.now() / 83) % 3 === 0);
+    const sunk = sim.deathReason === 'lava' ? Math.min(4, fallen * 5) : 0; // il s'enfonce dans la lave
+    const ground = at(sim.viewX, sim.viewY - sunk, z);
+    runner.place(ground.clone().multiply(at(0, 0, 0, intro ? intro.yaw - lean : menu ? showYaw : -lean, -lean * .6)).multiply(moves.spinBody(runner.scale)), fixed, moves.float);
     ccTag.visible = worn.cape === 'cc';
     creatorTag.visible = creator && !ccTag.visible;
     const label = ccTag.visible ? ccTag : creatorTag;
     const small = mode === 'menu' ? .55 : 1; // a l'accueil : petit, sous le titre
     label.scale.copy(label.userData.size).multiplyScalar(small);
-    label.position.setFromMatrixPosition(runner.bones.head).y += .45 + 1.15 * small + Math.sin(performance.now() / 320) * .07;
-    skate.visible = boarding;
-    skate.matrix.copy(ground).multiply(at(0, DECK * K, 0, -lean * 1.6, -lean * 1.5 * moves.float)).multiply(moves.spinBoard());
-    if (moves.posing) { // accueil : la planche est sous son pied
-      skate.visible = true;
-      const foot = P.setFromMatrixPosition(runner.bones.footR), { x, z } = foot;
-      skate.matrix.copy(at(x, sim.viewY + DECK * K, z, 1.2));
-    }
+    label.position.setFromMatrixPosition(runner.bones.head).y += 1.1 + 1.15 * small + Math.sin(performance.now() / 320) * .07;
     for (const d of dots) {
       if (d.life <= 0) continue;
       d.life -= dt * 2.4;
@@ -786,10 +752,10 @@ async function start() {
       camera.position.set(Math.sin(a) * far + shift, portrait ? 5 : 4.6, z + far);
       camera.lookAt(shift, portrait ? 1 : 3.3, z);
       if (trying()) { // le personnage a cote de la fenetre
-        camera.fov = portrait ? 70 : 50;
+        camera.fov = portrait ? 72 : 52;
         const side = portrait ? 0 : 3.6 * Math.min(1.3, innerWidth / innerHeight / 1.78);
-        camera.position.set(side, 3.6, z + (portrait ? 12.5 : 9.5));
-        camera.lookAt(side, portrait ? -1.7 : 1.9, z);
+        camera.position.set(side, 3.9, z + (portrait ? 13 : 11));
+        camera.lookAt(side, portrait ? -1.2 : 2.6, z);
       }
     } else if (intro) {
       const [ex, ey, ez] = intro.eye, [lx, ly, lz] = intro.look;

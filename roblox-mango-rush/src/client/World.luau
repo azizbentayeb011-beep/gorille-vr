@@ -571,15 +571,22 @@ local function buildTrain(cfg, cars, colorIndex, moving)
     end)
 end
 
--- planche rouge et blanche, un peu usee
 function World:buildTrain(cars, color)
     return buildTrain(self.cfg, cars, color, false)
 end
 
+local RED, WHITE = C(226, 28, 34), C(250, 248, 242)
+
+-- Panneau rouge a bandes blanches penchees, des deux cotes. Une bande = deux coins colles.
 local function stripes(m, width, height, y, z)
-    for i = 0, 5 do
-        local w = width / 6
-        detail(m, Vector3.new(w, height, 0.3), at(-width / 2 + w * (i + 0.5), y, z), if i % 2 == 0 then C(164, 36, 30) else C(214, 210, 200), M.SmoothPlastic)
+    part(m, Vector3.new(width, height, 0.36), at(0, y, z), RED, M.SmoothPlastic)
+    local half = width / 8
+    for i = 0, 3 do
+        local x = -width / 2 + i * half * 2
+        for k = 0, 1 do
+            local turn = CFrame.Angles(0, math.pi / 2, 0)
+            wedge(m, Vector3.new(0.44, height, half), at(x + half * (k + 0.5), y, z) * (if k == 0 then turn else CFrame.Angles(0, 0, math.pi) * turn), WHITE, M.SmoothPlastic)
+        end
     end
 end
 
@@ -606,39 +613,36 @@ local BUILDERS = {
     low = function(cfg)
         return model(function(m)
             local h, len = cfg.LOW_TOP, cfg.BARRIER_LENGTH
-            part(m, Vector3.new(8.6, 0.35, len), at(0, h - 0.175, -len / 2), C(150, 112, 72), M.WoodPlanks)
+            part(m, Vector3.new(8.6, 0.4, len), at(0, h - 0.2, -len / 2), RED, M.SmoothPlastic)
+            fine(m, Vector3.new(7.6, 0.06, len - 1), at(0, h + 0.02, -len / 2), WHITE, M.SmoothPlastic)
             for _, z in { -0.2, 0.2 - len } do
-                stripes(m, 8.6, 1.1, h - 0.95, z)
-                stripes(m, 8.6, 0.7, h - 2.3, z)
+                stripes(m, 8.6, 1.75, h - 0.9, z)
+                part(m, Vector3.new(8.2, 0.45, 0.3), at(0, 0.85, z), RED, M.SmoothPlastic)
             end
             for side = -1, 1, 2 do
                 for _, z in { -0.55, 0.55 - len } do
-                    part(m, Vector3.new(0.4, h - 0.35, 0.4), at(side * 3.9, (h - 0.35) / 2, z), C(120, 122, 126), M.Metal)
+                    part(m, Vector3.new(0.55, h - 0.4, 0.55), at(side * 3.7, (h - 0.4) / 2, z), WHITE, M.SmoothPlastic)
                 end
-                part(m, Vector3.new(0.9, 0.5, len - 0.6), at(side * 3.7, 0.25, -len / 2), C(96, 82, 58), M.Fabric) -- sac de sable
-                cylinder(m, 0.3, 0.6, at(side * 3.9, h - 0.95, 0.15) * CFrame.Angles(0, math.pi / 2, 0), C(255, 160, 30), M.Neon)
+                part(m, Vector3.new(1.1, 0.3, len + 0.4), at(side * 3.7, 0.15, -len / 2), DARK, M.Metal)
+                cylinder(m, 0.75, 0.5, at(side * 3.7, h + 0.25, -0.5), C(255, 176, 30), M.Neon) -- feu orange
             end
         end)
     end,
     high = function(cfg)
         return model(function(m)
             local b, t, len = cfg.HIGH_BOTTOM, cfg.HIGH_TOP, cfg.BARRIER_LENGTH
-            part(m, Vector3.new(8.6, 0.35, len), at(0, t - 0.175, -len / 2), STEEL, M.DiamondPlate)
+            part(m, Vector3.new(8.6, 0.4, len), at(0, t - 0.2, -len / 2), RED, M.SmoothPlastic)
+            fine(m, Vector3.new(7.6, 0.06, len - 1), at(0, t + 0.02, -len / 2), WHITE, M.SmoothPlastic)
             for _, z in { -0.2, 0.2 - len } do
-                part(m, Vector3.new(8.6, t - b - 1.15, 0.4), at(0, (b + 0.8 + t - 0.35) / 2, z), C(28, 66, 118), M.Metal)
-                stripes(m, 8.6, 0.8, b + 0.4, z)
+                stripes(m, 8.6, t - b - 0.1, (b + t) / 2, z)
             end
-            -- fleches : on passe dessus ou dessous
             for side = -1, 1, 2 do
-                local x, y = side * 1.6, (b + 0.8 + t - 0.35) / 2
-                detail(m, Vector3.new(0.3, 1.3, 0.1), at(x, y, 0.05), C(226, 226, 220), M.SmoothPlastic)
-                for tip = -1, 1, 2 do
-                    detail(m, Vector3.new(0.3, 0.85, 0.1), at(x + tip * 0.27, y + side * 0.38, 0.07) * CFrame.Angles(0, 0, side * tip * 0.75), C(226, 226, 220), M.SmoothPlastic)
+                for _, z in { -0.55, 0.55 - len } do
+                    part(m, Vector3.new(0.55, t - 0.4, 0.55), at(side * 4, (t - 0.4) / 2, z), WHITE, M.SmoothPlastic)
+                    part(m, Vector3.new(0.6, 0.6, 0.6), at(side * 4, 1.6, z), RED, M.SmoothPlastic)
                 end
-                for _, z in { -0.5, 0.5 - len } do
-                    part(m, Vector3.new(0.45, t - 0.35, 0.45), at(side * 4.05, (t - 0.35) / 2, z), C(108, 112, 116), M.Metal)
-                end
-                part(m, Vector3.new(0.8, 0.5, len), at(side * 4.05, 0.25, -len / 2), C(140, 136, 128), M.Concrete)
+                part(m, Vector3.new(0.9, 0.3, len + 0.4), at(side * 4, 0.15, -len / 2), DARK, M.Metal)
+                cylinder(m, 0.75, 0.5, at(side * 3.7, t + 0.25, -0.5), C(255, 176, 30), M.Neon)
             end
         end)
     end,
@@ -686,7 +690,7 @@ end
 
 function World:placeObstacle(view)
     local o = view.obj
-    view.inst:PivotTo(CFrame.new(o.lane * self.cfg.LANE_WIDTH, 0, self:toWorld(self.sim:nearOf(o, self.sim.viewZ))))
+    view.inst:PivotTo(CFrame.new(o.lane * self.cfg.LANE_WIDTH, o.base or 0, self:toWorld(self.sim:nearOf(o, self.sim.viewZ))))
 end
 
 function World:remove(o)

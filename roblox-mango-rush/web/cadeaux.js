@@ -1,7 +1,7 @@
 // Cadeaux du createur : un document par joueur, que seul le proprietaire de la page peut ecrire
 // (regle de la base de donnees, pas seulement de l'interface).
-// { items: { cc: true }, coins: total donne, boards: total donne }
-const clean = d => ({ items: { ...d?.items }, coins: +d?.coins || 0, boards: +d?.boards || 0 });
+// { items: { cc: true }, coins: total donne }
+const clean = d => ({ items: { ...d?.items }, coins: +d?.coins || 0 });
 export class Gifts {
   constructor(onGift) {
     this.queue = Promise.resolve();

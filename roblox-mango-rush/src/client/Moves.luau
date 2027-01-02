@@ -12,22 +12,20 @@ Moves.__index = Moves
 
 local TAU = math.pi * 2
 local TRICKS = { "grab", "spin", "flip" } -- une figure differente a chaque saut
-local BOARD_TRICKS = { "kickflip", "spin" }
 
 function Moves.new()
     return setmetatable({
         time = 0, phase = 0, lean = 0, leanSpeed = 0, dash = 0,
-        land = 0, float = 0, slope = 0, lastY = 0, lastZ = 0, turn = 0, air = 0, airTime = 1, jumps = 0,
+        land = 0, float = 0, turn = 0, air = 0, airTime = 1, jumps = 0,
         airborne = false, state = "", since = 0,
     }, Moves)
 end
 
--- posing (accueil) : il prend la pose, un pied sur le skate
+-- posing (accueil) : il prend la pose
 -- Joue une image : met a jour la pose de `human` et les angles de figure
 function Moves:update(human, dt, sim, mode, gravity)
     self.time += dt
     local menu = mode == "menu"
-    local boarding = sim.board > 0
     local gap = if menu or sim.dead then 0 else sim.lane * 9 - sim.viewX
 
     -- inclinaison : douce, sans rebond
@@ -44,8 +42,7 @@ function Moves:update(human, dt, sim, mode, gravity)
         self.air, self.turn, self.trick = 0, 0, nil
         if sim.vy > 20 then
             self.jumps += 1
-            local list = if boarding then BOARD_TRICKS else TRICKS
-            self.trick = list[(self.jumps - 1) % #list + 1]
+            self.trick = TRICKS[(self.jumps - 1) % #TRICKS + 1]
             self.airTime = 2 * sim.vy / gravity
         end
     elseif self.airborne and sim.grounded and not sim.dead then
@@ -66,14 +63,6 @@ function Moves:update(human, dt, sim, mode, gravity)
     end
     self.float += ((if airborne and sim.roll <= 0 then 0.8 else 0) - self.float) * (1 - math.exp(-dt * 12))
 
-    -- pente du sol (rampes), pour poser les quatre roues du skate
-    local ahead = sim.viewZ - self.lastZ
-    if ahead > 0.01 or ahead < 0 then
-        local rise = if airborne or ahead < 0 then 0 else math.atan2(sim.viewY - self.lastY, ahead)
-        self.slope += (math.clamp(rise, 0, 0.7) - self.slope) * (1 - math.exp(-dt * 25))
-        self.lastY, self.lastZ = sim.viewY, sim.viewZ
-    end
-
     -- pose
     local state, target, rate = "run", nil, 16
     local add = {}
@@ -82,15 +71,13 @@ function Moves:update(human, dt, sim, mode, gravity)
     elseif sim.dead then
         state, target, rate = "dead", POSES.down, 9
     elseif sim.roll > 0 then
-        state, target, rate = "roll", if boarding then POSES.crouch else POSES.slide, 24
+        state, target, rate = "roll", POSES.slide, 24
     elseif airborne then
         if p < 0.8 and self.trick then
-            state, target = self.trick, if boarding then POSES.ollie else POSES[self.trick]
+            state, target = self.trick, POSES[self.trick]
         else
-            state, target, rate = "fall", if boarding then POSES.skate(self.time) else POSES.fall, 12
+            state, target, rate = "fall", POSES.fall, 12
         end
-    elseif boarding then
-        state, target, rate = "skate", POSES.skate(self.time), 12
     else
         self.phase += dt * (10 + sim.speed * 0.06)
         target, rate = POSES.run(self.phase, (sim.speed - 45) / 65), 40
@@ -101,10 +88,10 @@ function Moves:update(human, dt, sim, mode, gravity)
     self.since += dt
     rate = math.min(rate, 13 + self.since * 130) -- passage en douceur d'un mouvement a l'autre
 
-    if state == "run" or state == "skate" then
+    if state == "run" then
         local d, a = self.dash, math.abs(self.dash)
         -- bond de cote
-        add.up = (if state == "run" then 0.6 else 0.15) * a
+        add.up = 0.6 * a
         add.outL, add.outR = 0.5 * a, 0.5 * a
         add.bend, add.look = -0.14 * d, -0.25 * d
         -- amorti
@@ -121,22 +108,12 @@ function Moves:spinBody(scale)
     if self.turn <= 0 then
         return CFrame.new()
     elseif self.trick == "flip" then
-        local center = CFrame.new(0, 2.7 * scale, 0)
+        local center = CFrame.new(0, 2.4 * scale, 0)
         return center * CFrame.Angles(-self.turn, 0, 0) * center:Inverse()
     elseif self.trick == "spin" then
         return CFrame.Angles(0, self.turn, 0)
     end
     return CFrame.new()
-end
-
--- Rotation de la planche
-function Moves:spinBoard()
-    if self.turn <= 0 then
-        return CFrame.new()
-    elseif self.trick == "kickflip" then
-        return CFrame.Angles(0, 0, self.turn)
-    end
-    return CFrame.Angles(0, self.turn, 0)
 end
 
 return Moves

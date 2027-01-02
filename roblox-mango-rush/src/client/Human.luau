@@ -146,7 +146,6 @@ function Human:swap(slot, makePieces, scaleOf, after)
         for _, item in list do
             item.part.Parent = self.folder
         end
-        self.faded = nil
         if slot == "body" then
             self.ready = true
         end
@@ -247,13 +246,13 @@ function POSES.idle(t)
     })
 end
 
--- accueil : un pied sur le skate, la main sur le genou
+-- accueil : bien campe sur ses jambes, le regard qui balaie
 function POSES.cool(t)
-    local beat = 0.5 + 0.5 * math.sin(t * 2.2)
+    local beat, look = 0.5 + 0.5 * math.sin(t * 2.2), math.sin(t * 0.6)
     return with({
-        up = 0, yaw = 0.22, spine = -0.1 - 0.025 * beat, bend = -0.05, nod = 0.02 + 0.05 * beat, look = -0.12 + 0.16 * math.sin(t * 0.6), twist = -0.08,
-        hipL = -0.06, kneeL = 0.06, ankleL = 0.1, hipR = 1.1, kneeR = 1.72, ankleR = 0.6, apart = 0.13,
-        armL = 0.02, outL = 0.26 + 0.03 * beat, elbowL = 0.42, armR = 0.62, outR = 0.1, elbowR = 0.62 + 0.05 * beat,
+        yaw = 0.2, roll = -0.03, spine = -0.04 - 0.02 * beat, bend = 0.05, nod = 0.03 + 0.05 * beat, look = -0.1 + 0.2 * look, twist = -0.1,
+        hipL = -0.05, kneeL = 0.05, ankleL = 0.05, hipR = 0.3, kneeR = 0.42, ankleR = 0.12, apart = 0.19,
+        armL = -0.1, outL = 0.34 + 0.03 * beat, elbowL = 0.55, armR = 0.12, outR = 0.36 + 0.03 * beat, elbowR = 0.7,
     })
 end
 
@@ -276,22 +275,11 @@ function POSES.run(phase, power)
     })
 end
 
-function POSES.skate(t)
-    local sway = math.sin(t * 3.2)
-    return with({
-        yaw = -1.15, pitch = -0.1, spine = -0.2 + 0.04 * sway, bend = 0.07 * sway, look = 0.9, apart = 0.42,
-        hipL = 0.72 + 0.1 * sway, kneeL = 1 + 0.18 * sway, ankleL = 0.3 + 0.08 * sway, hipR = 0.72 + 0.1 * sway, kneeR = 1 + 0.18 * sway, ankleR = 0.3 + 0.08 * sway,
-        armL = 0.25, outL = 1.05 + 0.16 * sway, elbowL = 0.4, armR = 0.2, outR = 0.95 - 0.16 * sway, elbowR = 0.5,
-    })
-end
-
 POSES.grab = with({ pitch = -0.05, yaw = -0.35, spine = -0.3, nod = 0.1, hipL = 1.75, kneeL = 1.9, ankleL = -0.3, hipR = 0.55, kneeR = 1.5, ankleR = -0.5, apart = 0.2, armL = 0.75, elbowL = 0.25, outL = 0.25, armR = 0.4, elbowR = 0.35, outR = 2.1 })
 POSES.spin = with({ pitch = -0.04, spine = -0.06, hipL = 0.9, kneeL = 1.5, ankleL = -0.5, hipR = -0.1, kneeR = 0.45, ankleR = -0.6, armL = 0.9, elbowL = 1.7, outL = 0.25, armR = 0.7, elbowR = 1.7, outR = 0.25, look = 0.3 })
 POSES.flip = with({ pitch = -0.1, spine = -0.6, nod = -0.4, hipL = 1.95, kneeL = 2.1, ankleL = -0.3, hipR = 1.8, kneeR = 2.15, ankleR = -0.3, apart = 0.12, armL = 1.15, elbowL = 0.9, outL = 0.15, armR = 1.15, elbowR = 0.9, outR = 0.15 })
 POSES.fall = with({ pitch = -0.1, spine = -0.06, hipL = 0.75, kneeL = 0.85, ankleL = -0.35, hipR = 0.05, kneeR = 0.45, ankleR = -0.45, apart = 0.12, armL = 0.35, outL = 1.35, elbowL = 0.4, armR = 0.15, outR = 1.35, elbowR = 0.4 })
 POSES.slide = with({ pitch = 1.1, yaw = -0.3, roll = 0.12, spine = -0.35, nod = -0.5, look = 0.25, hipL = 0.5, kneeL = 0.08, ankleL = 0.1, hipR = 1.25, kneeR = 1.75, armL = -0.8, outL = 0.45, elbowL = 0.25, armR = 0.9, outR = 1.3, elbowR = 0.5 })
-POSES.ollie = with({ yaw = -1.15, pitch = -0.1, spine = -0.35, nod = 0.15, hipL = 1.5, kneeL = 1.85, ankleL = 0.35, hipR = 1.35, kneeR = 1.8, ankleR = 0.35, apart = 0.34, look = 0.9, armL = 0.2, outL = 1.5, elbowL = 0.35, armR = 0.1, outR = 1.35, elbowR = 0.45 })
-POSES.crouch = with({ yaw = -1.15, pitch = -0.35, spine = -0.75, nod = 0.5, hipL = 1.75, kneeL = 2.25, ankleL = 0.45, hipR = 1.75, kneeR = 2.25, ankleR = 0.45, apart = 0.4, look = 0.9, armL = 0.9, outL = 0.8, elbowL = 0.5, armR = 0.1, outR = 0.9, elbowR = 0.5 })
 POSES.down = with({ pitch = 1.5, spine = 0.05, hipL = 0.35, kneeL = 0.7, hipR = 0.02, kneeR = 0.15, apart = 0.2, armL = 0.3, outL = 1.15, elbowL = 0.5, armR = 0.2, outR = 1.3, elbowR = 0.4, look = 0.4 })
 Human.POSES = POSES
 
@@ -332,7 +320,7 @@ function Human:place(base, fixedHeight, float)
     end
     solve(height)
     b.spine = b.root * CFrame.new(0, 0.28, 0) * CFrame.Angles(p.spine, p.twist, p.bend)
-    b.head = b.spine * CFrame.new(0, 2.08, -0.02) * CFrame.Angles(p.nod, p.look, 0)
+    b.head = b.spine * CFrame.new(0, 1.95, -0.02) * CFrame.Angles(p.nod, p.look, 0)
     for side, s in { L = -1, R = 1 } do
         b["arm" .. side] = b.spine * CFrame.new(s * 0.66 * g, 1.27 * long.spine, 0.02) * CFrame.Angles(0, 0, s * p["out" .. side]) * CFrame.Angles(p["arm" .. side], 0, 0)
         b["fore" .. side] = b["arm" .. side] * CFrame.new(0, -0.98 * long.arm, 0) * CFrame.Angles(p["elbow" .. side], 0, 0)
@@ -364,15 +352,6 @@ function Human:place(base, fixedHeight, float)
         parts[i], frames[i] = item.part, self.bones[item.bone] * item.offset
     end
     workspace:BulkMoveTo(parts, frames, Enum.BulkMoveMode.FireCFrameChanged)
-end
-
-function Human:setFaded(faded)
-    if faded ~= self.faded then
-        self.faded = faded
-        for _, item in self.items do
-            item.part.LocalTransparencyModifier = if faded then 0.6 else 0
-        end
-    end
 end
 
 -- Squelette au repos, sans rien creer dans le monde (images de la boutique)

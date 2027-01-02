@@ -10,7 +10,7 @@ local TweenService = game:GetService("TweenService")
 local player = Players.LocalPlayer
 local C = Color3.fromRGB
 local BLACK = C(14, 10, 20)
-local TIPS = { "Évite les pièces le plus longtemps possible !", "Saute par-dessus les barrières", "Le skate te sauve une fois" }
+local TIPS = { "Évite les pièces le plus longtemps possible !", "Saute par-dessus les barrières", "Dans la lave, reste sur les trains !" }
 
 local function make(class, props, parent)
     local i = Instance.new(class)

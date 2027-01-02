@@ -158,15 +158,15 @@ local function quilted(x, y, z, name)
 end
 
 -- ===== Skins =====
--- gros sweat a capuche ample, col epais, longs cordons, poche devant, bas cotele,
+-- corps de dessin anime : grosse tete, buste court, gros poings. Sweat a capuche ample, sangle en travers,
 -- pantalon large, grosses chaussures et cagoule qui ne laisse voir que les yeux. Tous les skins ont la meme forme.
 local BASE = {
-    cartoon = true, handSize = 1.35,
+    cartoon = true, handSize = 2.1,
     -- longueur des membres par rapport a un adulte (voir Human)
-    long = { spine = 0.82, arm = 0.84, fore = 0.84, thigh = 0.8, shin = 0.8 },
-    scale = 0.98, girth = 1.3, shoulders = 1.08, headSize = 1.48, young = true, hood = true, plain = true,
-    topWide = 1.14, pantsWide = 1.08, shoeSize = 1.45,
-    skin = C(178, 112, 70), hair = C(44, 28, 24), mask = C(17, 17, 20), trim = C(62, 63, 70), eyes = C(92, 50, 28),
+    long = { spine = 0.72, arm = 0.72, fore = 0.72, thigh = 0.62, shin = 0.66 },
+    scale = 1.05, girth = 1.3, shoulders = 1.08, headSize = 1.9, young = true, hood = true, plain = true,
+    topWide = 1.14, pantsWide = 1.12, shoeSize = 1.65,
+    skin = C(178, 112, 70), hair = C(44, 28, 24), mask = C(17, 17, 20), trim = C(40, 41, 47), strap = C(52, 53, 60), glove = C(20, 20, 23), eyes = C(92, 50, 28),
     -- tenue full noir : seuls de petits ecarts de noir dessinent les details
     top = C(29, 29, 33), topDark = C(16, 16, 19), yoke = C(19, 19, 23), accent = C(58, 59, 67),
     cord = C(150, 152, 160),
@@ -189,8 +189,8 @@ local function patterned(pattern, changes)
 end
 
 Looks.skins = {
-    -- full noir, liseres reflechissants, gants de skate, semelles blanches, lacets bleus
-    ninja = skin({ glove = C(20, 20, 23), sole = C(226, 228, 234), shoe = C(20, 20, 23), cord = C(214, 216, 222), line = C(178, 184, 198), lace = C(60, 176, 255) }),
+    -- full noir, liseres reflechissants, gants, semelles blanches, lacets bleus
+    ninja = skin({ sole = C(226, 228, 234), shoe = C(20, 20, 23), eyes = C(44, 128, 236), cord = C(214, 216, 222), line = C(178, 184, 198), lace = C(60, 176, 255) }),
     -- sweat rouge uni, bas blanc cotele, lisere jaune a la poche, cagoule verte
     street = skin({
         top = C(214, 26, 24), topDark = C(150, 14, 16), accent = C(214, 26, 24), trim = C(226, 226, 230), cord = C(240, 240, 244), piping = C(240, 186, 50),

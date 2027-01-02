@@ -260,21 +260,6 @@ function Hud:buildRun()
         card(stop.face, UDim2.fromOffset(11, 32), UDim2.new(0.5, side * 11, 0.5, 0), Vector2.new(0.5, 0.5), WHITE, 4, 3)
     end
 
-    self.boardButton = self:scaled(frame(root, UDim2.fromOffset(140, 80), UDim2.new(0, 18, 1, -20), Vector2.new(0, 1)))
-    self.boardText = button(self.boardButton, "🛹 0", 36, UDim2.fromScale(1, 1), UDim2.new(), ORANGE, self.actions.board)
-
-    local list = self:scaled(frame(root, UDim2.fromOffset(230, 300), UDim2.new(1, -18, 1, -20), Vector2.new(1, 1)))
-    make("UIListLayout", { Padding = UDim.new(0, 14), VerticalAlignment = Enum.VerticalAlignment.Bottom }, list)
-    -- temps restant du skate
-    local row = frame(list, UDim2.new(1, 0, 0, 40), UDim2.new())
-    local track = card(row, UDim2.new(1, -30, 0, 24), UDim2.fromOffset(30, 8), nil, WELL, 12)
-    self.boardFill = frame(track, UDim2.fromScale(1, 1), UDim2.new(), nil, YELLOW, 12)
-    gradient(self.boardFill, WHITE, C(255, 190, 150))
-    local badge = card(row, UDim2.fromOffset(44, 44), UDim2.fromOffset(0, -2), nil, PINK, 22)
-    label(badge, "🛹", 25, UDim2.fromScale(1, 1), UDim2.new())
-    row.Visible = false
-    self.boardRow = row
-
     self.toastLabel, self.toastPop = self:scaled(frame(root, UDim2.fromOffset(540, 60), UDim2.fromScale(0.5, 0.26), Vector2.new(0.5, 0.5)))
     self.toastText = label(self.toastLabel, "", 42, UDim2.fromScale(1, 1), UDim2.new(), YELLOW)
     self.toastText.Rotation = -3
@@ -298,10 +283,6 @@ function Hud:updateRun(dt, sim)
     self.stopped = stopped
     self.timerBox.BackgroundColor3 = if stopped then RED else PANEL
     self.timer.TextColor3 = if self.bestTime > 0 and hundredths > self.bestTime then YELLOW else WHITE
-    self.boardText.setText("🛹 " .. sim.boards)
-    self.boardButton.Visible = sim.boards > 0 and sim.board <= 0
-    self.boardRow.Visible = sim.board > 0
-    self.boardFill.Size = UDim2.fromScale(math.clamp(sim.board / self.cfg.BOARD_TIME, 0, 1), 1)
     self.toastLeft -= dt
     self.toastLabel.Visible = self.toastLeft > 0
 end
@@ -354,7 +335,7 @@ function Hud:buildMenu()
     end
     link("Boutique", 122, function()
         self:show("shop")
-        self:openTab("Board")
+        self:openTab("Cape")
     end)
     link("Top", 68, function()
         self:show("board")
@@ -453,7 +434,7 @@ function Hud:itemCard(shelf, item, onClick)
     return { hit = hit, edge = box:FindFirstChildWhichIsA("UIStroke"), note = note, picture = picture, swatch = swatch }
 end
 
--- Trois onglets : skate, capes, skins. Une cape ou un skin s'essaie avant d'acheter.
+-- Deux onglets : capes, skins. Une cape ou un skin s'essaie avant d'acheter.
 function Hud:buildShop()
     local f = self:panel("shop", "Boutique", 560, ORANGE)
     self.shop = f
@@ -463,24 +444,13 @@ function Hud:buildShop()
     end
     f:FindFirstChildWhichIsA("Frame").ZIndex = 2 -- le titre passe devant
     self.tabs, self.pages = {}, {}
-    for i, tab in { { "Board", "Skate" }, { "Cape", "Capes" }, { "Skin", "Skins" } } do
+    for i, tab in { { "Cape", "Capes" }, { "Skin", "Skins" } } do
         local id = tab[1]
-        self.tabs[id] = button(f, tab[2], 24, UDim2.fromOffset(146, 50), UDim2.fromOffset(20 + (i - 1) * 157, 62), GREY, function()
+        self.tabs[id] = button(f, tab[2], 24, UDim2.fromOffset(224, 50), UDim2.fromOffset(20 + (i - 1) * 236, 62), GREY, function()
             self:openTab(id)
         end)
         self.pages[id] = frame(f, UDim2.fromOffset(460, 356), UDim2.fromOffset(20, 124))
     end
-
-    local r = card(self.pages.Board, UDim2.fromOffset(460, 346), UDim2.fromOffset(0, 4), nil, ROW, 20, 4)
-    local badge = card(r, UDim2.fromOffset(130, 130), UDim2.fromOffset(165, 18), nil, PINK, 30, 4)
-    label(badge, "🛹", 84, UDim2.fromScale(1, 1), UDim2.new())
-    self.boardCount = label(r, "", 32, UDim2.fromOffset(440, 40), UDim2.fromOffset(10, 158))
-    label(r, "Te sauve une fois, pendant 30 secondes", 20, UDim2.fromOffset(440, 26), UDim2.fromOffset(10, 200), C(232, 224, 255))
-    self.boardBuy = button(r, Hud.format(self.cfg.BOARD_PRICE), 32, UDim2.fromOffset(300, 72), UDim2.fromOffset(80, 246), GREEN, function()
-        self.actions.buy("board")
-    end)
-    self.boardBuy.text.Position = UDim2.fromOffset(16, 0)
-    coin(self.boardBuy.face, 34, UDim2.new(0, 84, 0.5, 0))
 
     -- capes et skins : une grille de cartes et un gros bouton
     self.itemCards, self.picked, self.itemButton, self.shelves = {}, {}, {}, {}
@@ -524,24 +494,20 @@ function Hud:openTab(id)
     end
     -- la fenetre se pousse pour laisser voir le personnage
     local size = self.gui.AbsoluteSize
-    if id == "Board" then
-        self.shop.AnchorPoint, self.shop.Position = Vector2.new(0.5, 0.5), UDim2.new(0.5, 0, 0.5, 16)
-    elseif size.Y > size.X then
+    if size.Y > size.X then
         self.shop.AnchorPoint, self.shop.Position = Vector2.new(0.5, 1), UDim2.new(0.5, 0, 1, -18)
     else
         self.shop.AnchorPoint, self.shop.Position = Vector2.new(1, 0.5), UDim2.new(1, -24, 0.5, 16)
     end
-    if id ~= "Board" then
-        local worn = self.data and self.data[id]
-        self.picked[id] = if worn and worn ~= "" then worn else nil
-        self:drawItems()
-    end
+    local worn = self.data and self.data[id]
+    self.picked[id] = if worn and worn ~= "" then worn else nil
+    self:drawItems()
     self.actions.try(nil)
 end
 
 -- "Cape" ou "Skin" quand on essaie des accessoires, sinon nil
 function Hud:trying()
-    return if self.screens.shop.Visible and self.tab ~= "Board" then self.tab else nil
+    return if self.screens.shop.Visible then self.tab else nil
 end
 
 function Hud:drawItems()
@@ -629,13 +595,10 @@ function Hud:buildAdmin()
         end
     end
     shelf.CanvasSize = UDim2.fromOffset(0, math.ceil(place / 3) * 178 + 6)
-    button(f, "+1 000 pièces", 21, UDim2.fromOffset(168, 56), UDim2.fromOffset(20, 452), ORANGE, function()
+    button(f, "+1 000 pièces", 21, UDim2.fromOffset(222, 56), UDim2.fromOffset(20, 452), ORANGE, function()
         self:adminGive("Coins", 1000)
     end)
-    button(f, "+5 skates", 21, UDim2.fromOffset(136, 56), UDim2.fromOffset(198, 452), ORANGE, function()
-        self:adminGive("Boards", 5)
-    end)
-    button(f, "Fermer", 23, UDim2.fromOffset(136, 56), UDim2.fromOffset(344, 452), RED, function()
+    button(f, "Fermer", 23, UDim2.fromOffset(222, 56), UDim2.fromOffset(258, 452), RED, function()
         self.actions.closeAdmin()
     end)
     label(f, "Touche une carte pour offrir, encore une fois pour reprendre", 16, UDim2.fromOffset(460, 22), UDim2.fromOffset(20, 526), WHITE)
@@ -702,7 +665,7 @@ function Hud:adminGive(what, value)
     if self.adminTarget == target then
         self.adminGift = gift or self.adminGift
         local item = self.cfg.item(what)
-        local name = if item then item.Name elseif what == "Coins" then "+" .. value .. " pièces" else "+" .. value .. " skates"
+        local name = if item then item.Name else "+" .. value .. " pièces"
         self:drawAdmin(if not gift then "Raté, réessaie" elseif value == false then name .. " : repris à " .. target.Name else name .. " : offert à " .. target.Name .. " !")
     end
 end
@@ -834,8 +797,6 @@ function Hud:setState(data)
     self.wallet.Text = Hud.format(data.Coins)
     self:drawRecord()
     self.shopCoins.Text = Hud.format(data.Coins)
-    self.boardCount.Text = `Skate ×{data.Boards}`
-    self.boardBuy.paint(if data.Coins >= self.cfg.BOARD_PRICE then GREEN else GREY)
 end
 
 return Hud
