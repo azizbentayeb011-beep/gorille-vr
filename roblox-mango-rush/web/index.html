@@ -87,11 +87,6 @@ h1::after{content:attr(data-t);position:absolute;inset:0;background:linear-gradi
 .pan .pilule{min-width:18rem}
 .retour{width:24rem;height:5.8rem;font-size:2.7rem;margin-top:.5rem}
 .duo{width:100%;display:grid;grid-template-columns:27.6rem 1fr;gap:1.6rem;margin-top:.6rem}.duo button{height:8.4rem;font-size:3.6rem}.duo button+button{font-size:2.5rem}
-/* boutique : onglets, et fenetre poussee pour voir le personnage pendant l'essai */
-.onglets{width:100%;display:grid;grid-template-columns:repeat(2,1fr);gap:1.3rem}.onglets button{height:5rem;font-size:2.4rem}
-.store{position:absolute;top:0;left:0;right:0;height:5.4rem;filter:drop-shadow(0 .4rem #0e0a14);pointer-events:none}
-.store i{position:absolute;inset:0;border-radius:2.8rem 2.8rem 0 0;background:linear-gradient(#fff5,#0000 60%),repeating-linear-gradient(90deg,#ff4842 0 5rem,#fff 5rem 10rem);--m:radial-gradient(2.5rem at 50% calc(100% - 2.5rem),#000 97%,#0000) 0 0/5rem 100%,linear-gradient(#000 0 0) 0 0/100% calc(100% - 2.5rem) no-repeat;-webkit-mask:var(--m);mask:var(--m)}
-#boutique .pan{padding-top:7.4rem}
 .grille{width:100%;display:grid;grid-template-columns:repeat(3,1fr);gap:1.2rem;padding:.5rem;max-height:calc(100vh - 38rem);min-height:17.4rem;overflow:hidden auto;touch-action:pan-y;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#ffd02c #0000}
 /* carte : fond de la couleur de rarete, rayons, image de l'objet, nom et prix */
 .carte{--c:var(--r);position:relative;height:16.4rem;padding:0;border-radius:1.6rem;overflow:hidden;background:radial-gradient(circle at 50% 42%,#fff9,#fff0 60%),repeating-conic-gradient(from 6deg at 50% 42%,#fff2 0 15deg,#0000 15deg 30deg),linear-gradient(var(--r),color-mix(in srgb,var(--r) 45%,#0e0a14));box-shadow:0 0 0 .35rem #0e0a14;font-size:1.9rem;line-height:1;white-space:nowrap;-webkit-text-stroke-width:.4rem}
@@ -102,10 +97,6 @@ h1::after{content:attr(data-t);position:absolute;inset:0;background:linear-gradi
 .carte small{display:flex;align-items:center;gap:.4rem;height:1.8rem;font-size:1.7rem;color:#ffd02c}.carte .piece{width:1.7rem;height:1.7rem;box-shadow:0 0 0 .2rem #0e0a14}
 .carte.mis::after{content:"✓";position:absolute;top:.5rem;right:.5rem;width:2.6rem;height:2.6rem;border-radius:50%;background:#46d052;box-shadow:0 0 0 .25rem #0e0a14;font-size:1.8rem;display:grid;place-items:center}
 @media(orientation:portrait){.grille{display:flex;min-height:0;max-height:none;overflow:auto hidden;touch-action:pan-x;scroll-snap-type:x proximity;padding:.9rem .8rem;scrollbar-width:none}.carte{flex:none;width:13.4rem;height:17.4rem;scroll-snap-align:center}.carte img{height:13.4rem}}
-#achat{width:100%;height:6.2rem;font-size:2.8rem}
-.bas-boutique{width:100%;display:flex;align-items:center;justify-content:space-between;margin-top:.5rem}.bas-boutique .retour{margin:0}
-.essai .pan{top:auto;bottom:2rem;translate:-50% 0}
-@media(orientation:landscape){#boutique .pan{padding-top:6.6rem;gap:.85rem}.essai .pan{left:auto;right:2.4rem;bottom:auto;top:calc(50% + 1.6rem);translate:0 -50%}}
 #temps{font:7rem/1 Titre,Texte;color:#ffd02c;-webkit-text-stroke-width:1rem;padding-top:1rem}
 #detail{font-size:2.6rem}
 #admin input{width:24rem;height:max(4.6rem,40px);border:0;border-radius:1.4rem;background:#fff;color:#0e0a14;font:max(2.2rem,16px) Texte;padding:0 1.4rem;-webkit-text-stroke:0;box-shadow:0 0 0 .4rem #0e0a14;user-select:text;-webkit-user-select:text;touch-action:auto}#admin input:focus{outline:.4rem solid #ffd02c;outline-offset:.4rem}
@@ -116,16 +107,16 @@ h1::after{content:attr(data-t);position:absolute;inset:0;background:linear-gradi
 @media(orientation:portrait){#admin .gauche{display:contents}#admin .grille{order:1}#admin .trio{order:2}}
 #cadeau{position:fixed;z-index:6;top:1.6rem;left:50%;translate:-50%;max-width:94vw;padding:1.2rem 2.4rem;border-radius:2rem;background:linear-gradient(#5ee46a,#2eb83c);box-shadow:0 0 0 .5rem #0e0a14;font-size:2.4rem;text-align:center;pointer-events:none;animation:coup .4s cubic-bezier(.2,1.6,.5,1)}
 /* classement : plein ecran, sombre, texte simple */
-#classement{background:#07080cf8;pointer-events:auto;font-family:Menu,sans-serif;color:#f4f5fa;overflow:hidden;--bord:max(3rem,8vw,env(safe-area-inset-left))}
+#classement{background:#07080cf8;pointer-events:auto}#classement,:is(#boutique,#inventaire){font-family:Menu,sans-serif;color:#f4f5fa;overflow:hidden;--bord:max(3rem,8vw,env(safe-area-inset-left))}
 #fond-mode{position:absolute;inset:0;display:grid;place-items:center;font-weight:700;font-size:26vw;line-height:1;white-space:nowrap;text-transform:uppercase;color:#ffffff08;filter:blur(.4rem);pointer-events:none}
 .top{position:absolute;inset:0;padding:max(2rem,env(safe-area-inset-top)) var(--bord) max(1.6rem,env(safe-area-inset-bottom));display:flex;flex-direction:column;min-height:0}
-#classement button{all:unset;cursor:pointer;pointer-events:auto;touch-action:manipulation;color:#aeb4c4;font-weight:700;white-space:nowrap;transition:color .15s}
-#classement button:hover{color:#fff}#classement button:focus-visible,#liste:focus-visible{outline:.2rem solid #fff;outline-offset:.3rem}
+#classement button,:is(#boutique,#inventaire) button{all:unset;cursor:pointer;pointer-events:auto;touch-action:manipulation;color:#aeb4c4;font-weight:700;white-space:nowrap;transition:color .15s}
+#classement button:hover,:is(#boutique,#inventaire) button:hover{color:#fff}#classement button:focus-visible,:is(#boutique,#inventaire) button:focus-visible,#liste:focus-visible{outline:.2rem solid #fff;outline-offset:.3rem}
 .top header{display:flex;align-items:center;gap:2.4rem;height:5.6rem;flex:none}.top h2{margin:0;font-size:4.4rem;line-height:1}
 .top header p{margin:0;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:2.1rem;color:#aeb4c4}.top header p::before{content:"";display:inline-block;width:2.4rem;height:.3rem;margin-right:1.2rem;vertical-align:middle;background:#ec322c}
-#classement header button{font-size:2.6rem;line-height:max(4.8rem,44px)}.top header i{display:inline-block;width:1rem;height:1rem;margin:0 1.2rem .35rem 0;border:solid currentColor;border-width:0 0 .3rem .3rem;rotate:45deg}
+:is(#classement,#boutique,#inventaire) header button{font-size:2.6rem;line-height:max(4.8rem,44px)}.top header i{display:inline-block;width:1rem;height:1rem;margin:0 1.2rem .35rem 0;border:solid currentColor;border-width:0 0 .3rem .3rem;rotate:45deg}
 #onglets{display:flex;justify-content:space-between;gap:0 4rem;margin:.8rem 0 1.2rem;flex:none}#onglets>div{display:flex;gap:2.6rem;overflow:auto hidden;scrollbar-width:none;touch-action:pan-x;min-width:0}
-#onglets>div:first-child{flex:none}#classement [role=tab]{flex:none;font-size:2.5rem;line-height:max(4.6rem,44px);box-shadow:inset 0 0 #0000}#classement [aria-selected=true]{color:#fff;background:linear-gradient(#ec322c,#ec322c) no-repeat 0 calc(100% - .2rem)/100% .3rem}
+#onglets>div:first-child{flex:none}:is(#classement,#boutique,#inventaire) [role=tab]{flex:none;font-size:2.5rem;line-height:max(4.6rem,44px);box-shadow:inset 0 0 #0000}#classement [aria-selected=true],:is(#boutique,#inventaire) [aria-selected=true]{color:#fff;background:linear-gradient(#ec322c,#ec322c) no-repeat 0 calc(100% - .2rem)/100% .3rem}
 #liste{list-style:none;margin:0;padding:0 1.2rem 0 0;flex:1;min-height:0;overflow:hidden auto;touch-action:pan-y;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#8a8f9c #0000}
 #liste li,#toi{display:grid;grid-template-columns:6.4rem 1fr auto;align-items:center;height:5.4rem;padding:0 2.2rem 0 1.8rem;margin-bottom:.7rem;border-radius:.3rem;background:#171a22;font-size:2.5rem;font-variant-numeric:tabular-nums}
 #liste span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#liste li:nth-child(n+4) b:first-child{font-weight:400;color:#aeb4c4}
@@ -134,7 +125,30 @@ h1::after{content:attr(data-t);position:absolute;inset:0;background:linear-gradi
 #toi{flex:none;margin:.5rem 1.2rem 0 0;background:#343b4b}#toi[hidden]{display:none}#toi b:first-child{font-weight:400;color:#c6cad6}#toi span{display:flex;align-items:center;gap:1.6rem;min-width:0}
 #toi input{all:unset;flex:1;min-width:0;max-width:26rem;height:max(3.8rem,36px);padding:0 1rem;border-radius:.3rem;background:#07080c80;color:#fff;font:max(2.1rem,16px) Menu,sans-serif;user-select:text;-webkit-user-select:text;touch-action:auto}#toi input:focus{outline:.2rem solid #fff}#toi input::placeholder{color:#aeb4c4}
 #etat{flex:none;font-size:2.1rem;line-height:1.3;color:#c6cad6;padding:1rem 0}#etat:empty{display:none}
-@media(orientation:portrait){#classement{--bord:2rem}.top header p{display:none}.top header{justify-content:space-between}#onglets{flex-direction:column}#classement [role=tab]{font-size:2.3rem}}
+@media(orientation:portrait){#classement{--bord:2rem}#classement header p{display:none}.top header{justify-content:space-between}#onglets{flex-direction:column}:is(#classement,#boutique,#inventaire) [role=tab]{font-size:2.3rem}}
+/* boutique : meme style ; le personnage reste visible a droite (en haut sur un telephone droit) */
+:is(#boutique,#inventaire){--bord:max(3rem,6vw,env(safe-area-inset-left));background:linear-gradient(90deg,#07080cf5 56%,#07080c73 82%);pointer-events:auto}
+:is(#boutique,#inventaire) header p{color:#f4f5fa;font-size:2.5rem}:is(#boutique,#inventaire) header p::before{margin-right:1.4rem}:is(#boutique,#inventaire) .piece{display:inline-block;width:2rem;height:2rem;margin-right:.8rem;vertical-align:-.3rem;box-shadow:none}
+.genres{display:flex;gap:2.6rem;margin:.8rem 0 1.2rem;flex:none}
+.rayon{flex:1;min-height:0;width:64%;display:grid;grid-template-columns:1fr 1fr;grid-auto-rows:max-content;gap:1.2rem;padding:.4rem 1.2rem .4rem .4rem;margin-left:-.4rem;overflow:hidden auto;touch-action:pan-y;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#8a8f9c #0000}
+.objet{display:grid;grid-template-columns:12.4rem 1fr;gap:0 1.2rem;height:13.8rem;padding:.7rem;border-radius:.3rem;background:#171a22}.objet.choisi{background:#2b3140;box-shadow:0 0 0 .2rem #f4f5fa}
+.objet .photo{position:relative;grid-row:1/4;overflow:hidden;border-radius:.2rem;background:linear-gradient(0deg,color-mix(in srgb,var(--r) 30%,#0000),#0000 55%),#0d0f15;box-shadow:inset 0 -.35rem var(--r)}
+.objet .photo b{position:absolute;inset:0;display:grid;place-items:center;font-size:7rem;letter-spacing:-.04em;white-space:nowrap;color:#ffffff24}.objet img{position:absolute;left:50%;bottom:0;height:112%;translate:-50% 6%;pointer-events:none}
+.objet h3{margin:.1rem 0 0;font-size:2.1rem;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.objet h3 small{display:block;font-size:1.6rem;font-weight:400;color:color-mix(in srgb,var(--r) 55%,#fff)}
+:is(#boutique,#inventaire) .objet button{align-self:end;height:3.9rem;border-radius:.3rem;text-align:center;font-size:2rem;background:#2b303d;color:#f4f5fa}:is(#boutique,#inventaire) .objet button:hover{background:#3b4254}
+:is(#boutique,#inventaire) .objet .prendre{background:#f4f5fa;color:#0a0b0f;box-shadow:inset 0 -.3rem #9a9da6}:is(#boutique,#inventaire) .objet .prendre:hover{background:#fff}:is(#boutique,#inventaire) .objet .prendre .piece{width:1.7rem;height:1.7rem;margin-right:.6rem;vertical-align:-.25rem}
+:is(#boutique,#inventaire) .objet .prendre:disabled{background:#5a5f6c;color:#c9ccd5;box-shadow:none;cursor:default}:is(#boutique,#inventaire) .objet .mis{background:#ec322c;color:#fff;box-shadow:inset 0 -.3rem #9c1a16}:is(#boutique,#inventaire) .objet .mis:hover{background:#ff4a43}
+@media(orientation:portrait){:is(#boutique,#inventaire){--bord:2rem;background:linear-gradient(#07080ccc,#07080c00 16% 34%,#07080cf5 50%)}:is(#boutique,#inventaire) header p{display:block;flex:none;margin-left:auto}:is(#boutique,#inventaire) header p::before{display:none}.genres{margin-top:33vh}.rayon{width:auto;grid-template-columns:1fr}.objet{height:17.6rem;grid-template-columns:13.4rem 1fr}:is(#boutique,#inventaire) .objet button{height:max(4.2rem,38px)}}
+/* inventaire : cases, cadenas sur ce qu'on n'a pas, barre pour porter en bas */
+#inventaire{background:linear-gradient(90deg,#07080cf5 42%,#07080c40 72%)}
+#inventaire .cases{width:50%;grid-template-columns:repeat(3,1fr);gap:.9rem}#inventaire header button{margin-left:auto}
+#inventaire .case{position:relative;height:14rem;overflow:hidden;border-radius:.3rem;background:#171a22}#inventaire .case:hover{background:#20242f}#inventaire .case.choisi{background:#2b3140;box-shadow:0 0 0 .2rem #f4f5fa}
+.case img{position:absolute;left:50%;top:.2rem;height:12rem;translate:-50%;pointer-events:none}.case.ferme img{filter:brightness(.62)}
+.case span{position:absolute;left:0;right:0;bottom:0;padding:2.4rem 1rem .6rem;background:linear-gradient(#171a2200,#171a22 55%);font-size:1.8rem;line-height:1.2;color:#f4f5fa}.case .piece{width:1.5rem!important;height:1.5rem!important;margin-right:.5rem!important;vertical-align:-.15rem!important}
+.case svg{position:absolute;top:.6rem;right:.6rem;width:2.8rem;height:2.8rem;padding:.55rem;box-sizing:border-box;background:#07080c;border-radius:.2rem;fill:#f4f5fa}
+#porter{flex:none;width:50%;box-sizing:border-box;display:grid;grid-template-columns:1fr 46%;align-items:center;gap:1rem;margin-top:1rem;padding:.8rem .8rem .8rem 1.4rem;background:#0d0f15;border-radius:.3rem;font-size:2.3rem;font-weight:700;line-height:1.1}#porter small{display:block;font-size:1.7rem;font-weight:400;color:#aeb4c4}
+#inventaire #porter button{height:max(5rem,42px);border-radius:.3rem;text-align:center;font-size:2.3rem;background:#f4f5fa;color:#0a0b0f;box-shadow:inset 0 -.3rem #9a9da6}#inventaire #porter button:hover{background:#fff}#inventaire #porter .on{background:#23402f;color:#d6f5de;box-shadow:inset 0 -.3rem #16291e}#inventaire #porter .on:hover{background:#2d5240}#inventaire #porter button:disabled{cursor:default}
+@media(orientation:portrait){#inventaire{background:linear-gradient(#07080ccc,#07080c00 16% 34%,#07080cf5 50%)}#inventaire .cases,#porter{width:auto}#inventaire header p{display:none}}
 /* ecran de chargement : image du jeu, titre en haut, barre en bas */
 #charge{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:7vh 2rem;background:#623ed6 url(accueil.webp) 50% 30%/cover;text-align:center;font-size:2.4rem;transition:opacity .35s}
 #charge::before{content:"";position:absolute;inset:0;background:linear-gradient(#2a148c55,transparent 35%,transparent 55%,#1c0d5ce0)}
@@ -151,7 +165,7 @@ h1::after{content:attr(data-t);position:absolute;inset:0;background:linear-gradi
 
 <section class="ecran" id="menu" hidden>
   <div id="modes" role="radiogroup" aria-label="Mode de jeu"></div>
-  <nav><button data-va="boutique">Boutique</button><button data-va="classement">Top</button><button id="createur" hidden>Creator</button></nav>
+  <nav><button data-va="boutique">Boutique</button><button data-va="inventaire">Inventaire</button><button data-va="classement">Top</button><button id="createur" hidden>Creator</button></nav>
   <p class="bourse"><b data-pieces>0</b>pièces</p>
   <button id="jouer">Jouer</button>
 </section>
@@ -173,10 +187,15 @@ h1::after{content:attr(data-t);position:absolute;inset:0;background:linear-gradi
 </section>
 <div id="eclair" hidden></div>
 
-<section class="ecran t essai" id="boutique" hidden><div class="pan"><div class="store"><i></i></div><h2 class="orange">Boutique</h2>
-  <div class="onglets"><button data-onglet="cape">Capes</button><button data-onglet="skin">Skins</button></div><div id="rayon" style="display:contents"></div>
-  <button id="achat"></button>
-  <div class="bas-boutique"><div class="pilule"><span class="piece"></span><b data-pieces>0</b></div><button class="rouge retour" data-va="menu">Retour</button></div></div></section>
+<section class="ecran" id="boutique" hidden><div class="top">
+  <header><h2>Boutique</h2><p><span class="piece"></span><b data-pieces>0</b></p><button data-va="menu"><i></i>Retour</button></header>
+  <div class="genres" role="tablist" aria-label="Rayon"><button role="tab" data-onglet="cape">Capes</button><button role="tab" data-onglet="skin">Skins</button></div>
+  <div class="rayon"></div></div></section>
+
+<section class="ecran" id="inventaire" hidden><div class="top">
+  <header><h2>Inventaire</h2><p data-compte></p><button data-va="menu"><i></i>Retour</button></header>
+  <div class="genres" role="tablist" aria-label="Rayon"><button role="tab" data-onglet="skin">Skins</button><button role="tab" data-onglet="cape">Capes</button></div>
+  <div class="rayon cases"></div><div id="porter"></div></div></section>
 
 <section class="ecran" id="classement" hidden><div id="fond-mode" aria-hidden="true"></div><div class="top">
   <header><h2>Classement</h2><p>Le plus longtemps sans toucher une pièce</p><button data-va="menu"><i></i>Retour</button></header>

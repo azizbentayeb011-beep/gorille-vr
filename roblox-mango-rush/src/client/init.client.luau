@@ -443,8 +443,8 @@ local function updateCamera(dt)
         camera.FieldOfView = if portrait then 72 else 52
         camHeight, camX = 0, 0
         if hud:trying() then -- le personnage a cote de la fenetre
-            local side = if portrait then 0 else 3.6 * math.min(1.3, camera.ViewportSize.X / camera.ViewportSize.Y / 1.78)
-            camera.CFrame = CFrame.lookAt(Vector3.new(side, 3.9, z + (if portrait then 13 else 11)), Vector3.new(side, if portrait then -1.2 else 2.6, z))
+            local side = if portrait then 0 else -3.8 * camera.ViewportSize.X / camera.ViewportSize.Y
+            camera.CFrame = CFrame.lookAt(Vector3.new(side, 4.1, z + (if portrait then 16 else 12.4)), Vector3.new(side, if portrait then -2 else 3, z))
             return
         end
         -- accueil : le coureur a droite de la liste des modes (au milieu sur un telephone droit)
@@ -499,6 +499,7 @@ RunService:BindToRenderStep("CoinRunner", Enum.RenderPriority.Camera.Value + 1, 
     local sway = math.sin(os.clock() * 0.8)
     local wanted = if hud:trying() == "Cape" then 0.55 + 0.35 * sway elseif hud:trying() then math.pi + 0.5 * sway else math.pi
     showYaw += (wanted - showYaw) * (1 - math.exp(-dt * 5))
+    runner.hideTag = hud:trying() ~= nil -- pas d'etiquette dans la boutique
     runner:update(step, sim, world:toWorld(sim.viewZ), if intro and intro.still then "menu" else mode, if intro then intro.yaw elseif mode == "menu" then showYaw else nil)
     local running = (mode == "run" or (intro and not intro.still)) and sim.grounded and not sim.dead and sim.roll <= 0
     if #custom.steps > 0 then -- un son par pas : le pied touche juste avant que les jambes se croisent

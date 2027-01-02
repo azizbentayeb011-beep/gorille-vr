@@ -186,6 +186,8 @@ function Hud.new(playerGui, config, actions)
         end
         self:placeMenu(size.Y > size.X, size)
         self:placeBoard(size.Y > size.X, size)
+        self:placeWardrobes(size.Y > size.X, size)
+        self:drawItems()
     end
     self.resize = resize
     self.gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(resize)
@@ -304,6 +306,8 @@ local function plain(parent, text, size, box, pos, color, bold, align, onClick)
     return l
 end
 local SOFT, LIGHT = C(196, 198, 212), C(244, 245, 250)
+local DIM, LINE, MINE, INK = C(174, 180, 196), C(23, 26, 34), C(52, 59, 75), C(10, 11, 15)
+local ACCENT = C(236, 50, 44)
 
 -- Accueil : la ville de nuit derriere, du texte simple devant
 function Hud:buildMenu()
@@ -334,11 +338,15 @@ function Hud:buildMenu()
         x += width
         return l
     end
-    link("Boutique", 122, function()
+    link("Boutique", 117, function()
         self:show("shop")
         self:openTab("Cape")
     end)
-    link("Top", 68, function()
+    link("Inventaire", 129, function()
+        self:show("bag")
+        self:openTab("Skin")
+    end)
+    link("Top", 62, function()
         self:show("board")
         self:loadBoard(self.modeId)
     end)
@@ -435,80 +443,194 @@ function Hud:itemCard(shelf, item, onClick)
     return { hit = hit, edge = box:FindFirstChildWhichIsA("UIStroke"), note = note, picture = picture, swatch = swatch }
 end
 
--- Deux onglets : capes, skins. Une cape ou un skin s'essaie avant d'acheter.
-function Hud:buildShop()
-    local f = self:panel("shop", "Boutique", 560, ORANGE)
-    self.shop = f
-    -- auvent raye rouge et blanc, derriere le titre
-    for i = 0, 11 do
-        card(f, UDim2.fromOffset(40, 44), UDim2.fromOffset(10 + i * 40, 6), nil, if i % 2 == 0 then RED else WHITE, 15, 3)
-    end
-    f:FindFirstChildWhichIsA("Frame").ZIndex = 2 -- le titre passe devant
-    self.tabs, self.pages = {}, {}
-    for i, tab in { { "Cape", "Capes" }, { "Skin", "Skins" } } do
-        local id = tab[1]
-        self.tabs[id] = button(f, tab[2], 24, UDim2.fromOffset(224, 50), UDim2.fromOffset(20 + (i - 1) * 236, 62), GREY, function()
-            self:openTab(id)
-        end)
-        self.pages[id] = frame(f, UDim2.fromOffset(460, 356), UDim2.fromOffset(20, 124))
-    end
+-- Boutique et inventaire : plein ecran sombre a gauche, le personnage reste visible a droite
+-- (en haut sur un telephone droit). Une cape ou un skin s'essaie avant d'acheter.
+local PHOTO, TILE = C(13, 15, 21), C(43, 48, 61)
 
-    -- capes et skins : une grille de cartes et un gros bouton
-    self.itemCards, self.picked, self.itemButton, self.shelves = {}, {}, {}, {}
-    for kind, list in { Cape = self.cfg.CAPES, Skin = self.cfg.SKINS } do
-        local page = self.pages[kind]
-        local shelf = make("ScrollingFrame", {
-            Size = UDim2.fromOffset(470, 276), Position = UDim2.fromOffset(-5, 4), BackgroundTransparency = 1, BorderSizePixel = 0,
-            ScrollBarThickness = 6, ScrollBarImageColor3 = YELLOW, ScrollingDirection = Enum.ScrollingDirection.Y, CanvasSize = UDim2.new(),
-        }, page)
-        self.shelves[kind] = shelf
-        for _, item in list do
-            local view = self:itemCard(shelf, item, function()
-                self.picked[kind] = item.Id
-                self:drawItems()
-                self.actions.try(kind, item.Id)
-            end)
-            self.itemCards[item.Id] = view
-        end
-        self.itemButton[kind] = button(page, "", 27, UDim2.fromOffset(460, 62), UDim2.fromOffset(0, 290), GREEN, function()
-            local id, data = self.picked[kind], self.data
-            if not id then
-                return
-            elseif not self.cfg.owns(data, id) then
-                self.actions.buy(id)
-            elseif kind == "Cape" or data.Skin ~= id then
-                self.actions.equip(id)
-            end
-        end)
-    end
-    self.shopCoins = counter(f, UDim2.fromOffset(190, 46), UDim2.fromOffset(20, 494))
-    button(f, "Retour", 27, UDim2.fromOffset(240, 58), UDim2.fromOffset(240, 488), RED, function()
-        self:show("menu")
-    end)
+local function flat(parent, text, size, box, pos, back, color, onClick)
+    local b = plain(parent, text, size, box, pos, color, true, Enum.TextXAlignment.Center, onClick)
+    b.BackgroundTransparency, b.BackgroundColor3, b.BorderSizePixel = 0, back, 0
+    round(b, 3)
+    return b
 end
 
-function Hud:openTab(id)
-    self.tab = id
-    for name, page in self.pages do
-        page.Visible = name == id
-        self.tabs[name].paint(if name == id then ORANGE else GREY)
+-- Image d'un objet, avec le prix en geant derriere et sa rarete en bas
+local function photo(parent, item, size, color)
+    local box = frame(parent, size, UDim2.fromOffset(7, 7), nil, PHOTO, 2)
+    box.ClipsDescendants = true
+    gradient(box, WHITE, Color3.fromHex(color):Lerp(WHITE, 0.35))
+    local number = plain(box, if item.Price > 0 then tostring(item.Price) else "", 64, UDim2.fromScale(1, 1), UDim2.new(), WHITE, true, Enum.TextXAlignment.Center)
+    number.TextTransparency = 0.86
+    local swatch = frame(box, UDim2.fromScale(0.5, 0.5), UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5), WHITE, 10)
+    gradient(swatch, Color3.fromHex(item.Colors[1]), Color3.fromHex(item.Colors[2]), 45)
+    local picture = make("ImageLabel", { Size = UDim2.fromScale(1.02, 1.1), Position = UDim2.fromScale(0.5, 0), AnchorPoint = Vector2.new(0.5, 0), BackgroundTransparency = 1, Visible = false }, box)
+    frame(box, UDim2.new(1, 0, 0, 4), UDim2.new(0, 0, 1, -4), nil, Color3.fromHex(color))
+    return box, picture, swatch
+end
+
+function Hud:wardrobe(name, title, kinds)
+    local root = frame(self.gui, UDim2.fromScale(1, 1), UDim2.new())
+    self.screens[name] = root
+    local back = frame(root, UDim2.new(1, 0, 1, 120), UDim2.fromOffset(0, -120), nil, C(7, 8, 12))
+    local shadow = make("UIGradient", {}, back)
+    local f = self:scaled(frame(root, UDim2.fromOffset(900, 560), UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5)))
+    plain(f, title, 42, UDim2.fromOffset(190, 52), UDim2.new(), WHITE, true)
+    local dash = frame(f, UDim2.fromOffset(24, 3), UDim2.fromOffset(190, 26), nil, ACCENT)
+    local note = plain(f, "", 24, UDim2.fromOffset(200, 52), UDim2.fromOffset(228, 0), LIGHT, true)
+    plain(f, "‹  Retour", 27, UDim2.fromOffset(110, 52), UDim2.new(1, -110, 0, 0), DIM, true, Enum.TextXAlignment.Right, function()
+        self:show("menu")
+    end).Name = "Retour_" .. name
+    local w = { frame = f, back = back, shadow = shadow, dash = dash, note = note, tabs = {}, shelves = {}, cards = {} }
+    self.wardrobes[name] = w
+    for i, kind in kinds do
+        local tab = plain(f, kind .. "s", 25, UDim2.fromOffset(60, 44), UDim2.fromOffset((i - 1) * 84, 58), DIM, true, nil, function()
+            self:openTab(kind)
+        end)
+        w.tabs[kind] = { label = tab, line = frame(tab, UDim2.new(0, 56, 0, 3), UDim2.new(0, 0, 1, -5), nil, ACCENT) }
+        w.shelves[kind] = make("ScrollingFrame", {
+            BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 5, ScrollBarImageColor3 = C(138, 143, 156),
+            CanvasSize = UDim2.new(), ScrollingDirection = Enum.ScrollingDirection.Y,
+        }, f)
     end
-    -- la fenetre se pousse pour laisser voir le personnage
-    local size = self.gui.AbsoluteSize
-    if size.Y > size.X then
-        self.shop.AnchorPoint, self.shop.Position = Vector2.new(0.5, 1), UDim2.new(0.5, 0, 1, -18)
-    else
-        self.shop.AnchorPoint, self.shop.Position = Vector2.new(1, 0.5), UDim2.new(1, -24, 0.5, 16)
-    end
-    local worn = self.data and self.data[id]
-    self.picked[id] = if worn and worn ~= "" then worn else nil
+    return w
+end
+
+function Hud:pick(kind, id)
+    self.picked[kind] = id
+    self.actions.try(kind, id)
     self:drawItems()
+end
+
+-- Acheter, mettre ou enlever
+function Hud:take(kind, id)
+    local data = self.data
+    if not self.cfg.owns(data, id) then
+        if data.Coins >= self.cfg.item(id).Price then
+            self.picked[kind] = id
+            self.actions.buy(id)
+        end
+    elseif kind == "Cape" or data.Skin ~= id then
+        self.picked[kind] = if data[kind] == id then nil else id
+        self.actions.equip(id)
+    end
+end
+
+function Hud:buildShop()
+    self.wardrobes, self.picked = {}, {}
+    local lists = { Cape = self.cfg.CAPES, Skin = self.cfg.SKINS }
+    local shop = self:wardrobe("shop", "Boutique", { "Cape", "Skin" })
+    for kind, list in lists do
+        for _, item in list do
+            local rare, color = self.cfg.rarity(item)
+            local hit = frame(shop.shelves[kind], UDim2.fromOffset(280, 130), UDim2.new(), nil, LINE, 3)
+            hit.Name = item.Id
+            local edge = make("UIStroke", { Thickness = 2, Color = LIGHT, Enabled = false }, hit)
+            local _, picture, swatch = photo(hit, item, UDim2.fromOffset(116, 116), color)
+            plain(hit, item.Name, 22, UDim2.new(1, -138, 0, 24), UDim2.fromOffset(134, 6), LIGHT, true).TextTruncate = Enum.TextTruncate.AtEnd
+            plain(hit, rare, 17, UDim2.new(1, -138, 0, 18), UDim2.fromOffset(134, 29), Color3.fromHex(color):Lerp(WHITE, 0.4))
+            local get = flat(hit, "", 20, UDim2.new(1, -141, 0, 36), UDim2.fromOffset(134, 50), LIGHT, INK, function()
+                self:take(kind, item.Id)
+            end)
+            get.Name = "Prendre_" .. item.Id
+            local try = flat(hit, "Essayer", 20, UDim2.new(1, -141, 0, 34), UDim2.fromOffset(134, 89), TILE, LIGHT, function()
+                self:pick(kind, item.Id)
+            end)
+            try.Name = "Essayer_" .. item.Id
+            shop.cards[item.Id] = { hit = hit, edge = edge, picture = picture, swatch = swatch, get = get, try = try }
+        end
+    end
+
+    -- inventaire : une case par objet, cadenas sur ce qu'on n'a pas, et la barre pour porter
+    local bag = self:wardrobe("bag", "Inventaire", { "Skin", "Cape" })
+    for kind, list in lists do
+        for _, item in list do
+            local _, color = self.cfg.rarity(item)
+            local hit = flat(bag.shelves[kind], "", 20, UDim2.fromOffset(140, 132), UDim2.new(), LINE, LIGHT, function()
+                self:pick(kind, item.Id)
+            end)
+            hit.Name, hit.AutoButtonColor = "Case_" .. item.Id, false
+            local edge = make("UIStroke", { Thickness = 2, Color = LIGHT, Enabled = false, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, hit)
+            local box, picture, swatch = photo(hit, item, UDim2.new(1, -14, 0, 92), color)
+            box:FindFirstChildWhichIsA("TextLabel").Visible = false
+            picture.Size = UDim2.fromOffset(98, 107)
+            local note = plain(hit, "", 19, UDim2.new(1, -16, 0, 26), UDim2.fromOffset(9, 102), LIGHT, true)
+            -- cadenas dessine : anse et boitier
+            local lock = frame(hit, UDim2.fromOffset(27, 27), UDim2.new(1, -34, 0, 7), nil, C(7, 8, 12), 2)
+            local loop = frame(lock, UDim2.fromOffset(9, 11), UDim2.fromOffset(9, 5), nil, nil, 5)
+            make("UIStroke", { Thickness = 2, Color = LIGHT }, loop)
+            frame(lock, UDim2.fromOffset(15, 10), UDim2.fromOffset(6, 12), nil, LIGHT, 2)
+            bag.cards[item.Id] = { hit = hit, edge = edge, picture = picture, swatch = swatch, note = note, lock = lock }
+        end
+    end
+    local bar = frame(bag.frame, UDim2.fromOffset(400, 64), UDim2.new(), nil, PHOTO, 3)
+    self.wearBar = bar
+    self.wearName = plain(bar, "", 24, UDim2.new(0.52, -14, 0, 28), UDim2.fromOffset(14, 7), LIGHT, true)
+    self.wearRare = plain(bar, "", 18, UDim2.new(0.52, -14, 0, 20), UDim2.fromOffset(14, 35), DIM)
+    self.wearButton = flat(bar, "", 24, UDim2.new(0.48, -8, 1, -16), UDim2.new(0.52, 0, 0, 8), LIGHT, INK, function()
+        local kind = self.tab
+        local id = self.picked[kind]
+        if not id then
+            return
+        elseif self.cfg.owns(self.data, id) then
+            self:take(kind, id)
+        else -- pas encore a toi : la boutique s'ouvre sur cet objet
+            self:show("shop")
+            self:openTab(kind)
+            self:pick(kind, id)
+            local w = self.wardrobes.shop
+            w.shelves[kind].CanvasPosition = Vector2.new(0, math.max(0, w.cards[id].hit.Position.Y.Offset - 70))
+        end
+    end)
+    self.wearButton.Name = "Porter"
+end
+
+-- Ordinateur et telephone couche : liste a gauche. Telephone droit : liste en bas.
+function Hud:placeWardrobes(tall, size)
+    local k = self.base
+    local edge = if tall then 20 else math.max(30, size.X * 0.06)
+    local width, height = (size.X - 2 * edge) / k, (size.Y - 32) / k
+    for name, w in self.wardrobes do
+        local bag = name == "bag"
+        w.frame.Size = UDim2.fromOffset(width, height)
+        w.shadow.Rotation = if tall then 90 else 0
+        local N = NumberSequenceKeypoint.new
+        w.shadow.Transparency = NumberSequence.new(if tall then { N(0, 0.15), N(0.28, 1), N(0.42, 1), N(0.56, 0.04), N(1, 0.04) }
+            elseif bag then { N(0, 0.04), N(0.42, 0.04), N(0.72, 0.8), N(1, 0.8) }
+            else { N(0, 0.04), N(0.56, 0.04), N(0.82, 0.6), N(1, 0.6) })
+        w.dash.Visible = width > 560
+        w.note.Visible = not bag or width > 560
+        w.note.Position = UDim2.fromOffset(if w.dash.Visible then 228 else 190, 0)
+        local top = if tall then height * 0.4 else 58
+        for _, tab in w.tabs do
+            tab.label.Position = UDim2.fromOffset(tab.label.Position.X.Offset, top)
+        end
+        local wide = if tall then width else width * (if bag then 0.5 else 0.64)
+        for _, shelf in w.shelves do
+            shelf.Position = UDim2.fromOffset(0, top + 54)
+            shelf.Size = UDim2.fromOffset(wide, height - top - 54 - (if bag then 74 else 0))
+        end
+        w.columns = if bag then 3 elseif tall then 1 else 2
+        w.cell = (wide - 14 - (w.columns - 1) * 10) / w.columns
+        if bag then
+            self.wearBar.Size, self.wearBar.Position = UDim2.fromOffset(wide, 64), UDim2.fromOffset(0, height - 64)
+        end
+    end
+end
+
+function Hud:openTab(kind)
+    self.tab = kind
+    local worn = self.data and self.data[kind]
+    self.picked[kind] = if worn and worn ~= "" then worn else nil
+    for _, w in self.wardrobes do
+        w.shelves[kind].CanvasPosition = Vector2.zero
+    end
     self.actions.try(nil)
+    self:drawItems()
 end
 
 -- "Cape" ou "Skin" quand on essaie des accessoires, sinon nil
 function Hud:trying()
-    return if self.screens.shop.Visible then self.tab else nil
+    return if self.screens.shop.Visible or self.screens.bag.Visible then self.tab else nil
 end
 
 function Hud:drawItems()
@@ -516,38 +638,61 @@ function Hud:drawItems()
     if not (data and data.Owned) then
         return
     end
-    for kind, list in { Cape = self.cfg.CAPES, Skin = self.cfg.SKINS } do
-        local place = 0
-        for _, item in list do
-            local view = self.itemCards[item.Id]
-            view.hit.Visible = if item.Gift then self.cfg.owns(data, item.Id) else not item.Creator or data.Creator == true
-            if view.hit.Visible then
-                view.hit.Position = UDim2.fromOffset(6 + place % 3 * 154, 6 + place // 3 * 178)
-                place += 1
+    for name, w in self.wardrobes do
+        local bag = name == "bag"
+        for kind, list in { Cape = self.cfg.CAPES, Skin = self.cfg.SKINS } do
+            local on = self.tab == kind
+            w.tabs[kind].label.TextColor3, w.tabs[kind].line.Visible = if on then WHITE else DIM, on
+            w.shelves[kind].Visible = on
+            local shown, mine = {}, 0
+            for pass = 1, if bag then 2 else 1 do -- inventaire : ce qui est a toi d'abord
+                for _, item in list do
+                    local owned = self.cfg.owns(data, item.Id)
+                    w.cards[item.Id].hit.Visible = if item.Gift then owned else not item.Creator or data.Creator == true
+                    if w.cards[item.Id].hit.Visible and (not bag or owned == (pass == 1)) then
+                        table.insert(shown, item)
+                        mine += if owned then 1 else 0
+                    end
+                end
             end
-            view.note.Text = if data[kind] == item.Id then "Sur toi" elseif self.cfg.owns(data, item.Id) then "À toi" else Hud.format(item.Price)
-            local on = self.picked[kind] == item.Id
-            view.edge.Color, view.edge.Thickness = if on then YELLOW else BLACK, if on then 6 else 4
-            if self.tab == kind and view.hit.Visible then
-                Preview.show(view, kind, item.Id)
+            local high = if bag then 142 else 140
+            for i, item in shown do
+                local view, owned, worn = w.cards[item.Id], self.cfg.owns(data, item.Id), data[kind] == item.Id
+                local picked = self.picked[kind] == item.Id
+                view.hit.Size = UDim2.fromOffset(w.cell, high - 10)
+                view.hit.Position = UDim2.fromOffset(2 + (i - 1) % w.columns * (w.cell + 10), 2 + (i - 1) // w.columns * high)
+                view.hit.BackgroundColor3, view.edge.Enabled = if picked then TILE else LINE, picked
+                if on and self.screens[name].Visible then
+                    Preview.show(view, kind, item.Id)
+                end
+                if bag then
+                    view.lock.Visible = not owned
+                    view.picture.ImageColor3 = if owned then WHITE else C(150, 150, 160)
+                    view.note.Text = if worn then "✓ Équipé" elseif owned then "✓ À toi" else Hud.format(item.Price) .. " pièces"
+                else
+                    local poor = not owned and data.Coins < item.Price
+                    view.get.Text = if not owned then Hud.format(item.Price) .. " pièces" elseif not worn then "Mettre" elseif kind == "Cape" then "Enlever" else "Sur toi"
+                    local off = worn and kind == "Cape"
+                    view.get.BackgroundColor3 = if off then ACCENT elseif poor or worn then C(90, 95, 108) else LIGHT
+                    view.get.TextColor3 = if off then WHITE elseif poor or worn then C(201, 204, 213) else INK
+                end
+            end
+            w.shelves[kind].CanvasSize = UDim2.fromOffset(0, math.ceil(#shown / w.columns) * high)
+            if on then
+                w.note.Text = if bag then mine .. " sur " .. #shown .. " à toi" else Hud.format(data.Coins) .. " pièces"
             end
         end
-        self.shelves[kind].CanvasSize = UDim2.fromOffset(0, math.ceil(place / 3) * 178 + 6)
-        local b, id = self.itemButton[kind], self.picked[kind]
-        local item = id and self.cfg.item(id)
-        if not item then
-            b.setText("Choisis une " .. (if kind == "Cape" then "cape" else "tenue"))
-            b.paint(GREY)
-        elseif not self.cfg.owns(data, id) then
-            b.setText("Acheter : " .. Hud.format(item.Price))
-            b.paint(if data.Coins >= item.Price then GREEN else GREY)
-        elseif data[kind] ~= id then
-            b.setText("Mettre")
-            b.paint(GREEN)
-        else
-            b.setText(if kind == "Cape" then "Enlever" else "Sur toi")
-            b.paint(if kind == "Cape" then RED else YELLOW)
-        end
+    end
+    -- barre du bas de l'inventaire
+    local id = self.tab and self.picked[self.tab]
+    local item, b = id and self.cfg.item(id), self.wearButton
+    b.Visible = item ~= nil
+    self.wearName.Text = if item then item.Name else "Aucune cape"
+    self.wearRare.Text = if item then (self.cfg.rarity(item)) else "Choisis-en une"
+    if item then
+        local worn = data[self.tab] == id
+        b.Text = if not self.cfg.owns(data, id) then "Boutique" elseif not worn then "Équiper" elseif self.tab == "Cape" then "Enlever" else "✓ Équipé"
+        b.BackgroundColor3, b.TextColor3 = if worn then C(35, 64, 47) else LIGHT, if worn then C(214, 245, 222) else INK
     end
 end
 
@@ -694,8 +839,6 @@ end
 
 -- Classement : plein ecran, sombre. Onglets a gauche (appareil) et a droite (mode),
 -- une ligne par joueur, et la mienne toujours visible en bas.
-local DIM, LINE, MINE, INK = C(174, 180, 196), C(23, 26, 34), C(52, 59, 75), C(10, 11, 15)
-local ACCENT = C(236, 50, 44)
 local DEVICES = { { Id = "tous", Name = "Tous" }, { Id = "mobile", Name = "Mobile" }, { Id = "pc", Name = "PC" } }
 local WIDTHS = { tous = 48, mobile = 69, pc = 30, normal = 73, lave = 109, blitz = 46, pluie = 153, impossible = 110 } -- largeur des onglets
 
@@ -889,7 +1032,7 @@ function Hud:updateIntro(film)
 end
 
 function Hud:show(name)
-    if self.screens.shop.Visible and name ~= "shop" then
+    if self:trying() and name ~= "shop" and name ~= "bag" then
         self.actions.try(nil) -- remet la tenue choisie
     end
     for id, screen in self.screens do
@@ -920,7 +1063,6 @@ function Hud:setState(data)
     self:drawItems()
     self.wallet.Text = Hud.format(data.Coins)
     self:drawRecord()
-    self.shopCoins.Text = Hud.format(data.Coins)
 end
 
 return Hud

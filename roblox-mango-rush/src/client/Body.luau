@@ -400,6 +400,9 @@ local function buildMask(look)
         local e = (p.X / wide) ^ 2 + (y / high) ^ 2
         local front = smooth(0, 0.25, -d.Z)
         local open = smooth(1.16, 0.74, e) * front
+        if look.locks then -- tete nue : le masque ne couvre que le bas du visage
+            open = math.max(open, smooth(-0.03, 0.01, y))
+        end
         local rim = math.exp(-((e - 1.3) / 0.22) ^ 2) * front
         -- plis en travers des joues et du front
         local n = math.noise(p.X * 3 + 2, p.Y * 11 + math.abs(p.X) * 9, 5)
@@ -532,6 +535,162 @@ local function buildHood(look)
         table.insert(hood.blobs, { cf = CFrame.new(b[1]), size = b[2], color = look.top })
     end
     return hood
+end
+
+-- ===== Accessoires de tete =====
+-- Tube qui suit path(t), de rayon radius(t) et de couleur color(t), t de 0 a 1
+local function tube(mesh, rows, seg, path, radius, color)
+    local first = #mesh.verts + 1
+    for r = 0, rows - 1 do
+        local t = r / (rows - 1)
+        local along = (path(t + 0.01) - path(t - 0.01)).Unit
+        local right = along:Cross(if math.abs(along.Z) > 0.9 then V(0, 1, 0) else V(0, 0, 1)).Unit
+        local up = along:Cross(right)
+        local center, size, tint = path(t), radius(t), color(t)
+        for s = 0, seg - 1 do
+            local a = s / seg * TAU
+            table.insert(mesh.verts, center + (right * math.cos(a) + up * math.sin(a)) * size)
+            table.insert(mesh.colors, tint)
+        end
+    end
+    stitch(mesh, first, rows, seg)
+end
+
+-- Chevelure en locks : un casque de cheveux, puis des meches qui partent en rond et retombent
+local function buildLocks(look)
+    local hair = newMesh("Hair", "head", Enum.Material.Fabric)
+    sphereGrid(hair, 40, 48, function(d)
+        local p = headPoint(d)
+        local line = 0.19 - 0.42 * smooth(-0.35, 0.3, d.Z) -- plus bas derriere que sur le front
+        local on = smooth(line - 0.03, line + 0.03, p.Y)
+        return (p * 0.8):Lerp(p * 1.03 + d * 0.035, on), shade(look.hair, 0.85 + 0.3 * math.noise(d.X * 9, d.Y * 9, d.Z * 9))
+    end)
+    local count = 40
+    for i = 0, count - 1 do
+        local y = 1 - i / count * 0.95
+        local a = i * 2.39996
+        local flat = math.sqrt(1 - y * y)
+        local d = V(math.cos(a) * flat, y, math.sin(a) * flat)
+        if y > 0.42 - 0.5 * smooth(-0.5, 0.2, d.Z) then
+            local start = headPoint(d)
+            local long = 0.3 + 0.08 * math.sin(i * 4.1)
+            tube(hair, 14, 9, function(t)
+                return start + d * (long * 0.85 * math.sin(math.clamp(t, 0, 1) * 1.7)) + V(0.03 * math.sin(i + t * 5), 0.05 * t - 0.2 * t * t * (1.1 - y * 0.5), 0.02 * math.cos(i * 2 + t * 5))
+            end, function(t)
+                return if t >= 1 then 0.004 else 0.058 * (1 - 0.13 * math.sin(t * 19)) * math.min(1, math.sqrt((1 - t) * 6))
+            end, function(t)
+                return look.hair:Lerp(look.locks, smooth(0.45, 0.62, t))
+            end)
+        end
+    end
+    table.insert(hair.blobs, { cf = CFrame.new(0, 0.3, 0.06), size = V(0.76, 0.36, 0.84), color = look.hair })
+    table.insert(hair.blobs, { cf = CFrame.new(0, 0.46, 0.04), size = V(0.6, 0.2, 0.66), color = look.locks })
+    return hair
+end
+
+-- Distance du tissu de la capuche a son axe, dans la direction (x, y), a la profondeur z
+local function hoodRadius(x, y, z)
+    local kite, oval = opening(x, y), 1 / math.sqrt((x / 0.43) ^ 2 + (y / 0.47) ^ 2)
+    if z > 0.05 then
+        local s = math.sqrt(math.max(0, 1 - ((z - 0.05) / 0.42) ^ 2))
+        return (oval + (kite - oval) * 0.35 * s * s) * s
+    end
+    local t = (0.05 - z) / (0.35 + 0.11 * math.max(0, y) ^ 2)
+    return oval + (kite - oval) * (0.35 + 0.65 * smooth(0, 0.9, t)) + 0.03 * t + 0.045 * math.sin(math.pi * math.min(1, t) ^ 1.5)
+end
+
+local function buildGear(look)
+    local gear = newMesh("Gear", "head", Enum.Material.SmoothPlastic)
+    for side = -1, 1, 2 do
+        if look.gear == "horns" then
+            -- cornes annelees, courbees vers l'interieur
+            tube(gear, 26, 14, function(t)
+                return V(side * (0.25 + 0.2 * math.sin(t * 2.3)), 0.3 + 0.44 * t, -0.08 - 0.1 * math.sin(t * 1.6))
+            end, function(t)
+                return 0.088 * (1 - t) ^ 0.75 + 0.002 + 0.006 * math.sin(t * 44) * (1 - t)
+            end, function(t)
+                return look.gearColor:Lerp(look.gearTip, smooth(0.35, 0.95, t))
+            end)
+            table.insert(gear.blobs, { cf = CFrame.new(side * 0.42, 0.56, -0.15) * CFrame.Angles(0, 0, -side * 0.2), size = V(0.11, 0.4, 0.11), color = look.gearColor })
+        elseif look.gear == "ears" then
+            -- oreilles de renard : pointe sombre, creux clair devant
+            local base = V(side * 0.27, 0.3, -0.06)
+            local first = #gear.verts + 1
+            local rows, seg = 14, 20
+            for r = 0, rows - 1 do
+                local t = r / (rows - 1)
+                local k = (1 - t) ^ 0.8
+                for s = 0, seg - 1 do
+                    local a = s / seg * TAU
+                    local front = math.max(0, -math.sin(a))
+                    local p = V(math.cos(a) * 0.15 * k, t * 0.4, math.sin(a) * 0.085 * k + 0.07 * front ^ 2 * k)
+                    table.insert(gear.verts, base + CFrame.Angles(-0.1, -side * 0.25, -side * 0.28) * p)
+                    local inner = smooth(0.55, 0.75, front) * smooth(0.85, 0.7, t)
+                    table.insert(gear.colors, look.gearColor:Lerp(look.gearTip, smooth(0.6, 0.72, t)):Lerp(look.accent, inner))
+                end
+            end
+            stitch(gear, first, rows, seg)
+            table.insert(gear.blobs, { cf = CFrame.new(side * 0.32, 0.5, -0.06) * CFrame.Angles(0, 0, -side * 0.28), size = V(0.2, 0.36, 0.12), color = look.gearColor })
+        else -- lunettes d'aviateur relevees sur la capuche
+            local at = CFrame.new(side * 0.145, 0.385, -0.5) * CFrame.Angles(0.3, -side * 0.22, 0)
+            local function ring(radius, thick, depth, color)
+                tube(gear, 33, 10, function(t)
+                    return at * V(math.cos(t * TAU) * radius, math.sin(t * TAU) * radius, depth)
+                end, function()
+                    return thick
+                end, function()
+                    return color
+                end)
+            end
+            ring(0.118, 0.032, 0, look.gearColor)
+            ring(0.122, 0.018, 0.035, shade(look.gearColor, 0.5))
+            local first = #gear.verts + 1 -- verre bombe, avec un reflet
+            for r = 0, 6 do
+                local k = math.max(0.02, r / 6)
+                for s = 0, 23 do
+                    local a = s / 24 * TAU
+                    local x, y = math.cos(a) * k, math.sin(a) * k
+                    table.insert(gear.verts, at * V(x * 0.112, y * 0.112, -0.028 * (1 - k * k)))
+                    local shine = smooth(0.16, 0.06, math.abs(x + y * 0.6 - 0.15))
+                    table.insert(gear.colors, shade(look.gearTip, 0.75 + 0.3 * y):Lerp(C(240, 252, 255), 0.75 * shine))
+                end
+            end
+            stitch(gear, first, 7, 24)
+            table.insert(gear.blobs, { cf = at, size = V(0.28, 0.28, 0.08), color = look.gearColor })
+        end
+    end
+    if look.gear == "goggles" then -- pont et sangle autour de la capuche
+        tube(gear, 5, 8, function(t)
+            return V(-0.05 + 0.1 * t, 0.395, -0.525)
+        end, function()
+            return 0.02
+        end, function()
+            return look.gearColor
+        end)
+        local first = #gear.verts + 1
+        for i = 0, 40 do
+            -- la sangle suit la capuche : a chaque profondeur z, le point du tissu a la hauteur voulue
+            local u = math.abs(i / 20 - 1) -- 1 pres des verres, 0 derriere la tete
+            local z = -0.4 + 0.8 * math.sin((1 - u) * math.pi / 2)
+            local y = 0.34 - 0.18 * smooth(-0.35, 0.3, z)
+            local x = 0
+            for k = 0, 60 do
+                local b = k / 60 * math.pi / 2
+                local r = hoodRadius(math.cos(b), math.sin(b), z)
+                if r * math.sin(b) <= y then
+                    x = r * math.cos(b)
+                end
+            end
+            local p = V(if i < 20 then x else -x, y, if u < 0.02 then 0.44 else z)
+            local out = V(p.X, 0.12, p.Z * 0.9).Unit
+            for _, c in { { 0.055, -0.03 }, { 0.055, 0.022 }, { -0.055, 0.03 }, { -0.055, -0.03 } } do
+                table.insert(gear.verts, p + V(0, c[1], 0) + out * c[2])
+                table.insert(gear.colors, shade(look.strap, if c[2] > 0 then 1.15 else 0.7))
+            end
+        end
+        stitch(gear, first, 41, 4)
+    end
+    return gear
 end
 
 -- ===== Corps =====
@@ -728,7 +887,9 @@ function Body.build(look)
     end
     if not look.cap then
         add(buildMask(look))
-        if look.hood then
+        if look.locks then
+            add(buildLocks(look))
+        elseif look.hood then
             add(if cartoon then buildCartoonHood(look) else buildHood(look))
         end
     else
@@ -740,6 +901,10 @@ function Body.build(look)
             return C(20, 20, 22)
         end })
         add(cap)
+    end
+
+    if look.gear then
+        add(buildGear(look))
     end
 
     for side = -1, 1, 2 do

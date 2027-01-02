@@ -252,7 +252,7 @@ async function start() {
     const user = await window.claude?.use('user');
     creator = (await user?.isOwner()) === true;
     $('createur').hidden = !creator;
-    if (creator) { dress(); if (!$('boutique').hidden) drawShop(); }
+    if (creator) { dress(); if (trying()) drawShop(); }
   })().catch(e => console.warn(e));
 
   // pieces : un seul dessin pour toutes
@@ -317,12 +317,12 @@ async function start() {
   }
 
   // ===== Interface =====
-  const screens = ['menu', 'intro', 'course', 'boutique', 'classement', 'pausee', 'fin'];
+  const screens = ['menu', 'intro', 'course', 'boutique', 'inventaire', 'classement', 'pausee', 'fin'];
   function show(name) {
     for (const s of screens) $(s).hidden = !(s === name || (s === 'course' && name === 'pausee'));
     if (name === 'menu') { mode = 'menu'; newSim(); }
     tried = {};
-    if (name === 'boutique') { tab = 'cape'; picked = chosen(tab); drawShop(); }
+    if (name === 'boutique' || name === 'inventaire') { tab = name === 'boutique' ? 'cape' : 'skin'; picked = chosen(tab); drawShop(); }
     dress();
     if (name === 'classement') { ranking.watch(save.mode); drawRanking(); }
     refresh();
@@ -350,29 +350,45 @@ async function start() {
   }
   // Onglets : capes, skins. Une cape ou un skin s'essaie avant d'acheter.
   function drawShop() {
-    for (const b of document.querySelectorAll('[data-onglet]')) {
-      b.className = b.dataset.onglet === tab ? 'orange' : 'gris';
-      b.setAttribute('aria-pressed', b.dataset.onglet === tab);
-    }
+    for (const b of document.querySelectorAll('[data-onglet]')) b.setAttribute('aria-selected', b.dataset.onglet === tab);
+    shelf().scrollTop = 0;
     drawItems();
   }
   const items = () => (tab === 'cape' ? Config.CAPES : Config.SKINS).filter(i => i.gift ? has(i.id) : !i.creator || creator);
+  const shelf = () => document.querySelector($('inventaire').hidden ? '#boutique .rayon' : '#inventaire .rayon');
   function drawItems() {
-    const on = chosen(tab), list = items(), item = list.find(i => i.id === picked);
-    const scroll = $('rayon').firstElementChild, old = scroll?.dataset.genre === tab ? [scroll.scrollLeft, scroll.scrollTop] : null;
-    $('rayon').innerHTML = `<div class="grille" data-genre="${tab}">${list.map(i => {
-      const [rare, color] = Config.rarity(i), kind = tab === 'cape' ? 'cape' : 'skin';
-      return `<button class="carte${i.id === picked ? ' choisi' : ''}${i.id === on ? ' mis' : ''}" style="--r:${color}" data-essai="${i.id}"><img src="boutique/${kind}-${i.id}.webp" alt=""><em>${rare}</em><span class="bas">${i.name}<small>${i.id === on ? 'Sur toi' : has(i.id) ? 'À toi' : `<span class="piece"></span>${number(i.price)}`}</small></span></button>`;
-    }).join('')}</div>`;
-    const grid = $('rayon').firstElementChild;
-    if (old) grid.scrollTo({ left: old[0], top: old[1], behavior: 'instant' });
-    grid.querySelector('.choisi')?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: old ? 'smooth' : 'instant' });
-    const [text, color] = !item ? [tab === 'cape' ? 'Choisis une cape' : 'Choisis une tenue', 'gris']
-      : !has(item.id) ? [`Acheter : ${number(item.price)}`, save.coins >= item.price ? 'vert' : 'gris']
-      : item.id !== on ? ['Mettre', 'vert'] : tab === 'cape' ? ['Enlever', 'rouge'] : ['Sur toi', 'jaune'];
-    $('achat').textContent = text;
-    $('achat').className = color;
+    const on = chosen(tab);
+    if (!$('inventaire').hidden) return drawBag(on);
+    shelf().innerHTML = items().map(i => {
+      const [rare, color] = Config.rarity(i), mine = has(i.id);
+      // un skin se remplace, une cape s'enleve
+      const [text, kind, off] = !mine ? [`<span class="piece"></span>${number(i.price)}`, '', save.coins < i.price]
+        : i.id !== on ? ['Mettre', '', false] : tab === 'cape' ? ['Enlever', ' mis', false] : ['Sur toi', '', true];
+      return `<article class="objet${i.id === picked ? ' choisi' : ''}" style="--r:${color}"><div class="photo"><b aria-hidden="true">${mine ? '✓' : i.price}</b><img src="boutique/${tab}-${i.id}.webp" alt=""></div>
+        <h3>${i.name}<small>${rare}</small></h3><button class="prendre${kind}" data-prendre="${i.id}"${off ? ' disabled' : ''}${mine ? '' : ` aria-label="Acheter ${i.name}, ${i.price} pièces"`}>${text}</button><button data-essai="${i.id}">${i.id === picked && tried[tab] ? 'Essayé' : 'Essayer'}</button></article>`;
+    }).join('');
   }
+  // Inventaire : ce qui est a toi d'abord, le reste avec un cadenas
+  const LOCK = '<svg viewBox="0 0 16 16" aria-label="Pas encore à toi"><path d="M4 7V5a4 4 0 0 1 8 0v2h1v8H3V7zm2 0h4V5a2 2 0 0 0-4 0z"/></svg>';
+  function drawBag(on) {
+    const list = items(), mine = list.filter(i => has(i.id)), item = list.find(i => i.id === picked);
+    shelf().innerHTML = [...mine, ...list.filter(i => !has(i.id))].map(i => `<button class="case${i.id === picked ? ' choisi' : ''}${has(i.id) ? '' : ' ferme'}" data-essai="${i.id}" aria-label="${i.name}"><img src="boutique/${tab}-${i.id}.webp" alt=""><span>${has(i.id) ? i.id === on ? '✓ Équipé' : '✓ À toi' : `<i class="piece"></i>${number(i.price)}`}</span>${has(i.id) ? '' : LOCK}</button>`).join('');
+    document.querySelector('[data-compte]').textContent = `${mine.length} sur ${list.length} à toi`;
+    const [text, go, kind] = !item ? ['', '', ''] : !has(item.id) ? ['Boutique', 'boutique', ''] : item.id !== on ? ['Équiper', 'prendre', ''] : [tab === 'cape' ? 'Enlever' : '✓ Équipé', tab === 'cape' ? 'prendre' : '', ' class="on"'];
+    $('porter').innerHTML = item ? `<div>${item.name}<small>${Config.rarity(item)[0]}</small></div><button data-porter="${go}"${kind}${go ? '' : ' disabled'}>${text}</button>` : `<div>Aucune cape<small>Choisis-en une</small></div>`;
+  }
+  $('porter').onclick = e => {
+    const go = e.target.closest('button')?.dataset.porter;
+    if (go === 'prendre') take(items().find(i => i.id === picked));
+    else if (go) { // la boutique s'ouvre sur cet objet
+      const id = picked, kind = tab;
+      show('boutique');
+      [tab, picked, tried] = [kind, id, { [kind]: id }];
+      dress();
+      drawShop();
+      shelf().querySelector('.choisi')?.scrollIntoView({ block: 'center' });
+    }
+  };
   for (const b of document.querySelectorAll('[data-onglet]')) b.onclick = () => {
     tab = b.dataset.onglet;
     tried = {};
@@ -380,9 +396,8 @@ async function start() {
     dress();
     drawShop();
   };
-  $('achat').onclick = () => {
-    const item = items().find(i => i.id === picked);
-    if (!item) return;
+  const again = (what, id) => shelf().querySelector(`[data-${what}="${id}"]`)?.focus({ preventScroll: true });
+  function take(item) {
     if (!has(item.id)) {
       if (save.coins < item.price) return;
       save.coins -= item.price;
@@ -392,21 +407,23 @@ async function start() {
     store();
     sound(600, 1200, .2);
     tried = {};
+    picked = chosen(tab);
     dress();
-    drawShop();
+    drawItems();
     refresh();
-  };
-  $('rayon').addEventListener('click', e => {
-    const card = e.target.closest('[data-essai]');
-    if (card) {
-      picked = card.dataset.essai;
-      tried = { [tab]: picked };
+    if ($('inventaire').hidden) again('prendre', item.id);
+  }
+  for (const r of document.querySelectorAll('.rayon')) r.addEventListener('click', e => {
+    const b = e.target.closest('button'), photo = e.target.closest('.photo');
+    const id = b?.dataset.essai ?? (photo && photo.parentElement.querySelector('[data-essai]').dataset.essai);
+    if (id) {
+      picked = id;
+      tried = { [tab]: id };
       dress();
       runner.gust = 1;
       drawItems();
-      $('rayon').querySelector(`[data-essai="${picked}"]`).focus({ preventScroll: true });
-      return;
-    }
+      again('essai', id);
+    } else if (b) take(items().find(i => i.id === b.dataset.prendre));
   });
   let device = 'tous'; // filtre du classement : tous, mobile, pc
   function drawRanking() {
@@ -476,7 +493,7 @@ async function start() {
     store();
     dress();
     refresh();
-    if (!$('boutique').hidden) drawShop();
+    if (trying()) drawShop();
     if (news.length) { toast('🎁 Cadeau : ' + news.join(', ')); sound(600, 1200, .25); }
   });
 
@@ -719,7 +736,7 @@ async function start() {
     for (const m of coinGroup) { m.count = n; m.instanceMatrix.needsUpdate = true; }
   }
 
-  const trying = () => !$('boutique').hidden; // il montre une tenue de la boutique
+  const trying = () => !$('boutique').hidden || !$('inventaire').hidden; // il montre une tenue de la boutique
   function updateRunner(dt) {
     const z = worldZ(sim.viewZ), menu = mode === 'menu' || !!intro?.still;
     moves.posing = mode === 'menu' && !trying();
@@ -741,8 +758,8 @@ async function start() {
     const sunk = sim.deathReason === 'lava' ? Math.min(4, fallen * 5) : 0; // il s'enfonce dans la lave
     const ground = at(sim.viewX, sim.viewY - sunk, z);
     runner.place(ground.clone().multiply(at(0, 0, 0, intro ? intro.yaw - lean : menu ? showYaw : -lean, -lean * .6)).multiply(moves.spinBody(runner.scale)), fixed, moves.float);
-    ccTag.visible = worn.cape === 'cc';
-    creatorTag.visible = creator && !ccTag.visible;
+    ccTag.visible = worn.cape === 'cc' && !showing;
+    creatorTag.visible = creator && worn.cape !== 'cc' && !showing; // pas d'etiquette dans la boutique
     const label = ccTag.visible ? ccTag : creatorTag;
     const small = mode === 'menu' ? .58 : 1; // a l'accueil : petit, sous le titre
     label.scale.copy(label.userData.size).multiplyScalar(small);
@@ -769,9 +786,9 @@ async function start() {
       camera.lookAt(shift, portrait ? 3.3 : 3.6, z);
       if (trying()) { // le personnage a cote de la fenetre
         camera.fov = portrait ? 72 : 52;
-        const side = portrait ? 0 : 3.6 * Math.min(1.3, innerWidth / innerHeight / 1.78);
-        camera.position.set(side, 3.9, z + (portrait ? 13 : 11));
-        camera.lookAt(side, portrait ? -1.2 : 2.6, z);
+        const side = portrait ? 0 : -3.8 * innerWidth / innerHeight;
+        camera.position.set(side, 4.1, z + (portrait ? 16 : 12.4));
+        camera.lookAt(side, portrait ? -2 : 3, z);
       }
     } else if (intro) {
       const [ex, ey, ez] = intro.eye, [lx, ly, lz] = intro.look;

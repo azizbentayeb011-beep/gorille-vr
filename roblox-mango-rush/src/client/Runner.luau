@@ -158,6 +158,7 @@ function Runner:update(dt, sim, worldZ, mode, yaw)
 
     if self.tag and human.bones.head then
         local small = if mode == "menu" then 0.58 else 1 -- a l'accueil : petit, sous le titre
+        self.tagGui.Enabled = not self.hideTag
         self.tagGui.Size = UDim2.fromScale(self.tagWide * small, self.tagHigh * small)
         self.tag.CFrame = CFrame.new(human.bones.head.Position + Vector3.new(0, 1.3 + (0.5 + self.tagHigh * 0.5) * small + math.sin(os.clock() * 3) * 0.07, 0))
     end

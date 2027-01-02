@@ -61,9 +61,13 @@ Config.SKINS = {
     { Id = "street", Name = "Capuche rouge", Price = 400, Colors = { "#d61a18", "#e2e2e6" } },
     { Id = "casual", Name = "Teddy", Price = 500, Colors = { "#1c2c60", "#eee4cc" } },
     { Id = "soldat", Name = "Soldat", Price = 800, Colors = { "#70744a", "#343a24" } },
+    { Id = "renard", Name = "Renard", Price = 1000, Colors = { "#e8701e", "#f6eee2" } },
     { Id = "neon", Name = "Néon", Price = 1200, Colors = { "#00ecff", "#ff2eaa" } },
+    { Id = "aviateur", Name = "Aviateur", Price = 1300, Colors = { "#8c5836", "#f0e2c6" } },
     { Id = "galaxie-skin", Name = "Galaxie", Price = 1500, Colors = { "#301e82", "#c850d2" } },
+    { Id = "lagon", Name = "Lagon", Price = 1600, Colors = { "#28d6c8", "#102c54" } },
     { Id = "glace", Name = "Glace", Price = 1800, Colors = { "#f0faff", "#185cc8" } },
+    { Id = "volcan", Name = "Volcan", Price = 2200, Colors = { "#ff7014", "#2c262a" } },
     { Id = "dragon", Name = "Dragon", Price = 2500, Colors = { "#e8301e", "#f6b432" } },
     { Id = "or", Name = "Tout en or", Price = 3000, Colors = { "#ffd65a", "#be7c14" } },
 }

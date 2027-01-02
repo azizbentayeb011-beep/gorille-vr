@@ -157,6 +157,60 @@ local function quilted(x, y, z, name)
     return C(178, 112, 22):Lerp(C(255, 204, 78), smooth(0.02, 0.14, line))
 end
 
+-- Volcan : pierre noire fendue, la lave brille dans les fissures
+local function volcano(x, y, z, name)
+    local rock = C(44, 38, 42):Lerp(C(70, 62, 66), smooth(-0.2, 0.5, math.noise(x * 4, y * 4, z * 4)))
+    local size = if name == "Hood" then 2.3 else 1.5
+    local a = math.abs(math.noise(x * size + 3, y * size, z * size))
+    local b = math.abs(math.noise(x * size * 1.5, y * size * 1.5 + 8, z * size * 1.5))
+    local heat = math.max(smooth(0.05, 0.012, a), 0.6 * smooth(0.03, 0.006, b))
+    rock = rock:Lerp(C(150, 30, 12), smooth(0.13, 0.03, a))
+    return rock:Lerp(C(255, 120, 20):Lerp(C(255, 220, 90), smooth(0.5, 1, heat)), heat)
+end
+
+-- Aviateur : cuir patine, pieces cousues
+local function leather(x, y, z, name)
+    local wear = math.noise(x * 3, y * 3, z * 3) + 0.5 * math.noise(x * 8, y * 8, z * 8)
+    local color = C(104, 62, 36):Lerp(C(150, 96, 58), smooth(-0.15, 0.6, wear))
+    if name == "Hood" and math.abs(x) < 0.3 and math.abs(math.abs(x) - 0.2) < 0.012 then
+        return C(224, 190, 140)
+    elseif name == "Chest" and z < 0 and (math.abs(math.abs(x) - 0.42) < 0.012 or math.abs(y - 0.35) < 0.012) then
+        return C(224, 190, 140)
+    elseif name:find("Shin") or name:find("Thigh") or name == "Pelvis" then
+        return C(92, 92, 70)
+    end
+    return color
+end
+
+-- Renard : poil roux, plastron blanc, pattes brunes
+local function fox(x, y, z, name)
+    local fur = C(232, 112, 30):Lerp(C(196, 76, 18), smooth(-0.1, 0.5, math.noise(x * 7, y * 3, z * 7)))
+    local WHITE, BROWN = C(246, 238, 226), C(74, 40, 28)
+    local zig = 0.06 * math.abs((x * 7) % 1 - 0.5) + 0.06 * math.abs((y * 6) % 1 - 0.5)
+    if name == "Chest" then
+        return fur:Lerp(WHITE, smooth(0.02, -0.02, math.abs(x) - 0.36 + 0.16 * math.abs(y - 0.7) + zig) * smooth(0, -0.1, z))
+    elseif name == "Hood" then
+        return fur:Lerp(WHITE, smooth(0.03, -0.03, y + 0.16 + zig) * smooth(0.1, -0.05, z))
+    elseif name:find("ForeArm") then
+        return fur:Lerp(BROWN, smooth(-0.3, -0.42, y + zig))
+    elseif name:find("Shin") then
+        return fur:Lerp(BROWN, smooth(-0.1, -0.22, y + zig))
+    end
+    return fur
+end
+
+-- Lagon : doudoune a boudins, du turquoise au bleu nuit
+local function lagoon(x, y, z, name)
+    local deep, sea = C(16, 44, 84), C(24, 190, 184)
+    local k = if name == "Chest" then smooth(-0.1, 1.2, y) elseif name:find("Arm") then smooth(-1, 0.1, y) else 0
+    local color = deep:Lerp(sea, k)
+    local band = (y / 0.27) % 1
+    if name == "Chest" or name:find("Arm") then
+        color = shade(color, 0.62 + 0.45 * math.sin(band * math.pi) ^ 0.5)
+    end
+    return color
+end
+
 -- ===== Skins =====
 -- corps de dessin anime : grosse tete, buste court, gros poings. Sweat a capuche ample, sangle en travers,
 -- pantalon large, grosses chaussures et cagoule qui ne laisse voir que les yeux. Tous les skins ont la meme forme.
@@ -221,6 +275,26 @@ Looks.skins = {
     dragon = patterned(dragon, {
         mask = C(40, 8, 12), accent = C(246, 180, 50), cord = C(246, 180, 50),
         shoe = C(90, 10, 16), sole = C(246, 180, 50), eyes = C(190, 110, 20),
+    }),
+    renard = patterned(fox, {
+        gear = "ears", gearColor = C(232, 112, 30), gearTip = C(60, 34, 26),
+        mask = C(58, 32, 26), accent = C(248, 240, 228), cord = C(248, 240, 228),
+        shoe = C(66, 38, 28), sole = C(248, 240, 228), hair = C(120, 56, 22), eyes = C(64, 150, 70),
+    }),
+    aviateur = patterned(leather, {
+        gear = "goggles", gearColor = C(206, 156, 72), gearTip = C(70, 200, 226), strap = C(66, 42, 30),
+        mask = C(168, 34, 34), accent = C(240, 226, 198), cord = C(240, 226, 198),
+        shoe = C(88, 52, 32), sole = C(226, 206, 170), hair = C(70, 42, 26), eyes = C(104, 66, 34),
+    }),
+    lagon = patterned(lagoon, {
+        locks = C(40, 214, 200), hair = C(24, 26, 40), skin = C(112, 68, 46),
+        mask = C(18, 34, 60), accent = C(40, 214, 200), cord = C(236, 250, 248),
+        shoe = C(20, 44, 84), sole = C(120, 240, 226), eyes = C(30, 176, 170),
+    }),
+    volcan = patterned(volcano, {
+        gear = "horns", gearColor = C(52, 40, 42), gearTip = C(255, 140, 34),
+        mask = C(26, 20, 22), accent = C(255, 112, 20), cord = C(255, 170, 60), skin = C(122, 64, 46),
+        shoe = C(48, 40, 44), sole = C(255, 112, 20), hair = C(30, 20, 20), eyes = C(255, 132, 20), strap = C(40, 32, 34),
     }),
     ["or"] = patterned(quilted, {
         skin = C(236, 184, 92), hair = C(176, 116, 24), eyes = C(120, 70, 10),
