@@ -51,22 +51,6 @@ local function within(v, from, to)
     return v > from and v < to
 end
 
--- Street : blouson de course coupe en diagonale, bande sur la capuche
-local function racer(x, y, z, name)
-    local RED, INK, LINE = C(206, 24, 34), C(26, 26, 31), C(244, 244, 248)
-    if name == "Chest" then
-        local k = y + x * 0.55 - 0.62
-        return if math.abs(k) < 0.05 then LINE elseif within(k, -0.17, -0.1) then RED elseif k > 0 then RED else INK
-    elseif name == "Hood" then
-        return if math.abs(x) < 0.07 then INK elseif math.abs(x) < 0.105 then LINE else RED
-    elseif name:find("UpperArm") then
-        return if y < -0.72 then LINE else RED
-    elseif name:find("Shin") then
-        return if within(y, -0.62, -0.5) then RED else INK
-    end
-    return INK
-end
-
 -- Teddy : blouson d'universite bleu nuit, manches creme, grand C sur le coeur
 local function varsity(x, y, z, name)
     local NAVY, CREAM, GOLD = C(28, 44, 96), C(238, 228, 204), C(244, 176, 40)
@@ -174,20 +158,20 @@ local function quilted(x, y, z, name)
 end
 
 -- ===== Skins =====
--- un gamin : vraie tete d'enfant un peu grosse, petites jambes,
--- sweat oversize, grosses baskets, capuche et casque. Tous les skins ont la meme forme.
+-- gros sweat a capuche ample, col epais, longs cordons, poche devant, bas cotele,
+-- pantalon large, grosses chaussures et cagoule qui ne laisse voir que les yeux. Tous les skins ont la meme forme.
 local BASE = {
     cartoon = true, handSize = 1.35,
     -- longueur des membres par rapport a un adulte (voir Human)
     long = { spine = 0.82, arm = 0.84, fore = 0.84, thigh = 0.74, shin = 0.74 },
-    scale = 0.72, girth = 1.2, shoulders = 1.1, headSize = 1.6, young = true, hood = true, cargo = true,
+    scale = 0.72, girth = 1.2, shoulders = 1.02, headSize = 1.6, young = true, hood = true, plain = true,
     topWide = 1.14, pantsWide = 1.08, shoeSize = 1.45,
-    skin = C(208, 156, 124), hair = C(40, 28, 22), eyes = C(112, 66, 30),
+    skin = C(178, 112, 70), hair = C(44, 28, 24), mask = C(17, 17, 20), trim = C(62, 63, 70), eyes = C(92, 50, 28),
     -- tenue full noir : seuls de petits ecarts de noir dessinent les details
-    top = C(24, 24, 28), topDark = C(13, 13, 16), yoke = C(15, 15, 18), accent = C(58, 59, 67),
-    metal = C(62, 64, 72), cord = C(50, 51, 58), ring = C(150, 154, 166),
-    pants = C(20, 20, 24), pantsWorn = C(34, 35, 40),
-    shoe = C(22, 22, 25), sole = C(40, 41, 47),
+    top = C(29, 29, 33), topDark = C(16, 16, 19), yoke = C(19, 19, 23), accent = C(58, 59, 67),
+    cord = C(150, 152, 160),
+    pants = C(25, 26, 31), pantsWorn = C(45, 47, 54),
+    shoe = C(22, 22, 25), sole = C(66, 68, 76),
 }
 
 local function skin(changes)
@@ -199,44 +183,47 @@ local G, G2, G3 = C(128, 128, 128), C(100, 100, 100), C(114, 114, 114)
 local function patterned(pattern, changes)
     changes.top, changes.topDark, changes.yoke = G, G2, G3
     changes.pants, changes.pantsWorn = changes.pants or G3, changes.pantsWorn or G
+    changes.plain, changes.trim = false, changes.trim or changes.accent
     changes.paint = printed(pattern)
     return skin(changes)
 end
 
 Looks.skins = {
     ninja = BASE,
-    street = patterned(racer, {
-        accent = C(244, 244, 248), metal = C(206, 24, 34), ring = C(244, 244, 248), cord = C(244, 244, 248),
-        shoe = C(206, 24, 34), sole = C(244, 244, 248),
+    -- sweat rouge uni, bas blanc cotele, lisere jaune a la poche, cagoule verte
+    street = skin({
+        top = C(214, 26, 24), topDark = C(150, 14, 16), accent = C(214, 26, 24), trim = C(226, 226, 230), cord = C(240, 240, 244), piping = C(240, 186, 50),
+        mask = C(24, 74, 40), skin = C(224, 172, 142), hair = C(112, 60, 34), eyes = C(52, 118, 226),
+        pants = C(32, 37, 54), pantsWorn = C(56, 64, 90), shoe = C(38, 39, 45), sole = C(112, 116, 130),
     }),
     casual = patterned(varsity, {
-        accent = C(244, 176, 40), metal = C(244, 176, 40), ring = C(244, 176, 40), cord = C(240, 240, 244),
+        mask = C(20, 30, 70), accent = C(244, 176, 40), cord = C(240, 240, 244),
         hair = C(92, 56, 30), eyes = C(70, 112, 150), pants = C(48, 74, 128), pantsWorn = C(116, 148, 200),
         shoe = C(240, 240, 244), sole = C(244, 176, 40),
     }),
     soldat = patterned(soldier, {
-        accent = C(170, 132, 72), metal = C(92, 98, 62), ring = C(170, 132, 72), cord = C(170, 132, 72),
+        mask = C(52, 58, 38), accent = C(170, 132, 72), cord = C(170, 132, 72),
         shoe = C(104, 80, 50), sole = C(44, 38, 30),
     }),
     neon = patterned(neon, {
-        accent = C(0, 236, 255), metal = C(255, 46, 170), ring = C(255, 46, 170), cord = C(0, 236, 255),
+        mask = C(18, 18, 26), accent = C(0, 236, 255), cord = C(0, 236, 255),
         shoe = C(28, 24, 44), sole = C(0, 236, 255), eyes = C(40, 150, 190),
     }),
     ["galaxie-skin"] = patterned(cosmic, {
-        accent = C(70, 220, 255), metal = C(232, 70, 190), ring = C(70, 220, 255), cord = C(70, 220, 255),
+        mask = C(40, 18, 110), accent = C(70, 220, 255), cord = C(70, 220, 255),
         shoe = C(60, 30, 150), sole = C(70, 220, 255), hair = C(84, 40, 140), eyes = C(110, 70, 200),
     }),
     glace = patterned(frost, {
-        accent = C(150, 226, 255), metal = C(40, 120, 220), ring = C(190, 240, 255), cord = C(150, 226, 255),
+        mask = C(40, 120, 220), accent = C(150, 226, 255), cord = C(150, 226, 255),
         shoe = C(214, 240, 255), sole = C(40, 120, 220), hair = C(206, 226, 240), eyes = C(60, 150, 230),
     }),
     dragon = patterned(dragon, {
-        accent = C(246, 180, 50), metal = C(150, 20, 20), ring = C(246, 180, 50), cord = C(246, 180, 50),
+        mask = C(40, 8, 12), accent = C(246, 180, 50), cord = C(246, 180, 50),
         shoe = C(90, 10, 16), sole = C(246, 180, 50), eyes = C(190, 110, 20),
     }),
     ["or"] = patterned(quilted, {
         skin = C(236, 184, 92), hair = C(176, 116, 24), eyes = C(120, 70, 10),
-        accent = C(255, 240, 180), metal = C(255, 232, 150), ring = C(255, 240, 180), cord = C(255, 232, 150),
+        mask = C(196, 132, 30), accent = C(255, 240, 180), cord = C(255, 232, 150),
         shoe = C(246, 190, 62), sole = C(255, 240, 180), material = Enum.Material.Metal,
     }),
 }
@@ -296,6 +283,23 @@ Looks.capes = {
     end },
     galaxie = { lining = C(30, 14, 80), trim = C(70, 220, 255), paint = function(u, v, x, y)
         return if edge(u, v) < 0.05 then C(70, 220, 255) else galaxy(x, y, 2.3)
+    end },
+    -- offerte par le createur a ceux qui font des lives et des videos : CC en vert, contour noir
+    cc = { lining = C(30, 120, 44), trim = C(60, 230, 80), paint = function(u, v, x, y)
+        local d = edge(u, v)
+        if d < 0.07 then
+            return C(60, 230, 80)
+        elseif d < 0.11 then
+            return C(14, 10, 20)
+        end
+        local letter = 1
+        for side = -1, 1, 2 do
+            local dx, dy = (x - side * 0.36) / 0.95, (y + 1.22) / 1.45
+            local ring = math.abs(math.sqrt(dx * dx + dy * dy) - 0.235) - 0.082
+            letter = math.min(letter, math.max(ring, math.min(dx, 0.115 - math.abs(dy)))) -- l'ouverture du C
+        end
+        local cloth = C(128, 58, 236):Lerp(C(54, 20, 130), v)
+        return C(70, 240, 90):Lerp(C(14, 10, 20), smooth(-0.012, 0.012, letter)):Lerp(cloth, smooth(0.05, 0.075, letter))
     end },
     -- reservee au createur du jeu : noire, bordee d'or, couronne dans le dos
     createur = { lining = C(226, 164, 42), trim = GOLD, paint = function(u, v, x, y)

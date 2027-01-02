@@ -53,6 +53,7 @@ Config.SLOW_FACTOR = 0.65 -- vitesse pendant le bonus Ralenti
 -- Accessoires de la boutique. Colors : couleurs du dessin dans la boutique.
 Config.CAPES = {
     { Id = "createur", Name = "Cape Creator", Price = 0, Creator = true, Colors = { "#18141e", "#ffc43c" } },
+    { Id = "cc", Name = "Cape CC", Price = 0, Gift = true, Colors = { "#3ce650", "#5a28be" } }, -- seulement offerte par le createur
     { Id = "noire", Name = "Cape noire", Price = 300, Colors = { "#2c2c32", "#101014" } },
     { Id = "rouge", Name = "Cape rouge", Price = 300, Colors = { "#c81a22", "#6e0812" } },
     { Id = "camo", Name = "Cape camo", Price = 600, Colors = { "#70744a", "#343a24" } },
@@ -62,7 +63,7 @@ Config.CAPES = {
 }
 Config.SKINS = {
     { Id = "ninja", Name = "Ninja", Price = 0, Colors = { "#28282e", "#141418" } },
-    { Id = "street", Name = "Street rouge", Price = 400, Colors = { "#ce1e26", "#1e1e24" } },
+    { Id = "street", Name = "Capuche rouge", Price = 400, Colors = { "#d61a18", "#e2e2e6" } },
     { Id = "casual", Name = "Teddy", Price = 500, Colors = { "#1c2c60", "#eee4cc" } },
     { Id = "soldat", Name = "Soldat", Price = 800, Colors = { "#70744a", "#343a24" } },
     { Id = "neon", Name = "Néon", Price = 1200, Colors = { "#00ecff", "#ff2eaa" } },
@@ -76,6 +77,8 @@ Config.SKINS = {
 function Config.rarity(item)
     if item.Creator then
         return "Unique", "#ff4c8c"
+    elseif item.Gift then
+        return "Vidéaste", "#22c24a"
     elseif item.Price >= 1800 then
         return "Légendaire", "#ffa81e"
     elseif item.Price >= 900 then
@@ -96,6 +99,11 @@ function Config.item(id)
         end
     end
     return nil
+end
+
+-- Un accessoire est a toi si tu l'as achete ou si le createur te l'a offert
+function Config.owns(data, id)
+    return id ~= nil and ((data.Owned ~= nil and data.Owned[id] == true) or (data.Gifts ~= nil and data.Gifts[id] == true))
 end
 
 -- Le but : esquiver les pieces. Le temps tenu rapporte de quoi acheter en boutique.

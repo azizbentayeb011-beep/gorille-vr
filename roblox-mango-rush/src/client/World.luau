@@ -338,15 +338,15 @@ function World:buildChunk(index)
     local lw = self.cfg.LANE_WIDTH
     local mid = -CHUNK / 2
     return model(function(m)
-        -- voie ferree : ballast, traverses en beton, rails uses
+        -- voie ferree : ballast a ras des traverses (rien ne flotte au-dessus), traverses en beton, rails uses
         local bed = part(m, Vector3.new(34, 2, CHUNK), at(0, -1.3, mid), C(104, 98, 92), M.Pebble)
         grime(bed, { N.Top }, "stains", C(44, 36, 30), 0.3, 24)
         for lane = -1, 1 do
             local x = lane * lw
-            local ballast = part(m, Vector3.new(7.6, 0.5, CHUNK), at(x, -0.5, mid), C(122, 114, 106), M.Pebble)
+            local ballast = part(m, Vector3.new(7.6, 0.5, CHUNK), at(x, -0.3, mid), C(122, 114, 106), M.Pebble)
             grime(ballast, { N.Top }, "stains", C(70, 42, 26), 0.25, 15) -- rouille et huile
             for z = 2, CHUNK - 2, if lite then 8 else 4 do
-                detail(m, Vector3.new(6.4, 0.3, 1.1), at(x, -0.2, -z), C(132, 126, 116), M.Concrete)
+                detail(m, Vector3.new(6.4, 0.3, 1.1), at(x, -0.15, -z), C(132, 126, 116), M.Concrete)
             end
             for side = -1, 1, 2 do
                 local rx = x + side * 2.4

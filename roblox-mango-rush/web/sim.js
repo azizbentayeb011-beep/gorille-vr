@@ -9,6 +9,7 @@ export const Config = {
   // accessoires de la boutique (memes listes que Config.luau)
   CAPES: [
     { id: 'createur', name: 'Cape Creator', price: 0, creator: true, colors: ['#18141e', '#ffc43c'] },
+    { id: 'cc', name: 'Cape CC', price: 0, gift: true, colors: ['#3ce650', '#5a28be'] }, // seulement offerte par le createur
     { id: 'noire', name: 'Cape noire', price: 300, colors: ['#2c2c32', '#101014'] },
     { id: 'rouge', name: 'Cape rouge', price: 300, colors: ['#c81a22', '#6e0812'] },
     { id: 'camo', name: 'Cape camo', price: 600, colors: ['#70744a', '#343a24'] },
@@ -18,7 +19,7 @@ export const Config = {
   ],
   SKINS: [
     { id: 'ninja', name: 'Ninja', price: 0, colors: ['#28282e', '#141418'] },
-    { id: 'street', name: 'Street rouge', price: 400, colors: ['#ce1e26', '#1e1e24'] },
+    { id: 'street', name: 'Capuche rouge', price: 400, colors: ['#d61a18', '#e2e2e6'] },
     { id: 'casual', name: 'Teddy', price: 500, colors: ['#1c2c60', '#eee4cc'] },
     { id: 'soldat', name: 'Soldat', price: 800, colors: ['#70744a', '#343a24'] },
     { id: 'neon', name: 'Néon', price: 1200, colors: ['#00ecff', '#ff2eaa'] },
@@ -27,7 +28,7 @@ export const Config = {
     { id: 'dragon', name: 'Dragon', price: 2500, colors: ['#e8301e', '#f6b432'] },
     { id: 'or', name: 'Tout en or', price: 3000, colors: ['#ffd65a', '#be7c14'] },
   ],
-  rarity: i => i.creator ? ['Unique', '#ff4c8c'] : i.price >= 1800 ? ['Légendaire', '#ffa81e'] : i.price >= 900 ? ['Épique', '#b04cff'] : i.price >= 400 ? ['Rare', '#2c9cff'] : ['Commun', '#8c94ac'],
+  rarity: i => i.creator ? ['Unique', '#ff4c8c'] : i.gift ? ['Vidéaste', '#22c24a'] : i.price >= 1800 ? ['Légendaire', '#ffa81e'] : i.price >= 900 ? ['Épique', '#b04cff'] : i.price >= 400 ? ['Rare', '#2c9cff'] : ['Commun', '#8c94ac'],
   POWERS: [
     { id: 'repel', name: 'Anti-aimant', icon: '🧲', desc: 'Repousse les pièces', base: 8, perLevel: 2, price: 250 },
     { id: 'sneakers', name: 'Super baskets', icon: '👟', desc: 'Saute jusque sur les trains', base: 8, perLevel: 2, price: 250 },

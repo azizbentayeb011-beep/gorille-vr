@@ -7,12 +7,13 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local DataStoreService = game:GetService("DataStoreService")
+local MessagingService = game:GetService("MessagingService")
 
 local Config = require(ReplicatedStorage:WaitForChild("CoinRunner"):WaitForChild("Config"))
 
 -- Dans Studio, les DataStores peuvent etre desactives : le jeu marche sans sauvegarde.
-local okStore, store, board = pcall(function()
-    return DataStoreService:GetDataStore("MangoRushSave_v1"), DataStoreService:GetOrderedDataStore("MangoRushTime_v1")
+local okStore, store, board, giftStore = pcall(function()
+    return DataStoreService:GetDataStore("MangoRushSave_v1"), DataStoreService:GetOrderedDataStore("MangoRushTime_v1"), DataStoreService:GetDataStore("CoinRunnerGifts_v1")
 end)
 if not okStore then
     warn("[CoinRunner] Sauvegarde indisponible (jeu non publie ?)")
@@ -34,6 +35,8 @@ local buy = remote("RemoteFunction", "Buy")
 local equip = remote("RemoteFunction", "Equip")
 local endRun = remote("RemoteFunction", "EndRun")
 local getBoard = remote("RemoteFunction", "GetLeaderboard")
+local admin = remote("RemoteFunction", "Admin") -- menu F2, createur seulement
+local gifted = remote("RemoteEvent", "Gifted")
 local startRun = remote("RemoteEvent", "StartRun")
 local useBoard = remote("RemoteEvent", "UseBoard")
 local introSeen = remote("RemoteEvent", "IntroSeen")
@@ -46,7 +49,7 @@ local function newData()
     for _, power in Config.POWERS do
         levels[power.Id] = 0
     end
-    return { Coins = 0, BestTime = 0, Boards = Config.START_BOARDS, Levels = levels, Intro = false, Owned = { ninja = true }, Skin = "ninja" }
+    return { Coins = 0, BestTime = 0, Boards = Config.START_BOARDS, Levels = levels, Intro = false, Owned = { ninja = true }, Skin = "ninja", Gifts = {}, Received = { Coins = 0, Boards = 0 } }
 end
 
 -- anciens noms des bonus dans les sauvegardes
@@ -61,9 +64,15 @@ local function readSave(saved)
         data.Intro = saved.Intro == true
         for id, owned in if type(saved.Owned) == "table" then saved.Owned else {} do
             local item = Config.item(id)
-            if owned == true and item and not item.Creator then
+            if owned == true and item and not item.Creator and not item.Gift then
                 data.Owned[id] = true
             end
+        end
+        for id, on in if type(saved.Gifts) == "table" then saved.Gifts else {} do
+            data.Gifts[id] = on == true or nil
+        end
+        for name in data.Received do -- part des cadeaux deja versee
+            data.Received[name] = type(saved.Received) == "table" and tonumber(saved.Received[name]) or 0
         end
         for _, kind in { "Cape", "Skin" } do
             local _, found = Config.item(saved[kind])
@@ -96,16 +105,56 @@ local function giveCreatorItems(player, data)
     data.Creator = isCreator(player)
     if data.Creator then
         data.Owned.createur = true
+        data.Owned.cc = true -- pour la voir avant de l'offrir
         data.Cape = data.Cape or "createur"
     elseif data.Cape == "createur" then
         data.Cape = ""
     end
-    if data.Cape ~= "" and not data.Owned[data.Cape or ""] then
+    if data.Cape ~= "" and not Config.owns(data, data.Cape) then
         data.Cape = ""
     end
-    if not data.Owned[data.Skin] then
+    if not Config.owns(data, data.Skin) then
         data.Skin = "ninja"
     end
+end
+
+-- Cadeaux du createur, gardes a part pour pouvoir les donner a quelqu'un qui n'est pas connecte :
+-- { Items = { cc = true }, Coins = total donne, Boards = total donne }
+local function readGift(saved)
+    local gift = { Items = {}, Coins = 0, Boards = 0 }
+    if type(saved) == "table" then
+        for id, on in if type(saved.Items) == "table" then saved.Items else {} do
+            gift.Items[id] = (on == true and Config.item(id) ~= nil) or nil
+        end
+        gift.Coins, gift.Boards = tonumber(saved.Coins) or 0, tonumber(saved.Boards) or 0
+    end
+    return gift
+end
+
+-- Verse au joueur ce qu'il n'a pas encore recu ; renvoie la liste des nouveautes
+local function applyGift(player, profile, gift)
+    local data, news = profile.data, {}
+    for id in gift.Items do
+        if not data.Gifts[id] then
+            local item, kind = Config.item(id)
+            table.insert(news, item.Name)
+            if not data.Creator then
+                data[kind] = id -- mis tout de suite
+            end
+        end
+    end
+    data.Gifts = table.clone(gift.Items)
+    for name, word in { Coins = "pièces", Boards = "skates" } do
+        local more = gift[name] - data.Received[name]
+        if more > 0 then
+            data[name] += more
+            data.Received[name] = gift[name]
+            table.insert(news, "+" .. more .. " " .. word)
+        end
+    end
+    giveCreatorItems(player, data)
+    profile.dirty = true
+    return news
 end
 
 local saving = 0 -- sauvegardes en cours
@@ -199,6 +248,12 @@ local function onPlayer(player)
     -- si le chargement a echoue, on n'ecrase surtout pas l'ancienne sauvegarde
     local profile = { data = readSave(ok and saved or nil), canSave = ok, dirty = false }
     giveCreatorItems(player, profile.data)
+    if okStore and ok then
+        local found, gift = pcall(giftStore.GetAsync, giftStore, "u_" .. player.UserId)
+        if found then
+            applyGift(player, profile, readGift(gift))
+        end
+    end
     profiles[player] = profile
     refreshStats(player, profile)
 end
@@ -313,7 +368,7 @@ buy.OnServerInvoke = function(player, id)
         end
     elseif Config.item(id) then
         local item, kind = Config.item(id)
-        if not item.Creator and not data.Owned[id] and data.Coins >= item.Price then
+        if not item.Creator and not item.Gift and not Config.owns(data, id) and data.Coins >= item.Price then
             data.Coins -= item.Price
             data.Owned[id] = true
             data[kind] = id
@@ -343,11 +398,117 @@ equip.OnServerInvoke = function(player, id)
     end
     local data = profile.data
     local item, kind = Config.item(id)
-    if item and data.Owned[id] then
+    if item and Config.owns(data, id) then
         data[kind] = if kind == "Cape" and data.Cape == id then "" else id
         profile.dirty = true
     end
     return data
+end
+
+-- ===== Menu du createur (F2) =====
+local function deliver(player, gift)
+    local profile = profiles[player]
+    if profile then
+        local news = applyGift(player, profile, gift)
+        refreshStats(player, profile)
+        gifted:FireClient(player, profile.data, news)
+    end
+end
+
+-- Previent les autres serveurs du jeu : le joueur y est peut-etre
+task.spawn(pcall, function()
+    MessagingService:SubscribeAsync("CoinRunnerGifts", function(message)
+        local player = Players:GetPlayerByUserId(tonumber(message.Data) or 0)
+        if player and profiles[player] then
+            local ok, gift = pcall(giftStore.GetAsync, giftStore, "u_" .. player.UserId)
+            if ok then
+                deliver(player, readGift(gift))
+            end
+        end
+    end)
+end)
+
+local session = {} -- cadeaux sans sauvegarde (Studio)
+local function changeGift(userId, edit)
+    if not okStore then
+        session[userId] = session[userId] or readGift(nil)
+        edit(session[userId])
+        return true, session[userId]
+    end
+    local result
+    local ok, err = pcall(giftStore.UpdateAsync, giftStore, "u_" .. userId, function(old)
+        result = readGift(old)
+        edit(result)
+        return result
+    end)
+    if not ok then
+        warn("[CoinRunner] Cadeau rate : " .. tostring(err))
+    end
+    return ok, result
+end
+
+local adminActions = {
+    -- Cherche un pseudo : les joueurs de ce serveur, sinon tout Roblox (pseudo exact)
+    find = function(text)
+        text = if type(text) == "string" then text:sub(1, 30):gsub("[%s@]", "") else ""
+        local list = {}
+        for _, other in Players:GetPlayers() do
+            if text == "" or other.Name:lower():find(text:lower(), 1, true) or other.DisplayName:lower():find(text:lower(), 1, true) then
+                table.insert(list, { Id = other.UserId, Name = other.Name })
+            end
+        end
+        if #list == 0 and #text >= 3 then
+            local ok, id = pcall(Players.GetUserIdFromNameAsync, Players, text)
+            if ok and id then
+                table.insert(list, { Id = id, Name = text })
+            end
+        end
+        return list
+    end,
+    -- Ce qu'on a deja offert a ce joueur
+    read = function(_, userId)
+        if not okStore then
+            return session[userId] or readGift(nil)
+        end
+        local ok, gift = pcall(giftStore.GetAsync, giftStore, "u_" .. userId)
+        return ok and readGift(gift) or nil
+    end,
+    -- Offre ou reprend une cape ou un skin ; "Coins" et "Boards" ajoutent une quantite
+    give = function(_, userId, what, value)
+        local item = Config.item(what)
+        if not (item and not item.Creator) and what ~= "Coins" and what ~= "Boards" then
+            return nil
+        end
+        local ok, gift = changeGift(userId, function(gift)
+            if item then
+                gift.Items[what] = value == true or nil
+            elseif type(value) == "number" and value == value then
+                gift[what] += math.floor(math.clamp(value, 0, 100000))
+            end
+        end)
+        if not ok then
+            return nil
+        end
+        local target = Players:GetPlayerByUserId(userId)
+        if target and profiles[target] then
+            deliver(target, gift)
+        else
+            task.spawn(pcall, MessagingService.PublishAsync, MessagingService, "CoinRunnerGifts", userId)
+        end
+        return gift
+    end,
+}
+
+admin.OnServerInvoke = function(player, action, text, userId, ...)
+    local run = type(action) == "string" and adminActions[action]
+    -- le serveur verifie a chaque fois : un tricheur ne peut pas s'en servir
+    if not run or not profiles[player] or not isCreator(player) then
+        return nil
+    end
+    if action ~= "find" and (type(userId) ~= "number" or userId ~= math.floor(userId)) then
+        return nil
+    end
+    return run(text, userId, ...)
 end
 
 -- Classement mondial, relu au plus une fois par minute

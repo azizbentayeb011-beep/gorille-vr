@@ -176,7 +176,7 @@ const TRICKS = ['grab', 'spin', 'flip'], BOARD_TRICKS = ['kickflip', 'spin'];
 
 export class Moves {
   constructor() {
-    Object.assign(this, { time: 0, phase: 0, lean: 0, leanSpeed: 0, dash: 0, land: 0, float: 0, turn: 0, air: 0, airTime: 1, jumps: 0, airborne: false, state: '', since: 0, trick: null });
+    Object.assign(this, { time: 0, phase: 0, lean: 0, leanSpeed: 0, dash: 0, land: 0, float: 0, slope: 0, lastY: 0, lastZ: 0, turn: 0, air: 0, airTime: 1, jumps: 0, airborne: false, state: '', since: 0, trick: null });
   }
   update(human, dt, sim, menu, gravity) {
     this.time += dt;
@@ -213,6 +213,13 @@ export class Moves {
       if (TAU - this.turn < .06) this.turn = 0;
     }
     this.float += ((airborne && sim.roll <= 0 ? .8 : 0) - this.float) * (1 - Math.exp(-dt * 12));
+    // pente du sol (rampes), pour poser les quatre roues du skate
+    const ahead = sim.viewZ - this.lastZ;
+    if (ahead > .01 || ahead < 0) {
+      const rise = airborne || ahead < 0 ? 0 : Math.atan2(sim.viewY - this.lastY, ahead);
+      this.slope += (Math.max(0, Math.min(.7, rise)) - this.slope) * (1 - Math.exp(-dt * 25));
+      this.lastY = sim.viewY; this.lastZ = sim.viewZ;
+    }
 
     // pose
     let state = 'run', target, rate = 16;

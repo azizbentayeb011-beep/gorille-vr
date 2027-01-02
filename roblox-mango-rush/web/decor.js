@@ -21,6 +21,19 @@ float H(vec2 p){return fract(sin(dot(mod(p,997.),vec2(127.1,311.7)))*43758.5);}
 float N(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(H(i),H(i+vec2(1,0)),f.x),mix(H(i+vec2(0,1)),H(i+1.),f.x),f.y);}
 float F(vec2 p){return N(p)*.5+N(p*2.1)*.27+N(p*4.3)*.15+N(p*9.)*.08;}
 `;
+// Tissus : relief de la matiere. 10 maille du sweat, 11 cuir, 12 toile du pantalon
+const CLOTH = `float L1(vec2 u,int K){
+if(K==10){vec2 c=u*vec2(62.,50.);float x=fract(c.x),m=abs(x-.5)*2.;return .55*sin(3.1416*x)+.45*(.5+.5*cos(6.2832*(c.y-m*.55)));}
+if(K==12)return (.5+.5*sin(6.2832*(u.x+u.y*.8)*40.))*(.75+.5*H(floor(u*vec2(80.,20.))));
+return N(u*26.);}
+float L3(vec3 p,vec3 w,int K){return w.x*L1(p.zy,K)+w.y*L1(p.xz,K)+w.z*L1(p.xy,K);}
+`;
+const WEAVE = `#include <normal_fragment_maps>
+if(vMat.x>9.5&&vMat.x<12.5){int C=int(vMat.x+.5);vec3 w=pow(abs(normalize(wn)),vec3(6.));w/=w.x+w.y+w.z;
+vec3 px=dFdx(wp),py=dFdy(wp);float near=1.-smoothstep(.004,.012,max(length(px),length(py)));
+if(near>0.){float h0=L3(wp,w,C);vec3 sx=dFdx(-vViewPosition),sy=dFdy(-vViewPosition),r1=cross(sy,normal),r2=cross(normal,sx);float det=dot(sx,r1);
+vec2 dh=(vec2(L3(wp+px,w,C),L3(wp+py,w,C))-h0)*near*(C==11?.002:.0028);
+normal=normalize(abs(det)*normal-sign(det)*(dh.x*r1+dh.y*r2));diffuseColor.rgb*=mix(1.,(C==11?.9:.74)+(C==11?.2:.46)*h0,near);}}`;
 const PATTERN = `#include <color_fragment>
 diffuseColor.rgb*=pow(vTint,vec3(2.2));
 int K=int(vMat.x+.5);
@@ -34,6 +47,8 @@ else if(K==6){float f=F(u*.8);diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.16,.06
 else if(K==7){q=.65+.6*F(u*vec2(4.,.5));}
 else if(K==8){q=mix(1.,.35+1.3*N(u*2.2)*(.5+N(u*5.)),.35+.65*d);}
 else if(K==9){vec2 g=fract(u*1.2+.5*floor(u.yx*1.2));q=1.-.3*d*step(abs(g.x-g.y),.15);}
+else if(K==11){q=.85+.3*F(u*5.);}
+else if(K==10||K==12){q=.66+.44*F(u*2.3)+.3*N(u*vec2(14.,42.));}
 else{q=.9+.2*N(u*12.);}
 diffuseColor.rgb*=q;}`;
 
@@ -42,11 +57,13 @@ export function surface(options) {
   m.onBeforeCompile = h => {
     h.vertexShader = 'attribute vec3 tint;attribute vec3 mat;varying vec3 wp;varying vec3 wn;varying vec3 vTint;varying vec3 vMat;\n'
       + h.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nwp=position;wn=normal;vTint=tint;vMat=mat;');
-    h.fragmentShader = NOISE + h.fragmentShader
+    h.fragmentShader = NOISE + CLOTH + h.fragmentShader
       .replace('#include <color_fragment>', PATTERN)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=vMat.y*.01;')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor=vMat.z*.01;')
-      .replace('#include <opaque_fragment>', 'if(vMat.x>19.5)outgoingLight=diffuseColor.rgb*1.5;\n#include <opaque_fragment>');
+      .replace('#include <normal_fragment_maps>', WEAVE)
+      // duvet du tissu : les bords accrochent la lumiere
+      .replace('#include <opaque_fragment>', 'if(vMat.x>9.5&&vMat.x<12.5)outgoingLight*=1.+1.3*pow(1.-abs(dot(normal,normalize(vViewPosition))),3.);\nif(vMat.x>19.5)outgoingLight=diffuseColor.rgb*1.5;\n#include <opaque_fragment>');
   };
   return m;
 }

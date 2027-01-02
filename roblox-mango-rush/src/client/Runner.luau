@@ -17,6 +17,9 @@ local LOOK = Looks.skins.ninja
 
 local K = LOOK.scale / 0.88 -- le skate et le jetpack suivent la taille du perso
 
+local WHEEL = 0.3 -- rayon des roues
+local DECK = 0.37 + WHEEL -- hauteur de la planche quand les roues touchent le sol
+
 local function gadget(size, color, material)
     local p = Instance.new("Part")
     p.Anchored = true
@@ -64,21 +67,18 @@ function Runner.new(parent)
             table.insert(self.skate, { part = deck, offset = offset })
         end
     end)
-    -- lumiere sous la planche
-    local glow = add(self.skate, gadget(Vector3.new(0.5, 0.05, 1.5), VIOLET, Enum.Material.Neon), 0, -0.1, 0)
-    local light = Instance.new("PointLight")
-    light.Color, light.Range, light.Brightness = VIOLET, 9, 3
-    light.Parent = glow
+    -- cachee dans la planche : porte les trainees
+    local core = add(self.skate, gadget(Vector3.new(0.5, 0.05, 1.5), grip), 0, 0, 0)
     for side = -1, 1, 2 do
-        -- essieu et roues lumineuses
-        add(self.skate, gadget(Vector3.new(0.4, 0.14, 0.5), steel, Enum.Material.Metal), 0, -0.13, side * 1.12)
-        local axle = add(self.skate, gadget(Vector3.new(1.05, 0.13, 0.13), steel, Enum.Material.Metal), 0, -0.26, side * 1.12)
+        -- essieu et grosses roues claires, qui depassent de la planche
+        add(self.skate, gadget(Vector3.new(0.42, 0.3, 0.5), steel, Enum.Material.Metal), 0, -0.2, side * 1.12)
+        local axle = add(self.skate, gadget(Vector3.new(1.3, 0.15, 0.15), steel, Enum.Material.Metal), 0, -0.37, side * 1.12)
         axle.Shape = Enum.PartType.Cylinder
         for wheel = -1, 1, 2 do
-            local tire = add(self.skate, gadget(Vector3.new(0.3, 0.5, 0.5), ORANGE, Enum.Material.Neon), wheel * 0.44, -0.28, side * 1.12)
-            tire.Shape = Enum.PartType.Cylinder
-            local hub = add(self.skate, gadget(Vector3.new(0.33, 0.24, 0.24), C(240, 240, 244), Enum.Material.Metal), wheel * 0.44, -0.28, side * 1.12)
-            hub.Shape = Enum.PartType.Cylinder
+            for _, w in { { 0.32, WHEEL * 2, C(246, 240, 224) }, { 0.35, 0.32, ORANGE }, { 0.38, 0.13, steel } } do -- pneu, jante, ecrou
+                local disc = add(self.skate, gadget(Vector3.new(w[1], w[2], w[2]), w[3]), wheel * 0.58, -0.37, side * 1.12)
+                disc.Shape = Enum.PartType.Cylinder
+            end
         end
         -- jetpack : reservoir, tuyere, flamme
         local tank = add(self.jet, gadget(Vector3.new(2, 0.85, 0.85), Color3.fromRGB(176, 180, 184), Enum.Material.Metal), side * 0.5, 0.3, 1, flat)
@@ -98,14 +98,14 @@ function Runner.new(parent)
     for side = -1, 1, 2 do
         local top, bottom = Instance.new("Attachment"), Instance.new("Attachment")
         top.Position, bottom.Position = Vector3.new(side * 0.22, 0, 0.7), Vector3.new(side * 0.3, 0, 0.7)
-        top.Parent, bottom.Parent = glow, glow
+        top.Parent, bottom.Parent = core, core
         local trail = Instance.new("Trail")
         trail.Attachment0, trail.Attachment1 = top, bottom
         trail.Color = ColorSequence.new(ORANGE, VIOLET)
         trail.Transparency = NumberSequence.new(0.2, 1)
         trail.LightEmission, trail.Lifetime, trail.MaxLength = 1, 0.35, 16
         trail.FaceCamera = true
-        trail.Parent = glow
+        trail.Parent = core
     end
 
     -- etincelles des pieces, poussiere a l'atterrissage
@@ -153,14 +153,22 @@ function Runner:wear(skin, cape)
     end
 end
 
--- Etiquette doree au-dessus de la tete, seulement pour le createur du jeu
-function Runner:setCreator(on)
-    if on and not self.tag then
+-- Etiquette au-dessus de la tete : "Creator" (createur du jeu), "CC" (cape CC) ou rien
+function Runner:setTag(kind)
+    if kind == self.tagKind then
+        return
+    end
+    self.tagKind = kind
+    if self.tag then
+        self.tag:Destroy()
+        self.tag = nil
+    end
+    if kind then
         local anchor = gadget(Vector3.one * 0.1, ORANGE)
         anchor.Transparency = 1
         anchor.Parent = self.parent
         local gui = Instance.new("BillboardGui")
-        gui.Name = "Creator"
+        gui.Name = kind
         gui.Size = UDim2.fromScale(4.4, 1.3)
         gui.LightInfluence = 0
         gui.Adornee = anchor
@@ -178,18 +186,19 @@ function Runner:setCreator(on)
             t.Parent = gui
             return t
         end
-        text("Creator", UDim2.fromScale(0.72, 0.8), UDim2.fromScale(0.26, 0.17), C(14, 10, 20), -3)
-        local front = text("Creator", UDim2.fromScale(0.72, 0.8), UDim2.fromScale(0.26, 0.1), C(255, 255, 255), -3)
+        local cc = kind == "CC"
+        local size, x = UDim2.fromScale(if cc then 1 else 0.72, if cc then 0.95 else 0.8), if cc then 0 else 0.26
+        text(kind, size, UDim2.fromScale(x, 0.17), C(14, 10, 20), -3)
+        local front = text(kind, size, UDim2.fromScale(x, 0.1), C(255, 255, 255), -3)
         local fade = Instance.new("UIGradient")
-        fade.Color = ColorSequence.new(C(255, 236, 70), C(255, 110, 44))
+        fade.Color = if cc then ColorSequence.new(C(150, 255, 120), C(24, 200, 60)) else ColorSequence.new(C(255, 236, 70), C(255, 110, 44))
         fade.Rotation = 90
         fade.Parent = front
-        text("👑", UDim2.fromScale(0.28, 0.9), UDim2.fromScale(0, 0.03), C(255, 255, 255), -12)
+        if not cc then
+            text("👑", UDim2.fromScale(0.28, 0.9), UDim2.fromScale(0, 0.03), C(255, 255, 255), -12)
+        end
         gui.Parent = anchor
         self.tag = anchor
-    elseif not on and self.tag then
-        self.tag:Destroy()
-        self.tag = nil
     end
 end
 
@@ -202,9 +211,11 @@ function Runner:update(dt, sim, worldZ, mode, yaw)
         moves:update(human, dt, sim, mode, Config.GRAVITY)
     end
 
-    local lift = if boarding then 0.62 * K else 0
+    -- sur le skate, tout suit la pente du sol
+    local ground = CFrame.new(sim.viewX, sim.viewY, worldZ) * CFrame.Angles(if boarding then moves.slope else 0, 0, 0)
+    local lift = if boarding then (DECK + 0.08) * K else 0
     self.fx.CFrame = CFrame.new(sim.viewX, sim.viewY + (if sim.grounded then 0.8 else 2), worldZ)
-    local base = CFrame.new(sim.viewX, sim.viewY + lift, worldZ) * CFrame.Angles(0, -moves.lean, -moves.lean * 0.6)
+    local base = ground * CFrame.new(0, lift, 0) * CFrame.Angles(0, -moves.lean, -moves.lean * 0.6)
     yaw = yaw or (if mode == "menu" then math.pi else 0)
     if yaw ~= 0 then
         base *= CFrame.Angles(0, yaw, 0)
@@ -244,7 +255,7 @@ function Runner:update(dt, sim, worldZ, mode, yaw)
             end
         end
     end
-    show(self.skate, boarding, CFrame.new(sim.viewX, sim.viewY + 0.54 * K, worldZ) * CFrame.Angles(0, -moves.lean * 1.6, -moves.lean * 1.2) * moves:spinBoard())
+    show(self.skate, boarding, ground * CFrame.new(0, DECK * K, 0) * CFrame.Angles(0, -moves.lean * 1.6, -moves.lean * 1.5 * moves.float) * moves:spinBoard())
     show(self.jet, flying, human.bones.spine and human.bones.spine * CFrame.new(0, 0.65 * K, -0.2 * K))
 end
 

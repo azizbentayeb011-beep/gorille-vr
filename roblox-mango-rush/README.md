@@ -67,6 +67,9 @@ durees...). Le decor est dans **StarterPlayer** -> **StarterPlayerScripts** ->
   (`CAPES`, `SKINS`), les couleurs dans `src/client/Looks.luau`.
 - Createur : le compte Roblox qui publie le jeu a l'etiquette "Creator" au-dessus
   de la tete et la cape Creator. Le serveur verifie, personne d'autre ne peut l'avoir.
+- Menu Creator : touche F2, seulement pour le createur. Il cherche un pseudo et offre
+  (ou reprend) capes, skins, pieces et skates, meme si le joueur est absent. La cape CC,
+  pour ceux qui font des lives et des videos, ne s'obtient que par ce menu.
 - `src/client` : affichage, commandes, camera. `src/server` : pieces, boutique, sauvegarde.
 - Tests : `luau tests/sim.test.luau` (un robot verifie que les pistes sont franchissables).
 - Apres une modification dans `src` : `rojo build -o CoinRunner.rbxlx`.

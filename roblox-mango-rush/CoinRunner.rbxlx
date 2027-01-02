@@ -79,6 +79,7 @@ Config.SLOW_FACTOR = 0.65 -- vitesse pendant le bonus Ralenti
 -- Accessoires de la boutique. Colors : couleurs du dessin dans la boutique.
 Config.CAPES = {
     { Id = "createur", Name = "Cape Creator", Price = 0, Creator = true, Colors = { "#18141e", "#ffc43c" } },
+    { Id = "cc", Name = "Cape CC", Price = 0, Gift = true, Colors = { "#3ce650", "#5a28be" } }, -- seulement offerte par le createur
     { Id = "noire", Name = "Cape noire", Price = 300, Colors = { "#2c2c32", "#101014" } },
     { Id = "rouge", Name = "Cape rouge", Price = 300, Colors = { "#c81a22", "#6e0812" } },
     { Id = "camo", Name = "Cape camo", Price = 600, Colors = { "#70744a", "#343a24" } },
@@ -88,7 +89,7 @@ Config.CAPES = {
 }
 Config.SKINS = {
     { Id = "ninja", Name = "Ninja", Price = 0, Colors = { "#28282e", "#141418" } },
-    { Id = "street", Name = "Street rouge", Price = 400, Colors = { "#ce1e26", "#1e1e24" } },
+    { Id = "street", Name = "Capuche rouge", Price = 400, Colors = { "#d61a18", "#e2e2e6" } },
     { Id = "casual", Name = "Teddy", Price = 500, Colors = { "#1c2c60", "#eee4cc" } },
     { Id = "soldat", Name = "Soldat", Price = 800, Colors = { "#70744a", "#343a24" } },
     { Id = "neon", Name = "Néon", Price = 1200, Colors = { "#00ecff", "#ff2eaa" } },
@@ -102,6 +103,8 @@ Config.SKINS = {
 function Config.rarity(item)
     if item.Creator then
         return "Unique", "#ff4c8c"
+    elseif item.Gift then
+        return "Vidéaste", "#22c24a"
     elseif item.Price >= 1800 then
         return "Légendaire", "#ffa81e"
     elseif item.Price >= 900 then
@@ -122,6 +125,11 @@ function Config.item(id)
         end
     end
     return nil
+end
+
+-- Un accessoire est a toi si tu l'as achete ou si le createur te l'a offert
+function Config.owns(data, id)
+    return id ~= nil and ((data.Owned ~= nil and data.Owned[id] == true) or (data.Gifts ~= nil and data.Gifts[id] == true))
 end
 
 -- Le but : esquiver les pieces. Le temps tenu rapporte de quoi acheter en boutique.
@@ -706,12 +714,13 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local DataStoreService = game:GetService("DataStoreService")
+local MessagingService = game:GetService("MessagingService")
 
 local Config = require(ReplicatedStorage:WaitForChild("CoinRunner"):WaitForChild("Config"))
 
 -- Dans Studio, les DataStores peuvent etre desactives : le jeu marche sans sauvegarde.
-local okStore, store, board = pcall(function()
-    return DataStoreService:GetDataStore("MangoRushSave_v1"), DataStoreService:GetOrderedDataStore("MangoRushTime_v1")
+local okStore, store, board, giftStore = pcall(function()
+    return DataStoreService:GetDataStore("MangoRushSave_v1"), DataStoreService:GetOrderedDataStore("MangoRushTime_v1"), DataStoreService:GetDataStore("CoinRunnerGifts_v1")
 end)
 if not okStore then
     warn("[CoinRunner] Sauvegarde indisponible (jeu non publie ?)")
@@ -733,6 +742,8 @@ local buy = remote("RemoteFunction", "Buy")
 local equip = remote("RemoteFunction", "Equip")
 local endRun = remote("RemoteFunction", "EndRun")
 local getBoard = remote("RemoteFunction", "GetLeaderboard")
+local admin = remote("RemoteFunction", "Admin") -- menu F2, createur seulement
+local gifted = remote("RemoteEvent", "Gifted")
 local startRun = remote("RemoteEvent", "StartRun")
 local useBoard = remote("RemoteEvent", "UseBoard")
 local introSeen = remote("RemoteEvent", "IntroSeen")
@@ -745,7 +756,7 @@ local function newData()
     for _, power in Config.POWERS do
         levels[power.Id] = 0
     end
-    return { Coins = 0, BestTime = 0, Boards = Config.START_BOARDS, Levels = levels, Intro = false, Owned = { ninja = true }, Skin = "ninja" }
+    return { Coins = 0, BestTime = 0, Boards = Config.START_BOARDS, Levels = levels, Intro = false, Owned = { ninja = true }, Skin = "ninja", Gifts = {}, Received = { Coins = 0, Boards = 0 } }
 end
 
 -- anciens noms des bonus dans les sauvegardes
@@ -760,9 +771,15 @@ local function readSave(saved)
         data.Intro = saved.Intro == true
         for id, owned in if type(saved.Owned) == "table" then saved.Owned else {} do
             local item = Config.item(id)
-            if owned == true and item and not item.Creator then
+            if owned == true and item and not item.Creator and not item.Gift then
                 data.Owned[id] = true
             end
+        end
+        for id, on in if type(saved.Gifts) == "table" then saved.Gifts else {} do
+            data.Gifts[id] = on == true or nil
+        end
+        for name in data.Received do -- part des cadeaux deja versee
+            data.Received[name] = type(saved.Received) == "table" and tonumber(saved.Received[name]) or 0
         end
         for _, kind in { "Cape", "Skin" } do
             local _, found = Config.item(saved[kind])
@@ -795,16 +812,56 @@ local function giveCreatorItems(player, data)
     data.Creator = isCreator(player)
     if data.Creator then
         data.Owned.createur = true
+        data.Owned.cc = true -- pour la voir avant de l'offrir
         data.Cape = data.Cape or "createur"
     elseif data.Cape == "createur" then
         data.Cape = ""
     end
-    if data.Cape ~= "" and not data.Owned[data.Cape or ""] then
+    if data.Cape ~= "" and not Config.owns(data, data.Cape) then
         data.Cape = ""
     end
-    if not data.Owned[data.Skin] then
+    if not Config.owns(data, data.Skin) then
         data.Skin = "ninja"
     end
+end
+
+-- Cadeaux du createur, gardes a part pour pouvoir les donner a quelqu'un qui n'est pas connecte :
+-- { Items = { cc = true }, Coins = total donne, Boards = total donne }
+local function readGift(saved)
+    local gift = { Items = {}, Coins = 0, Boards = 0 }
+    if type(saved) == "table" then
+        for id, on in if type(saved.Items) == "table" then saved.Items else {} do
+            gift.Items[id] = (on == true and Config.item(id) ~= nil) or nil
+        end
+        gift.Coins, gift.Boards = tonumber(saved.Coins) or 0, tonumber(saved.Boards) or 0
+    end
+    return gift
+end
+
+-- Verse au joueur ce qu'il n'a pas encore recu ; renvoie la liste des nouveautes
+local function applyGift(player, profile, gift)
+    local data, news = profile.data, {}
+    for id in gift.Items do
+        if not data.Gifts[id] then
+            local item, kind = Config.item(id)
+            table.insert(news, item.Name)
+            if not data.Creator then
+                data[kind] = id -- mis tout de suite
+            end
+        end
+    end
+    data.Gifts = table.clone(gift.Items)
+    for name, word in { Coins = "pièces", Boards = "skates" } do
+        local more = gift[name] - data.Received[name]
+        if more > 0 then
+            data[name] += more
+            data.Received[name] = gift[name]
+            table.insert(news, "+" .. more .. " " .. word)
+        end
+    end
+    giveCreatorItems(player, data)
+    profile.dirty = true
+    return news
 end
 
 local saving = 0 -- sauvegardes en cours
@@ -898,6 +955,12 @@ local function onPlayer(player)
     -- si le chargement a echoue, on n'ecrase surtout pas l'ancienne sauvegarde
     local profile = { data = readSave(ok and saved or nil), canSave = ok, dirty = false }
     giveCreatorItems(player, profile.data)
+    if okStore and ok then
+        local found, gift = pcall(giftStore.GetAsync, giftStore, "u_" .. player.UserId)
+        if found then
+            applyGift(player, profile, readGift(gift))
+        end
+    end
     profiles[player] = profile
     refreshStats(player, profile)
 end
@@ -1012,7 +1075,7 @@ buy.OnServerInvoke = function(player, id)
         end
     elseif Config.item(id) then
         local item, kind = Config.item(id)
-        if not item.Creator and not data.Owned[id] and data.Coins >= item.Price then
+        if not item.Creator and not item.Gift and not Config.owns(data, id) and data.Coins >= item.Price then
             data.Coins -= item.Price
             data.Owned[id] = true
             data[kind] = id
@@ -1042,11 +1105,117 @@ equip.OnServerInvoke = function(player, id)
     end
     local data = profile.data
     local item, kind = Config.item(id)
-    if item and data.Owned[id] then
+    if item and Config.owns(data, id) then
         data[kind] = if kind == "Cape" and data.Cape == id then "" else id
         profile.dirty = true
     end
     return data
+end
+
+-- ===== Menu du createur (F2) =====
+local function deliver(player, gift)
+    local profile = profiles[player]
+    if profile then
+        local news = applyGift(player, profile, gift)
+        refreshStats(player, profile)
+        gifted:FireClient(player, profile.data, news)
+    end
+end
+
+-- Previent les autres serveurs du jeu : le joueur y est peut-etre
+task.spawn(pcall, function()
+    MessagingService:SubscribeAsync("CoinRunnerGifts", function(message)
+        local player = Players:GetPlayerByUserId(tonumber(message.Data) or 0)
+        if player and profiles[player] then
+            local ok, gift = pcall(giftStore.GetAsync, giftStore, "u_" .. player.UserId)
+            if ok then
+                deliver(player, readGift(gift))
+            end
+        end
+    end)
+end)
+
+local session = {} -- cadeaux sans sauvegarde (Studio)
+local function changeGift(userId, edit)
+    if not okStore then
+        session[userId] = session[userId] or readGift(nil)
+        edit(session[userId])
+        return true, session[userId]
+    end
+    local result
+    local ok, err = pcall(giftStore.UpdateAsync, giftStore, "u_" .. userId, function(old)
+        result = readGift(old)
+        edit(result)
+        return result
+    end)
+    if not ok then
+        warn("[CoinRunner] Cadeau rate : " .. tostring(err))
+    end
+    return ok, result
+end
+
+local adminActions = {
+    -- Cherche un pseudo : les joueurs de ce serveur, sinon tout Roblox (pseudo exact)
+    find = function(text)
+        text = if type(text) == "string" then text:sub(1, 30):gsub("[%s@]", "") else ""
+        local list = {}
+        for _, other in Players:GetPlayers() do
+            if text == "" or other.Name:lower():find(text:lower(), 1, true) or other.DisplayName:lower():find(text:lower(), 1, true) then
+                table.insert(list, { Id = other.UserId, Name = other.Name })
+            end
+        end
+        if #list == 0 and #text >= 3 then
+            local ok, id = pcall(Players.GetUserIdFromNameAsync, Players, text)
+            if ok and id then
+                table.insert(list, { Id = id, Name = text })
+            end
+        end
+        return list
+    end,
+    -- Ce qu'on a deja offert a ce joueur
+    read = function(_, userId)
+        if not okStore then
+            return session[userId] or readGift(nil)
+        end
+        local ok, gift = pcall(giftStore.GetAsync, giftStore, "u_" .. userId)
+        return ok and readGift(gift) or nil
+    end,
+    -- Offre ou reprend une cape ou un skin ; "Coins" et "Boards" ajoutent une quantite
+    give = function(_, userId, what, value)
+        local item = Config.item(what)
+        if not (item and not item.Creator) and what ~= "Coins" and what ~= "Boards" then
+            return nil
+        end
+        local ok, gift = changeGift(userId, function(gift)
+            if item then
+                gift.Items[what] = value == true or nil
+            elseif type(value) == "number" and value == value then
+                gift[what] += math.floor(math.clamp(value, 0, 100000))
+            end
+        end)
+        if not ok then
+            return nil
+        end
+        local target = Players:GetPlayerByUserId(userId)
+        if target and profiles[target] then
+            deliver(target, gift)
+        else
+            task.spawn(pcall, MessagingService.PublishAsync, MessagingService, "CoinRunnerGifts", userId)
+        end
+        return gift
+    end,
+}
+
+admin.OnServerInvoke = function(player, action, text, userId, ...)
+    local run = type(action) == "string" and adminActions[action]
+    -- le serveur verifie a chaque fois : un tricheur ne peut pas s'en servir
+    if not run or not profiles[player] or not isCreator(player) then
+        return nil
+    end
+    if action ~= "find" and (type(userId) ~= "number" or userId ~= math.floor(userId)) then
+        return nil
+    end
+    return run(text, userId, ...)
 end
 
 -- Classement mondial, relu au plus une fois par minute
@@ -1190,14 +1359,15 @@ end
 -- La tenue choisie, ou celle qu'on essaie dans la boutique
 local tried = {}
 local function dress()
-    runner:wear(tried.Skin or state.Skin or "ninja", tried.Cape or state.Cape or "")
+    local cape = tried.Cape or state.Cape or ""
+    runner:wear(tried.Skin or state.Skin or "ninja", cape)
+    runner:setTag(if cape == "cc" then "CC" elseif state.Creator then "Creator" else nil)
 end
 
 local function setState(data)
     if data then
         state = data
         hud:setState(state)
-        runner:setCreator(state.Creator == true)
         dress()
     end
 end
@@ -1295,6 +1465,22 @@ local function useBoard()
     end
 end
 
+-- Menu F2, seulement pour le createur (le serveur verifie aussi)
+local function closeAdmin()
+    if hud.screens.admin.Visible then
+        hud:show(if mode == "pause" or mode == "over" then mode else "menu")
+    end
+end
+
+local function toggleAdmin()
+    if hud.screens.admin.Visible then
+        closeAdmin()
+    elseif state.Creator and mode ~= "intro" and not (mode == "run" and sim.dead) then
+        pause()
+        hud:openAdmin()
+    end
+end
+
 local buying = false
 hud = Hud.new(player:WaitForChild("PlayerGui"), Config, {
     play = play,
@@ -1334,6 +1520,11 @@ hud = Hud.new(player:WaitForChild("PlayerGui"), Config, {
             runner.human.gust = 1
         end
     end,
+    closeAdmin = closeAdmin,
+    admin = function(...)
+        local ok, result = pcall(remotes.Admin.InvokeServer, remotes.Admin, ...)
+        return ok and result or nil
+    end,
     leaderboard = function()
         return remotes.GetLeaderboard:InvokeServer() or {}
     end,
@@ -1341,6 +1532,15 @@ hud = Hud.new(player:WaitForChild("PlayerGui"), Config, {
 hud:setState(state)
 hud:show("") -- rien avant de savoir s'il faut montrer le film
 local loading = true
+
+-- Un cadeau du createur vient d'arriver
+remotes.Gifted.OnClientEvent:Connect(function(data, news)
+    setState(data)
+    if #news > 0 then
+        playSound("power", 1.3)
+        hud:toast("🎁 Cadeau : " .. table.concat(news, ", "))
+    end
+end)
 
 -- ===== Commandes =====
 local function command(name)
@@ -1380,10 +1580,11 @@ UserInputService.InputBegan:Connect(function(input, processed)
         end
         return
     end
-    if processed then
+    if input.KeyCode == K.F2 and not loading then
+        toggleAdmin()
         return
     end
-    if loading then
+    if processed or loading or hud.screens.admin.Visible then
         return
     end
     if input.KeyCode == K.R or input.KeyCode == K.ButtonY then
@@ -1680,7 +1881,8 @@ local function stitch(mesh, first, rows, seg)
 end
 
 -- Volume arrondi passant par des anneaux { y, rx, rz, cx, cz }, de haut en bas
--- opts : seg, sub, square, folds (plis du tissu), color(t, angle, p), cf
+-- opts : seg, sub, square, folds (plis du tissu), crease(y) (force des plis marques),
+-- rib(y) (vrai sur un bord cotele), color(t, angle, p), cf
 local function loft(mesh, rings, opts)
     local seg, sub = opts.seg or 24, opts.sub or 5
     local cf = opts.cf or CFrame.new()
@@ -1730,12 +1932,23 @@ local function loft(mesh, rings, opts)
             if folds > 0 then
                 fold = math.noise(ca * 1.3 + seed, ring[1] * 5 + sa * 1.2, sa * 1.3) + 0.5 * math.noise(ca * 3, ring[1] * 11, sa * 3 + seed)
             end
-            local k = 1 + fold * folds
+            -- plis marques : de fins creux qui suivent le tissu, plus fort pres des articulations
+            local crease, rib = 0, 0
+            if opts.crease then
+                local n1 = math.noise(ca * 0.9 + seed, ring[1] * 4.2 + sa * 1.1 + ca * 0.7, sa * 0.9)
+                local n2 = math.noise(ca * 1.6, ring[1] * 7.5 - ca * 1.4, sa * 1.6 + seed)
+                crease = (math.max(0, 1 - math.abs(n1) * 6) ^ 2 + 0.6 * math.max(0, 1 - math.abs(n2) * 6) ^ 2) * opts.crease(ring[1])
+            end
+            if opts.rib and opts.rib(ring[1]) then
+                rib = if s % 4 < 2 then 1 else -1
+                crease, fold = 0, fold * 0.4
+            end
+            local k = 1 + fold * folds - crease * 0.05 + rib * 0.014
             local x = math.sign(ca) * math.abs(ca) ^ power * ring[2] * k + ring[4]
             local z = math.sign(sa) * math.abs(sa) ^ power * ring[3] * k + ring[5]
             local p = V(x, ring[1], z)
             table.insert(mesh.verts, cf * p)
-            table.insert(mesh.colors, shade(opts.color(t, a, p), 1 + fold * (if folds > 0 then 0.13 else 0)))
+            table.insert(mesh.colors, shade(opts.color(t, a, p), (1 + fold * (if folds > 0 then 0.16 else 0)) * (1 - 0.34 * math.min(1, crease)) * (1 + 0.24 * rib)))
         end
     end
     stitch(mesh, first, #list, seg)
@@ -1812,27 +2025,28 @@ end
 
 -- ===== Tete =====
 local function headPoint(d)
-    if cartoon then -- tete d'enfant : front haut, joues rondes, petit nez, petit menton
-        local x, y, z = d.X * 0.325, d.Y * 0.375, d.Z * 0.345
+    if cartoon then -- jeune : machoire nette, pommettes, nez bien dessine
+        local x, y, z = d.X * 0.31, d.Y * 0.385, d.Z * 0.345
         if y < 0 then
-            local t = -y / 0.375
-            x *= 1 + 0.06 * bump(t - 0.35, 0, 0.3, 1) - 0.24 * t ^ 3.2
-            z *= if z < 0 then 1 - 0.06 * t else 1 - 0.36 * t
+            local t = -y / 0.385
+            x *= 1 + 0.05 * bump(t - 0.35, 0, 0.35, 1) * smooth(0, 0.35, t) - 0.26 * t ^ 3.4
+            z *= if z < 0 then 1 - 0.05 * t ^ 1.6 else 1 - 0.38 * t ^ 1.6
         else
-            x *= 1 + 0.045 * math.sin(math.min(1, y / 0.375) * math.pi)
+            x *= 1 + 0.045 * math.sin(math.min(1, y / 0.385) * math.pi) ^ 2
         end
         if d.Z < 0 then
             local ax, push = math.abs(x), 0
-            push += 0.012 * bump(x, y - 0.17, 0.17, 0.09) -- front bombe
-            push -= 0.03 * bump(ax - 0.118, y + 0.012, 0.07, 0.05) -- orbites
-            push += 0.011 * math.exp(-(x / 0.034) ^ 2) * smooth(0.06, -0.08, y) * smooth(-0.14, -0.1, y) -- arete du nez
-            push += 0.04 * bump(x, y + 0.108, 0.036, 0.027) -- bout du nez, rond
-            push += 0.012 * bump(ax - 0.034, y + 0.116, 0.017, 0.016) -- narines
-            push += 0.028 * bump(ax - 0.17, y + 0.14, 0.08, 0.075) -- joues
-            push += 0.014 * bump(x, y + 0.19, 0.075, 0.03) -- bouche
-            push -= 0.01 * bump(ax - 0.088, y + 0.18, 0.016, 0.02) -- coins du sourire
-            push -= 0.01 * bump(x, y + 0.238, 0.05, 0.014)
-            push += 0.02 * bump(x, y + 0.295, 0.06, 0.04) -- menton
+            push += 0.01 * bump(x, y - 0.17, 0.17, 0.09) -- front
+            push += 0.01 * bump(ax - 0.1, y - 0.068, 0.07, 0.022) -- arcade
+            push -= 0.03 * bump(ax - 0.118, y + 0.012, 0.066, 0.046) -- orbites
+            push += 0.03 * math.exp(-(x / 0.027) ^ 2) * smooth(0.05, -0.09, y) * smooth(-0.145, -0.105, y) -- arete du nez
+            push += 0.036 * bump(x, y + 0.112, 0.034, 0.026) -- bout du nez
+            push += 0.016 * bump(ax - 0.036, y + 0.12, 0.016, 0.016) -- narines
+            push += 0.018 * bump(ax - 0.175, y + 0.085, 0.07, 0.05) -- pommettes
+            push += 0.018 * bump(x, y + 0.2, 0.08, 0.034) -- bouche
+            push -= 0.012 * bump(ax - 0.092, y + 0.195, 0.015, 0.02) -- coins du sourire
+            push -= 0.012 * bump(x, y + 0.25, 0.05, 0.014)
+            push += 0.026 * bump(x, y + 0.31, 0.075, 0.045) -- menton
             z -= push * smooth(0, 0.45, -d.Z)
         end
         return V(x, y, z)
@@ -1896,17 +2110,15 @@ local function buildHead(look)
         if cartoon then
             if d.Z < 0 then
                 local ax = math.abs(p.X)
-                color = color:Lerp(C(222, 112, 96), 0.34 * bump(ax - 0.17, p.Y + 0.1, 0.07, 0.055)) -- joues
-                color = color:Lerp(C(222, 112, 96), 0.25 * bump(p.X, p.Y + 0.11, 0.035, 0.03)) -- bout du nez
-                color = color:Lerp(C(150, 84, 66), 0.16 * bump(ax - 0.122, p.Y + 0.012, 0.09, 0.06)) -- creux des yeux
-                color = color:Lerp(C(96, 44, 36), 0.75 * bump(ax - 0.018, p.Y + 0.131, 0.01, 0.007)) -- narines
-                -- quelques taches de rousseur
-                local spot = math.noise(p.X * 42, p.Y * 42, 3)
-                color = color:Lerp(C(150, 90, 62), 0.3 * smooth(0.3, 0.45, spot) * bump(ax - 0.1, p.Y + 0.085, 0.09, 0.03))
+                color = color:Lerp(C(196, 78, 56), 0.2 * bump(ax - 0.17, p.Y + 0.09, 0.07, 0.05)) -- joues
+                color = color:Lerp(C(196, 78, 56), 0.16 * bump(p.X, p.Y + 0.115, 0.035, 0.03)) -- bout du nez
+                color = color:Lerp(shade(skin, 0.72), 0.3 * bump(ax - 0.122, p.Y + 0.012, 0.09, 0.06)) -- creux des yeux
+                color = color:Lerp(shade(skin, 0.35), 0.8 * bump(ax - 0.019, p.Y + 0.136, 0.011, 0.007)) -- narines
+                color = color:Lerp(shade(skin, 0.7), 0.35 * bump(p.X, p.Y + 0.245, 0.05, 0.012)) -- sous la levre
             end
             color = shade(color, 1 + 0.025 * math.noise(p.X * 9, p.Y * 9, p.Z * 9))
             if d.Z < 0 then -- la peau s'ouvre derriere les paupieres
-                local e = ((math.abs(p.X) - 0.122) / 0.086) ^ 2 + ((p.Y + 0.014) / 0.06) ^ 2
+                local e = ((math.abs(p.X) - 0.118) / 0.071) ^ 2 + ((p.Y + 0.01) / 0.047) ^ 2
                 p += V(0, 0, 0.06 * smooth(1, 0.55, e))
             end
             return p, color
@@ -1930,8 +2142,8 @@ local function buildHead(look)
     table.insert(head.blobs, { cf = CFrame.new(0, -0.19, -0.31), size = V(0.17, 0.06, 0.06), color = C(164, 92, 84) })
     for side = -1, 1, 2 do
         -- oreilles
-        loft(head, { { 0.085, 0.02, 0.04 }, { 0.03, 0.03, 0.06 }, { -0.04, 0.026, 0.045 }, { -0.085, 0.018, 0.022 } }, {
-            fixed = true, seg = 12, sub = 3, cf = CFrame.new(side * (if cartoon then 0.33 else 0.29), 0, 0.03) * CFrame.Angles(0.15, side * 0.35, 0),
+        loft(head, if cartoon then { { 0.09, 0.022, 0.035 }, { 0.06, 0.036, 0.062 }, { 0.01, 0.038, 0.06 }, { -0.045, 0.03, 0.042 }, { -0.09, 0.02, 0.022 } } else { { 0.085, 0.02, 0.04 }, { 0.03, 0.03, 0.06 }, { -0.04, 0.026, 0.045 }, { -0.085, 0.018, 0.022 } }, {
+            fixed = true, seg = 12, sub = 3, cf = CFrame.new(side * (if cartoon then 0.315 else 0.29), if cartoon then -0.03 else 0, 0.03) * CFrame.Angles(0.15, side * 0.35, 0),
             color = function(_, a)
                 return shade(skin:Lerp(C(190, 96, 80), 0.25), if math.cos(a) * side > 0.3 then 0.85 else 1)
             end,
@@ -1956,7 +2168,7 @@ local function buildHead(look)
     return head
 end
 
--- Visage d'enfant : vrais yeux avec paupieres et cils, sourcils (la bouche est sous le masque)
+-- Visage : vrais yeux avec paupieres et cils, sourcils nets (le reste est sous la cagoule)
 local function buildFace(look)
     local face = newMesh("Face", "head", Enum.Material.SmoothPlastic)
     local DARK = C(26, 17, 16)
@@ -1982,10 +2194,10 @@ local function buildFace(look)
     end
     -- point de la peau a la position x, y ; out : distance devant la peau
     local function skinAt(x, y, out)
-        local dx, dy, p = x / 0.325, y / 0.375, nil
+        local dx, dy, p = x / 0.31, y / 0.385, nil
         for _ = 1, 3 do
             p = headPoint(V(dx, dy, -math.sqrt(math.max(0.02, 1 - dx * dx - dy * dy))))
-            dx += (x - p.X) / 0.325
+            dx += (x - p.X) / 0.31
         end
         return V(x, y, p.Z - out)
     end
@@ -1998,10 +2210,10 @@ local function buildFace(look)
         end)
     end
 
-    local E = 1.36 -- grands yeux d'enfant
-    local R, EY = 0.066 * E, -0.014
+    local E = 1.2
+    local R, EY = 0.066 * E, -0.01
     for side = -1, 1, 2 do
-        local cx = side * 0.122
+        local cx = side * 0.118
         local center = V(cx, EY, skinAt(cx, EY, 0).Z + R - 0.02)
         -- globe : pupille, iris, cerne de l'iris, blanc
         local radii = { 0.0005, 0.0125, 0.0135, 0.025, 0.033, 0.0375, 0.039, 0.046, 0.056, 0.064 }
@@ -2024,115 +2236,67 @@ local function buildFace(look)
             grid(#steps, 21, false, function(r, c)
                 local u, k = c / 10 - 1, steps[r + 1]
                 local open = 1 - math.abs(u) ^ 2.3
-                local edge = (if up > 0 then math.min(0.039 * open, 0.026 + 0.008 * u * side) else -0.027 * open) * E + 0.011 * u * side
+                local edge = (if up > 0 then math.min(0.038 * open, 0.027 + 0.003 * u * side) else -0.027 * open) * E + 0.005 * u * side
                 local outer = up * ((0.053 * math.sqrt(math.max(0, 1 - (u * 0.93) ^ 2)) + 0.008) * E)
                 local s = math.max(0, k)
                 local x, y = u * 0.066 * E, edge + (outer - edge) * s
                 local shell = center.Z - math.sqrt(math.max(0.0006, (R + (if k < 0 then -0.002 else 0.006)) ^ 2 - x * x - y * y))
-                local skinZ = skinAt(cx + x, EY + y, 0.0025).Z
+                local skinZ = skinAt(cx + x, EY + y, if r == #steps - 1 or c == 0 or c == 20 then -0.003 else 0.0015).Z
                 local z = shell + (skinZ - shell) * smooth(0.35, 1, math.max(s, math.abs(u) ^ 4))
-                local base = look.skin:Lerp(C(150, 84, 66), 0.16 * bump(x, y, 0.09, 0.06)) -- comme la peau autour
+                local base = look.skin:Lerp(shade(look.skin, 0.72), 0.3 * bump(x, y, 0.09, 0.06)) -- comme la peau autour
                 local color = base
                 if up > 0 then
                     color = if r <= 2 then DARK elseif r == 5 then shade(base, 0.8) else base -- cils, pli
                 elseif r <= 1 then
-                    color = shade(look.skin:Lerp(C(190, 96, 84), 0.45), 0.8)
+                    color = shade(look.skin:Lerp(C(170, 76, 64), 0.4), 0.75)
                 end
                 return V(cx + x, EY + y, z), color
             end)
         end
         table.insert(face.blobs, { cf = CFrame.new(cx, EY, center.Z - R + 0.02), size = V(0.11, 0.06, 0.06), color = white })
         table.insert(face.blobs, { cf = CFrame.new(cx, EY, center.Z - R + 0.005), size = V(0.055, 0.055, 0.05), color = iris })
-        -- sourcil epais, plus bas vers le nez ; un trait rase d'un cote
-        local function brow(from, to)
-            stroke(11, look.hair, function(c)
-                local t = from + (to - from) * c
-                local ends = math.min(1, 0.3 + math.min(c, 1 - c) * 7)
-                return side * (0.045 + 0.15 * t), EY + 0.073 + 0.046 * math.min(1, t / 0.72) - 0.022 * math.max(0, t - 0.72) / 0.28, 0.0175 * (1 - 0.55 * t) * ends, 0.011
-            end)
-        end
-        if side > 0 then
-            brow(0, 0.6)
-            brow(0.7, 1)
-        else
-            brow(0, 1)
-        end
+        -- sourcil epais et net, qui s'affine vers la tempe
+        stroke(15, look.hair, function(c)
+            local ends = math.min(1, 0.45 + math.min(c, 1 - c) * 8)
+            return side * (0.046 + 0.145 * c), EY + 0.086 + 0.017 * math.sin(c * math.pi * 0.72), 0.0185 * (1 - 0.6 * c ^ 1.6) * ends, 0.01
+        end)
     end
     return face
 end
 
--- Masque en tissu noir : du haut du nez jusque sous le menton
-local function buildMask()
+-- Cagoule : tout le visage sauf une fente pour les yeux
+local function buildMask(look)
     local mask = newMesh("Mask", "head", Enum.Material.Fabric)
-    local rows, columns = 26, 61
-    for r = 0, rows - 1 do
-        for c = 0, columns - 1 do
-            local u = c / (columns - 1) * 2 - 1
-            local a = u * 1.75 -- jusque sous la capuche
-            local top = -0.055 - 0.055 * smooth(0.06, 0.3, math.abs(u)) + 0.05 * smooth(0.4, 0.85, math.abs(u))
-            local k = math.max(0, (r - 1) / (rows - 2))
-            local y = top + (-0.36 - top) * k
-            local flat = math.sqrt(math.max(0, 1 - (y / 0.375) ^ 2))
-            local d = V(math.sin(a) * flat, y / 0.375, -math.cos(a) * flat)
-            local p = headPoint(d)
-            -- le tissu est tendu sur le nez et fait deux plis sur les joues
-            local pleat = 0
-            for _, at in { 0.34, 0.62 } do
-                pleat += math.exp(-((k - at - 0.1 * math.abs(u)) / 0.035) ^ 2)
-            end
-            pleat *= smooth(0.08, 0.3, math.abs(u)) * smooth(1, 0.6, math.abs(u))
-            local out = if r == 0 then -0.006 else 0.02 + 0.007 * pleat + 0.007 * math.exp(-((k - 0.05) / 0.04) ^ 2)
-            local seam = math.exp(-(p.X / 0.007) ^ 2) * smooth(0.1, 0.3, k)
-            p += d * out + V(0, 0, -0.018 * bump(p.X, y + 0.16, 0.11, 0.07) + 0.004 * seam)
-            table.insert(mask.verts, p)
-            local light = if r <= 2 then 1.7 else 1 + 0.5 * pleat - 0.4 * seam
-            table.insert(mask.colors, shade(C(21, 21, 25), light))
-        end
-    end
-    for r = 0, rows - 2 do
-        for c = 0, columns - 2 do
-            local a = r * columns + c + 1
-            table.insert(mask.tris, { a, a + 1, a + columns + 1 })
-            table.insert(mask.tris, { a, a + columns + 1, a + columns })
-        end
-    end
-    table.insert(mask.blobs, { cf = CFrame.new(0, -0.2, -0.08), size = V(0.6, 0.34, 0.6), color = C(21, 21, 25) })
-    return mask
-end
-
-local function buildHair(look)
-    local hair = newMesh("Hair", "head", Enum.Material.Fabric)
-    sphereGrid(hair, 48, 72, function(d)
+    local color = look.mask
+    sphereGrid(mask, 84, 96, function(d)
         local p = headPoint(d)
-        local a = math.atan2(d.X, -d.Z) -- 0 = devant, pi = derriere
-        local back = math.abs(a) / math.pi
-        local line = if back < 0.42 then 0.175 - 0.012 * math.cos(a * 5) - 0.05 * smooth(0.2, 0.4, back) else 0.125 - 0.34 * smooth(0.42, 0.72, back)
-        if math.abs(back - 0.43) < 0.07 then
-            line -= 0.12 * (1 - math.abs(back - 0.43) / 0.07) -- pattes
-        end
-        local mask = smooth(line - 0.02, line + 0.035, p.Y)
-        local strand = math.noise(d.X * 16, d.Z * 5, d.Y * 3) + 0.6 * math.noise(d.X * 34, d.Z * 9, 4)
-        local volume = 0.035 + 0.075 * smooth(0.12, 0.36, p.Y) * (1 - 0.35 * back)
-        if look.hood then
-            volume *= 0.35 + 0.5 * smooth(0.3, 0.2, p.Y) * smooth(0.45, 0.2, back) -- aplatis sous la capuche
-            strand *= 0.6
-        end
-        -- sous la ligne des cheveux, la surface rentre dans la tete
-        return p * (0.8 + 0.2 * mask) + d * (mask * (volume + strand * 0.028)), shade(look.hair, 0.95 + strand * 0.55)
+        local y = p.Y - 0.006 - 0.02 * math.cos(p.X * 9) -- la fente descend un peu sur le nez
+        local wide, high = 0.262, if y > 0 then 0.098 else 0.09
+        local e = (p.X / wide) ^ 2 + (y / high) ^ 2
+        local front = smooth(0, 0.25, -d.Z)
+        local open = smooth(1.16, 0.74, e) * front
+        local rim = math.exp(-((e - 1.3) / 0.22) ^ 2) * front
+        -- plis en travers des joues et du front
+        local n = math.noise(p.X * 3 + 2, p.Y * 11 + math.abs(p.X) * 9, 5)
+        local crease = math.max(0, 1 - math.abs(n) * 5) ^ 2 * (1 - open)
+        local under = smooth(-0.13, -0.2, p.Y) * smooth(0, 0.5, -d.Z) -- le tissu est tendu sur la bouche
+        p = p:Lerp(V(p.X, p.Y, d.Z * 0.345 * (1 + 0.05 * p.Y / 0.385) - 0.028 * math.exp(-(p.X / 0.13) ^ 2)), 0.85 * under)
+        local out = p + d * (0.024 + 0.014 * rim - 0.012 * crease)
+        return out:Lerp(p * 0.78, open), shade(color, (1.05 - 0.32 * crease + 0.18 * rim) * (1 - 0.5 * open))
     end)
-    table.insert(hair.blobs, { cf = CFrame.new(0, 0.17, 0.03), size = V(0.66, 0.56, 0.74), color = look.hair })
-    table.insert(hair.blobs, { cf = CFrame.new(0, 0.02, 0.16), size = V(0.62, 0.58, 0.5), color = look.hair })
-    return hair
+    table.insert(mask.blobs, { cf = CFrame.new(0, -0.2, -0.06), size = V(0.66, 0.4, 0.66), color = color })
+    table.insert(mask.blobs, { cf = CFrame.new(0, 0.22, 0), size = V(0.68, 0.36, 0.74), color = color })
+    return mask
 end
 
 -- Surface de la capuche dans la direction d : ronde, avec une pointe derriere
 local PEAK = V(0, 0.5, 0.86).Unit
 local function hoodPoint(d)
     local fold = math.noise(d.X * 3, d.Y * 5, d.Z * 3 + 7) + 0.5 * math.noise(d.X * 8, d.Y * 9, d.Z * 8)
-    local out = V(d.X * (if cartoon then 0.44 else 0.395), d.Y * (if d.Y > 0 then 0.5 else 0.52), d.Z * (if d.Z < 0 then 0.4 else 0.47))
+    local out = V(d.X * (if cartoon then 0.385 else 0.395), d.Y * (if cartoon then (if d.Y > 0 then 0.455 else 0.5) elseif d.Y > 0 then 0.5 else 0.52), d.Z * (if d.Z < 0 then (if cartoon then 0.375 else 0.4) elseif cartoon then 0.415 else 0.47))
     out *= 1 + (if cartoon then 0.02 else 0.05) * fold
     if cartoon then
-        out += V(0, 0.03, 0.15) * math.max(0, d:Dot(PEAK)) ^ 3 -- la pointe
+        out += V(0, 0.02, 0.08) * math.max(0, d:Dot(PEAK)) ^ 3 -- la pointe
     end
     return out, fold
 end
@@ -2150,9 +2314,9 @@ local function buildHood(look)
         local out, fold = hoodPoint(d)
         -- couture au milieu : un creux entre deux bourrelets
         local seam = if cartoon then smooth(0.2, -0.2, -d.Z) * (math.exp(-((math.abs(d.X) - 0.13) / 0.05) ^ 2) - math.exp(-(d.X / 0.05) ^ 2)) else 0
-        out += d * 0.014 * seam
+        out += d * 0.008 * seam
         -- le haut retombe un peu vers l'arriere, le bord forme un ourlet
-        out += V(0, 0, (if cartoon then 0 else 0.05) * smooth(0.2, 1, d.Y)) + d * (if cartoon then 0.045 else 0.03) * rim
+        out += V(0, 0, (if cartoon then 0 else 0.05) * smooth(0.2, 1, d.Y)) + d * (if cartoon then 0.024 else 0.03) * rim
         local color = shade(look.top, (1 + (if cartoon then 0.07 else 0.14) * fold + 0.25 * seam) * (1 - 0.25 * math.exp(-((e - 1.75) / 0.12) ^ 2) * front))
         if look.accent then
             color = color:Lerp(look.accent, smooth(1.36, 1.26, e) * front) -- doublure de couleur
@@ -2168,37 +2332,6 @@ local function buildHood(look)
     return hood
 end
 
--- Casque audio porte par-dessus la capuche
-local function buildHeadphones(look)
-    local set = newMesh("Headphones", "head", Enum.Material.SmoothPlastic)
-    local first, rows, seg = #set.verts + 1, 25, 12
-    local wide = if cartoon then 0.49 else 0.44
-    local ring = look.ring or look.metal or C(210, 212, 218)
-    for i = 0, rows - 1 do
-        local a = math.pi * i / (rows - 1)
-        local out = V(math.cos(a), math.sin(a), 0)
-        for s = 0, seg - 1 do
-            local b = s / seg * TAU
-            local p = V(out.X * wide, out.Y * 0.56, 0.02) + out * (math.cos(b) * 0.032) + V(0, 0, math.sin(b) * 0.085)
-            table.insert(set.verts, p)
-            table.insert(set.colors, if math.abs(math.sin(b)) < 0.35 then look.accent else C(30, 31, 36))
-        end
-        if i % 3 == 0 then
-            table.insert(set.blobs, { cf = CFrame.new(out.X * 0.44, out.Y * 0.56, 0.02), size = V(0.16, 0.16, 0.16), color = C(30, 31, 36) })
-        end
-    end
-    stitch(set, first, rows, seg)
-    for side = -1, 1, 2 do
-        loft(set, { { 0.075, 0.14, 0.165 }, { 0.06, 0.18, 0.21 }, { 0.03, 0.2, 0.23 }, { -0.05, 0.2, 0.23 }, { -0.08, 0.16, 0.19 } }, {
-            fixed = true, seg = 28, sub = 4, cf = CFrame.new(side * wide, -0.01, 0.02) * CFrame.Angles(0, 0, -side * math.pi / 2), color = function(_, _, p)
-                local r = math.sqrt(p.X * p.X + p.Z * p.Z)
-                return if p.Y > 0.05 and r < 0.06 then ring elseif p.Y > 0.05 and r < 0.15 then C(24, 25, 29) elseif p.Y > 0.04 then ring else C(30, 31, 36)
-            end,
-        })
-    end
-    return set
-end
-
 -- ===== Corps =====
 -- look.scale = taille, girth = corpulence, young = visage jeune, hood = capuche
 -- look : skin, hair, top, topDark, pants, shoe, sole, vest (facultatif)
@@ -2208,7 +2341,7 @@ function Body.build(look)
     local pieces = {}
     local function add(mesh)
         computeNormals(mesh)
-        if look.paint and mesh.material == M.Fabric and mesh.name ~= "Hair" and mesh.name ~= "Mask" then
+        if look.paint and mesh.material == M.Fabric and mesh.name ~= "Mask" then
             for i, color in mesh.colors do
                 mesh.colors[i] = look.paint(mesh.verts[i], color, mesh.name)
             end
@@ -2216,11 +2349,22 @@ function Body.build(look)
                 b.color = look.paint(b.cf.Position, b.color, mesh.name)
             end
         end
-        mesh.material = if mesh.name == "Mask" then mesh.material else look.material or mesh.material
+        mesh.material = look.material or mesh.material
         table.insert(pieces, mesh)
         return mesh
     end
 
+    -- force des plis : au repos, et autour d'une articulation
+    local function near(...)
+        local spots = { ... }
+        return function(y)
+            local k = 0.35
+            for _, spot in spots do
+                k += math.exp(-((y - spot) / 0.24) ^ 2)
+            end
+            return math.min(1, k)
+        end
+    end
     local function denim(side)
         return function(t, a)
             -- usure devant, couture sur le cote
@@ -2237,8 +2381,11 @@ function Body.build(look)
             local band = math.abs(p.Y - 0.5) < 0.07 or math.abs(p.Y - 0.85) < 0.07
             return if band then C(206, 210, 214) else look.vest
         end
-        local color = if p.Y < -0.13 then look.topDark else look.top
-        if look.accent then
+        if look.trim and p.Y < -0.33 then
+            return look.trim
+        end
+        local color = if p.Y < -0.13 and not cartoon then look.topDark else look.top
+        if look.accent and not look.plain then
             -- empiecement fonce aux epaules, lisere de couleur
             if p.Y > 1.3 then
                 return look.yoke
@@ -2246,18 +2393,18 @@ function Body.build(look)
                 return look.accent
             end
         end
-        if math.abs(p.X) < 0.022 and math.sin(a) < 0 then
+        if not cartoon and math.abs(p.X) < 0.022 and math.sin(a) < 0 then
             color = look.topDark -- fermeture eclair
         end
         -- poche kangourou
-        if not look.vest and math.sin(a) < -0.3 and p.Y > 0.1 and p.Y < 0.5 and math.abs(math.abs(p.X) - (0.42 - p.Y * 0.3)) < 0.025 then
+        if not cartoon and not look.vest and math.sin(a) < -0.3 and p.Y > 0.1 and p.Y < 0.5 and math.abs(math.abs(p.X) - (0.42 - p.Y * 0.3)) < 0.025 then
             color = shade(color, 0.7)
         end
         return color
     end
 
     local pelvis = newMesh("Pelvis", "root", M.Fabric)
-    loft(pelvis, { { 0.3, 0.4, 0.27 }, { 0.1, 0.48, 0.33, 0, 0.02 }, { -0.14, 0.55, 0.37, 0, 0.04 }, { -0.34, 0.42, 0.3, 0, 0.02 } }, { folds = 0.03, color = denim() })
+    loft(pelvis, { { 0.3, 0.4, 0.27 }, { 0.1, 0.48, 0.33, 0, 0.02 }, { -0.14, 0.55, 0.37, 0, 0.04 }, { -0.34, 0.42, 0.3, 0, 0.02 } }, { seg = 40, folds = 0.03, crease = near(-0.2), color = denim() })
     add(pelvis)
 
     local chest = newMesh("Chest", "spine", M.Fabric)
@@ -2265,25 +2412,76 @@ function Body.build(look)
         { 1.63, 0.2, 0.2, 0, 0.03 }, { 1.53, 0.4, 0.26, 0, 0.03 }, { 1.4, 0.58, 0.31, 0, 0.02 }, { 1.1, 0.635, 0.38 },
         { 0.75, 0.6, 0.385, 0, -0.01 }, { 0.35, 0.56, 0.37, 0, -0.01 }, { 0, 0.595, 0.415 }, { -0.14, 0.58, 0.41, 0, 0.01 }, { -0.3, 0.57, 0.405, 0, 0.02 },
     }
-    loft(chest, torso, { seg = if cartoon then 84 elseif look.accent then 64 else 48, sub = if cartoon then 13 else 9, square = 0.86, folds = 0.03, wide = look.topWide, color = top })
+    if cartoon then
+        torso = {
+            { 1.6, 0.24, 0.24, 0, 0.03 }, { 1.48, 0.42, 0.33, 0, 0.03 }, { 1.28, 0.53, 0.395, 0, 0.02 }, { 0.95, 0.56, 0.425 }, { 0.55, 0.57, 0.44 },
+            { 0.15, 0.6, 0.465 }, { -0.12, 0.63, 0.49 }, { -0.28, 0.605, 0.47 }, { -0.35, 0.57, 0.455, 0, 0.01 }, { -0.52, 0.6, 0.475, 0, 0.02 },
+        }
+    end
+    loft(chest, torso, { seg = if cartoon then 76 else 48, sub = if cartoon then 10 else 9, square = if cartoon then 0.92 else 0.86, folds = 0.035, crease = near(0.1, 1.25), rib = function(y)
+        return y < (if cartoon then -0.34 else -0.1)
+    end, wide = look.topWide, color = top })
     if not look.vest then
-        -- col de la capuche, cordons
-        loft(chest, { { 0.32, 0.1, 0.1 }, { 0.15, 0.15, 0.14, 0, 0.02 }, { -0.15, 0.15, 0.14, 0, 0.02 }, { -0.32, 0.1, 0.1 } }, {
-            folds = 0.12, cf = CFrame.new(0, 1.5, 0.27) * CFrame.Angles(0, 0, math.pi / 2), color = function()
-                return shade(look.top, 0.92)
+        -- col epais de la capuche, en deux bourrelets
+        loft(chest, { { 1.84, 0.5, 0.48, 0, 0.02 }, { 1.78, 0.575, 0.55, 0, 0.02 }, { 1.68, 0.6, 0.575, 0, 0.01 }, { 1.6, 0.575, 0.555, 0, 0.01 }, { 1.54, 0.61, 0.59 }, { 1.4, 0.645, 0.62 }, { 1.26, 0.635, 0.615 }, { 1.2, 0.56, 0.55 } }, {
+            fixed = true, seg = 64, sub = 4, folds = 0.03, crease = function()
+                return 0.9
+            end, color = function()
+                return look.top
             end,
         })
-        for side = -1, 1, 2 do
-            loft(chest, { { 0.3, 0.1, 0.1, side * 0.01 }, { 0, 0.13, 0.11 }, { -0.25, 0.06, 0.07 } }, {
-                folds = 0.08, cf = CFrame.new(side * 0.25, 1.55, 0.02) * CFrame.Angles(math.pi / 2, 0, 0), color = function()
-                    return shade(look.top, 0.92)
-                end,
-            })
-            loft(chest, { { 0.18, 0.012, 0.012 }, { -0.18, 0.012, 0.012 } }, {
-                seg = 6, sub = 2, cf = CFrame.new(side * 0.1, 1.2, -0.4), color = function()
-                    return look.cord or C(214, 210, 202)
-                end,
-            })
+        -- avant du sweat a la position x, y
+        local function belly(x, y, out)
+            for i = 1, #torso - 1 do
+                local a, b = torso[i], torso[i + 1]
+                if y <= a[1] and y >= b[1] then
+                    local k, wide = (a[1] - y) / (a[1] - b[1]), girth * (look.topWide or 1)
+                    local rx, rz = (a[2] + (b[2] - a[2]) * k) * wide, (a[3] + (b[3] - a[3]) * k) * wide
+                    return V(x, y, -rz * (1 - math.min(0.99, math.abs(x) / rx) ^ 2.17) ^ 0.46 - out)
+                end
+            end
+            return V(x, y, -0.6 - out)
+        end
+        -- poche kangourou : un morceau de tissu pose devant, lisere aux deux ouvertures
+        local LOW, HIGH = -0.14, 0.42
+        local function side(v)
+            return 0.55 - 0.23 * smooth(0.12, 1, v)
+        end
+        local first, rows, columns = #chest.verts + 1, 12, 33
+        for row = 0, rows - 1 do
+            for c = 0, columns - 1 do
+                local u, v = c / (columns - 1) * 2 - 1, row / (rows - 1)
+                local rim = math.min(1 - math.abs(u), v * 1.2 + 0.02, (1 - v) * 0.9)
+                local p = belly(u * side(v), LOW + (HIGH - LOW) * v, -0.03 + 0.085 * smooth(0, 0.07, rim) + 0.015 * smooth(0.05, 0.5, rim))
+                table.insert(chest.verts, p)
+                table.insert(chest.colors, shade(look.top, if rim < 0.03 then 0.55 elseif rim < 0.09 then 0.86 else 1.02 + 0.1 * math.noise(u * 3, v * 4, 2)))
+            end
+        end
+        for row = 0, rows - 2 do
+            for c = 0, columns - 2 do
+                local a = first + row * columns + c
+                table.insert(chest.tris, { a, a + columns + 1, a + 1 })
+                table.insert(chest.tris, { a, a + columns, a + columns + 1 })
+            end
+        end
+        for k = -1, 1, 2 do
+            local function rod(a, b, thick, color, tip)
+                local long = (a - b).Magnitude / 2
+                local up = (a - b).Unit
+                local right = up:Cross(Vector3.zAxis).Unit
+                loft(chest, if tip then { { long, thick, thick }, { -long * 0.8, thick, thick }, { -long * 0.82, thick * 1.35, thick * 1.35 }, { -long, thick * 1.3, thick * 1.3 } } else { { long, thick, thick }, { -long, thick, thick } }, {
+                    fixed = true, seg = 8, sub = 3, cf = CFrame.fromMatrix((a + b) / 2, right, up), color = function()
+                        return color
+                    end,
+                })
+            end
+            local function opening(v)
+                return belly(k * side(v) * 0.985, LOW + (HIGH - LOW) * v, 0.05)
+            end
+            rod(opening(0.9), opening(0.22), 0.02, look.piping or look.accent)
+            -- cordons : sortent du col et pendent devant
+            rod(V(k * 0.16, 1.46, -0.655), V(k * 0.14, 1.2, -0.665), 0.03, look.cord)
+            rod(V(k * 0.14, 1.22, -0.665), V(k * 0.12, 0.74, -0.655), 0.03, look.cord, true)
         end
     end
     add(chest)
@@ -2296,15 +2494,11 @@ function Body.build(look)
     add(buildHead(look))
     if cartoon then
         add(buildFace(look))
-        add(buildMask())
     end
     if not look.cap then
-        add(buildHair(look))
+        add(buildMask(look))
         if look.hood then
             add(buildHood(look))
-        end
-        if look.accent then
-            add(buildHeadphones(look))
         end
     else
         local cap = newMesh("Cap", "head", M.Fabric)
@@ -2322,21 +2516,30 @@ function Body.build(look)
         local function stripe(a)
             -- deux bandes le long de la manche
             local out = math.cos(a) * side
-            return look.accent and out > 0.8 and out < 0.97
+            return look.accent and not look.plain and out > 0.8 and out < 0.97
         end
-        local function sleeve(t, a)
+        local function sleeve(t, a, p)
+            if look.trim and p.Y < -0.755 then
+                return look.trim
+            end
             if t < 0.88 and stripe(a) then
                 return look.accent
             end
-            return if t > 0.9 then look.topDark else look.top
+            return if t > 0.9 and not cartoon then look.topDark else look.top
         end
+        local puffy = cartoon -- manches amples
         local upper = newMesh("UpperArm" .. tag, "arm" .. tag, M.Fabric)
-        loft(upper, { { 0.16, 0.13, 0.17, -side * 0.1 }, { 0.02, 0.215, 0.23, -side * 0.03 }, { -0.14, 0.225, 0.24 }, { -0.4, 0.205, 0.225 }, { -0.75, 0.18, 0.19 }, { -1, 0.17, 0.18 } }, { folds = 0.055, sub = 7, seg = 40, wide = look.topWide, color = function(_, a)
+        loft(upper, if puffy then { { 0.17, 0.1, 0.14, -side * 0.17 }, { 0.04, 0.2, 0.225, -side * 0.07 }, { -0.14, 0.245, 0.26 }, { -0.4, 0.24, 0.255 }, { -0.75, 0.235, 0.245 }, { -1, 0.225, 0.235 } } else { { 0.16, 0.13, 0.17, -side * 0.1 }, { 0.02, 0.215, 0.23, -side * 0.03 }, { -0.14, 0.225, 0.24 }, { -0.4, 0.205, 0.225 }, { -0.75, 0.18, 0.19 }, { -1, 0.17, 0.18 } }, { folds = 0.055, crease = near(-0.1, -0.95), sub = 9, seg = 48, wide = look.topWide, color = function(t, a)
+            if math.abs(t - 0.2) < 0.012 then
+                return shade(look.top, 0.55) -- couture d'epaule
+            end
             return if stripe(a) then look.accent else look.top
         end })
         add(upper)
         local fore = newMesh("ForeArm" .. tag, "fore" .. tag, M.Fabric)
-        loft(fore, { { 0.06, 0.17, 0.18 }, { -0.2, 0.18, 0.185 }, { -0.5, 0.165, 0.17 }, { -0.74, 0.155, 0.16 }, { -0.81, 0.11, 0.115 }, { -0.9, 0.105, 0.11 } }, { folds = 0.055, sub = 7, seg = 40, wide = look.topWide, color = sleeve })
+        loft(fore, if puffy then { { 0.08, 0.215, 0.225 }, { -0.2, 0.24, 0.25 }, { -0.5, 0.245, 0.25 }, { -0.68, 0.235, 0.24 }, { -0.75, 0.18, 0.185 }, { -0.77, 0.14, 0.15 }, { -0.9, 0.135, 0.145 } } else { { 0.06, 0.17, 0.18 }, { -0.2, 0.18, 0.185 }, { -0.5, 0.165, 0.17 }, { -0.74, 0.155, 0.16 }, { -0.81, 0.11, 0.115 }, { -0.9, 0.105, 0.11 } }, { folds = 0.055, crease = near(0, -0.68), rib = function(y)
+            return y < -0.78
+        end, sub = 9, seg = 48, wide = look.topWide, color = sleeve })
         add(fore)
 
         -- main a demi fermee : paume, 4 doigts, pouce
@@ -2367,17 +2570,12 @@ function Body.build(look)
         add(hand)
 
         local thigh = newMesh("Thigh" .. tag, "thigh" .. tag, M.Fabric)
-        loft(thigh, { { 0.14, 0.24, 0.28, 0, 0.02 }, { -0.1, 0.3, 0.345, 0, 0.02 }, { -0.5, 0.27, 0.3 }, { -1, 0.215, 0.235 }, { -1.38, 0.2, 0.215 } }, { folds = 0.045, sub = 8, wide = look.pantsWide, color = denim(side) })
-        if look.cargo then -- poche cargo et son rabat
-            loft(thigh, { { 0.2, 0.06, 0.15 }, { 0.17, 0.085, 0.19 }, { -0.17, 0.085, 0.19 }, { -0.21, 0.06, 0.16 } }, {
-                sub = 3, square = 0.6, folds = 0.03, cf = CFrame.new(side * 0.265 * (look.pantsWide or 1) * girth, -0.72, 0), color = function(_, _, p)
-                    return shade(look.pants, if p.Y > 0.07 then 0.72 elseif p.Y > 0.04 then 0.5 else 0.88)
-                end,
-            })
-        end
+        loft(thigh, if cartoon then { { 0.14, 0.22, 0.25, 0, 0.02 }, { -0.12, 0.265, 0.315, 0, 0.02 }, { -0.5, 0.305, 0.345 }, { -1, 0.28, 0.305 }, { -1.38, 0.26, 0.28 } } else { { 0.14, 0.24, 0.28, 0, 0.02 }, { -0.1, 0.3, 0.345, 0, 0.02 }, { -0.5, 0.27, 0.3 }, { -1, 0.215, 0.235 }, { -1.38, 0.2, 0.215 } }, { folds = 0.045, crease = near(0, -1.3), sub = 10, seg = 44, wide = look.pantsWide, color = denim(side) })
         add(thigh)
         local shin = newMesh("Shin" .. tag, "shin" .. tag, M.Fabric)
-        loft(shin, { { 0.08, 0.185, 0.195, 0, -0.01 }, { -0.35, 0.205, 0.235, 0, 0.05 }, { -0.8, 0.17, 0.185, 0, 0.03 }, { -1.02, 0.17, 0.185, 0, 0.01 }, { -1.12, 0.125, 0.14 }, { -1.22, 0.12, 0.135 } }, { folds = 0.06, sub = 8, wide = look.pantsWide, color = denim(side) })
+        loft(shin, if cartoon then { { 0.1, 0.24, 0.26, 0, -0.01 }, { -0.3, 0.275, 0.3, 0, 0.03 }, { -0.7, 0.265, 0.285, 0, 0.02 }, { -0.9, 0.28, 0.3, 0, 0.01 }, { -1.02, 0.27, 0.29 }, { -1.14, 0.29, 0.31, 0, -0.01 }, { -1.2, 0.25, 0.27 } } else { { 0.08, 0.185, 0.195, 0, -0.01 }, { -0.35, 0.205, 0.235, 0, 0.05 }, { -0.8, 0.17, 0.185, 0, 0.03 }, { -1.02, 0.17, 0.185, 0, 0.01 }, { -1.12, 0.125, 0.14 }, { -1.22, 0.12, 0.135 } }, { folds = 0.06, crease = near(0, -0.95), rib = function(y)
+            return not cartoon and y < -1.08
+        end, sub = 9, seg = 44, wide = look.pantsWide, color = denim(side) })
         add(shin)
 
         -- basket : tige, languette, semelle
@@ -2386,11 +2584,11 @@ function Body.build(look)
         loft(foot, { { 0.27, 0.12, 0.11, 0, 0.03 }, { 0.14, 0.15, 0.17, 0, 0 }, { -0.1, 0.16, 0.15, 0, 0.04 }, { -0.35, 0.175, 0.1, 0, 0.09 }, { -0.6, 0.13, 0.07, 0, 0.11 } }, {
             seg = 24, cf = CFrame.new(0, -0.1, 0) * lie, color = function(t, a)
                 local lace = math.abs(t - 0.5) < 0.16 and math.abs(math.cos(a)) < 0.4 and math.sin(a) < 0 and math.floor(t * 40) % 2 == 0
-                return if lace then look.sole elseif look.accent and (math.abs(math.cos(a)) > 0.6 and math.abs(t - 0.45 - math.cos(a) * 0.02) < 0.08 or t < 0.2) then look.accent else look.shoe
+                return if lace then look.sole elseif look.accent and not look.plain and (math.abs(math.cos(a)) > 0.6 and math.abs(t - 0.45 - math.cos(a) * 0.02) < 0.08 or t < 0.2) then look.accent else look.shoe
             end,
         })
-        loft(foot, { { 0.3, 0.13, 0.04 }, { 0.1, 0.16, 0.05 }, { -0.35, 0.19, 0.045 }, { -0.64, 0.13, 0.035, 0, -0.02 } }, { seg = 20, square = 0.8, cf = CFrame.new(0, -0.265, 0) * lie, color = function()
-            return look.sole
+        loft(foot, if cartoon then { { 0.31, 0.14, 0.06 }, { 0.1, 0.175, 0.072 }, { -0.35, 0.205, 0.07 }, { -0.66, 0.14, 0.055, 0, -0.015 } } else { { 0.3, 0.13, 0.04 }, { 0.1, 0.16, 0.05 }, { -0.35, 0.19, 0.045 }, { -0.64, 0.13, 0.035, 0, -0.02 } }, { seg = 32, sub = 8, square = 0.8, cf = CFrame.new(0, if cartoon then -0.243 else -0.265, 0) * lie, color = function(t, a)
+            return if cartoon and math.sin(a) > 0.1 and math.floor(t * 26) % 2 == 0 then shade(look.sole, 0.55) else look.sole
         end })
         loft(foot, { { 0.1, 0.13, 0.14 }, { -0.12, 0.14, 0.16 } }, { seg = 16, sub = 2, color = function()
             return shade(look.shoe, 0.7)
@@ -2766,6 +2964,7 @@ function Hud.new(playerGui, config, actions)
     self:buildOver()
     self:buildPause()
     self:buildIntro()
+    self:buildAdmin()
 
     local function resize()
         local size = self.gui.AbsoluteSize
@@ -2869,8 +3068,8 @@ function Hud:buildRun()
         bar(power.Id, power.Icon, power.Base)
     end
 
-    self.toast, self.toastPop = self:scaled(frame(root, UDim2.fromOffset(540, 60), UDim2.fromScale(0.5, 0.26), Vector2.new(0.5, 0.5)))
-    self.toastText = label(self.toast, "", 42, UDim2.fromScale(1, 1), UDim2.new(), YELLOW)
+    self.toastLabel, self.toastPop = self:scaled(frame(root, UDim2.fromOffset(540, 60), UDim2.fromScale(0.5, 0.26), Vector2.new(0.5, 0.5)))
+    self.toastText = label(self.toastLabel, "", 42, UDim2.fromScale(1, 1), UDim2.new(), YELLOW)
     self.toastText.Rotation = -3
     self.toastLeft = 0
 end
@@ -2901,7 +3100,7 @@ function Hud:updateRun(dt, sim)
         bar.fill.Size = UDim2.fromScale(math.clamp(left / total, 0, 1), 1)
     end
     self.toastLeft -= dt
-    self.toast.Visible = self.toastLeft > 0
+    self.toastLabel.Visible = self.toastLeft > 0
 end
 
 -- ===== Menus =====
@@ -2928,6 +3127,26 @@ function Hud:buildMenu()
         self:loadBoard()
     end)
     self.popups.menu = titlePop
+end
+
+-- Carte d'un accessoire : couleur de rarete, image de l'objet, nom et prix
+function Hud:itemCard(shelf, item, onClick)
+    local rare, color = self.cfg.rarity(item)
+    local hit = make("TextButton", { Text = item.Name, TextTransparency = 1, Size = UDim2.fromOffset(142, 166), BackgroundTransparency = 1, AutoButtonColor = false }, shelf)
+    local box = card(hit, UDim2.fromScale(1, 1), UDim2.new(), nil, Color3.fromHex(color), 16, 4)
+    gradient(box, WHITE, C(110, 96, 140))
+    local glow = frame(box, UDim2.fromOffset(104, 104), UDim2.fromOffset(19, 18), nil, WHITE, 52)
+    glow.BackgroundTransparency = 0.72
+    local swatch = card(box, UDim2.fromOffset(70, 70), UDim2.fromOffset(36, 34), nil, WHITE, 18, 3)
+    gradient(swatch, Color3.fromHex(item.Colors[1]), Color3.fromHex(item.Colors[2]), 45)
+    local picture = make("ImageLabel", { Size = UDim2.fromOffset(132, 144), Position = UDim2.fromOffset(5, 2), BackgroundTransparency = 1, Visible = false }, box)
+    label(box, rare, 14, UDim2.fromOffset(100, 18), UDim2.fromOffset(8, 4), WHITE, Enum.TextXAlignment.Left)
+    local base = frame(box, UDim2.fromOffset(142, 48), UDim2.fromOffset(0, 118), nil, BLACK, 16)
+    base.BackgroundTransparency = 0.25
+    label(base, item.Name, 18, UDim2.fromOffset(142, 22), UDim2.fromOffset(0, 3))
+    local note = label(base, "", 17, UDim2.fromOffset(142, 20), UDim2.fromOffset(0, 24), YELLOW)
+    hit.Activated:Connect(onClick)
+    return { hit = hit, edge = box:FindFirstChildWhichIsA("UIStroke"), note = note, picture = picture, swatch = swatch }
 end
 
 -- Trois onglets : bonus, capes, skins. Une cape ou un skin s'essaie avant d'acheter.
@@ -2976,33 +3195,18 @@ function Hud:buildShop()
         }, page)
         self.shelves[kind] = shelf
         for _, item in list do
-            -- carte : couleur de rarete, image de l'objet, nom et prix
-            local rare, color = self.cfg.rarity(item)
-            local hit = make("TextButton", { Text = item.Name, TextTransparency = 1, Size = UDim2.fromOffset(142, 166), BackgroundTransparency = 1, AutoButtonColor = false }, shelf)
-            local box = card(hit, UDim2.fromScale(1, 1), UDim2.new(), nil, Color3.fromHex(color), 16, 4)
-            gradient(box, WHITE, C(110, 96, 140))
-            local glow = frame(box, UDim2.fromOffset(104, 104), UDim2.fromOffset(19, 18), nil, WHITE, 52)
-            glow.BackgroundTransparency = 0.72
-            local swatch = card(box, UDim2.fromOffset(70, 70), UDim2.fromOffset(36, 34), nil, WHITE, 18, 3)
-            gradient(swatch, Color3.fromHex(item.Colors[1]), Color3.fromHex(item.Colors[2]), 45)
-            local picture = make("ImageLabel", { Size = UDim2.fromOffset(132, 144), Position = UDim2.fromOffset(5, 2), BackgroundTransparency = 1, Visible = false }, box)
-            label(box, rare, 14, UDim2.fromOffset(100, 18), UDim2.fromOffset(8, 4), WHITE, Enum.TextXAlignment.Left)
-            local base = frame(box, UDim2.fromOffset(142, 48), UDim2.fromOffset(0, 118), nil, BLACK, 16)
-            base.BackgroundTransparency = 0.25
-            label(base, item.Name, 18, UDim2.fromOffset(142, 22), UDim2.fromOffset(0, 3))
-            local note = label(base, "", 17, UDim2.fromOffset(142, 20), UDim2.fromOffset(0, 24), YELLOW)
-            hit.Activated:Connect(function()
+            local view = self:itemCard(shelf, item, function()
                 self.picked[kind] = item.Id
                 self:drawItems()
                 self.actions.try(kind, item.Id)
             end)
-            self.itemCards[item.Id] = { hit = hit, edge = box:FindFirstChildWhichIsA("UIStroke"), note = note, picture = picture, swatch = swatch }
+            self.itemCards[item.Id] = view
         end
         self.itemButton[kind] = button(page, "", 27, UDim2.fromOffset(460, 62), UDim2.fromOffset(0, 290), GREEN, function()
             local id, data = self.picked[kind], self.data
             if not id then
                 return
-            elseif not data.Owned[id] then
+            elseif not self.cfg.owns(data, id) then
                 self.actions.buy(id)
             elseif kind == "Cape" or data.Skin ~= id then
                 self.actions.equip(id)
@@ -3052,12 +3256,12 @@ function Hud:drawItems()
         local place = 0
         for _, item in list do
             local view = self.itemCards[item.Id]
-            view.hit.Visible = not item.Creator or data.Creator == true
+            view.hit.Visible = if item.Gift then self.cfg.owns(data, item.Id) else not item.Creator or data.Creator == true
             if view.hit.Visible then
                 view.hit.Position = UDim2.fromOffset(6 + place % 3 * 154, 6 + place // 3 * 178)
                 place += 1
             end
-            view.note.Text = if data[kind] == item.Id then "Sur toi" elseif data.Owned[item.Id] then "À toi" else Hud.format(item.Price)
+            view.note.Text = if data[kind] == item.Id then "Sur toi" elseif self.cfg.owns(data, item.Id) then "À toi" else Hud.format(item.Price)
             local on = self.picked[kind] == item.Id
             view.edge.Color, view.edge.Thickness = if on then YELLOW else BLACK, if on then 6 else 4
             if self.tab == kind and view.hit.Visible then
@@ -3070,7 +3274,7 @@ function Hud:drawItems()
         if not item then
             b.setText("Choisis une " .. (if kind == "Cape" then "cape" else "tenue"))
             b.paint(GREY)
-        elseif not data.Owned[id] then
+        elseif not self.cfg.owns(data, id) then
             b.setText("Acheter : " .. Hud.format(item.Price))
             b.paint(if data.Coins >= item.Price then GREEN else GREY)
         elseif data[kind] ~= id then
@@ -3081,6 +3285,153 @@ function Hud:drawItems()
             b.paint(if kind == "Cape" then RED else YELLOW)
         end
     end
+end
+
+-- Menu F2 du createur : chercher un pseudo, puis offrir ou reprendre ce qu'on veut
+function Hud:buildAdmin()
+    local f = self:panel("admin", "Menu Creator", 552, GREEN)
+    local box = card(f, UDim2.fromOffset(314, 46), UDim2.fromOffset(20, 50), nil, WHITE, 14, 4)
+    self.adminInput = make("TextBox", {
+        Text = "", PlaceholderText = "Pseudo du joueur", TextSize = 23, Font = TEXT, TextColor3 = BLACK, ClearTextOnFocus = false,
+        Size = UDim2.new(1, -24, 1, 0), Position = UDim2.fromOffset(12, 0), BackgroundTransparency = 1, TextXAlignment = Enum.TextXAlignment.Left,
+    }, box)
+    self.adminInput.FocusLost:Connect(function(enter)
+        if enter then
+            self:adminFind()
+        end
+    end)
+    button(f, "Chercher", 23, UDim2.fromOffset(134, 52), UDim2.fromOffset(346, 48), BLUE, function()
+        self:adminFind()
+    end)
+    self.adminNames = {}
+    for i = 1, 3 do
+        self.adminNames[i] = button(f, "", 19, UDim2.fromOffset(146, 46), UDim2.fromOffset(20 + (i - 1) * 157, 112), GREY, function()
+            self:adminPick(self.adminFound[i])
+        end)
+        self.adminNames[i].text.TextTruncate = Enum.TextTruncate.AtEnd
+    end
+    self.adminNote = label(f, "", 19, UDim2.fromOffset(460, 24), UDim2.fromOffset(20, 166), YELLOW)
+    local shelf = make("ScrollingFrame", {
+        Size = UDim2.fromOffset(470, 244), Position = UDim2.fromOffset(15, 196), BackgroundTransparency = 1, BorderSizePixel = 0,
+        ScrollBarThickness = 6, ScrollBarImageColor3 = YELLOW, ScrollingDirection = Enum.ScrollingDirection.Y, CanvasSize = UDim2.new(),
+    }, f)
+    self.adminCards, self.adminFound = {}, {}
+    local place = 0
+    for _, kind in { "Cape", "Skin" } do
+        for _, item in if kind == "Cape" then self.cfg.CAPES else self.cfg.SKINS do
+            if not item.Creator and item.Id ~= "ninja" then
+                local view = self:itemCard(shelf, item, function()
+                    self:adminGive(item.Id, not (self.adminGift and self.adminGift.Items[item.Id]))
+                end)
+                view.kind = kind
+                view.hit.Name = "Offrir_" .. item.Id
+                view.hit.Position = UDim2.fromOffset(6 + place % 3 * 154, 6 + place // 3 * 178)
+                place += 1
+                self.adminCards[item.Id] = view
+            end
+        end
+    end
+    shelf.CanvasSize = UDim2.fromOffset(0, math.ceil(place / 3) * 178 + 6)
+    button(f, "+1 000 pièces", 21, UDim2.fromOffset(168, 56), UDim2.fromOffset(20, 452), ORANGE, function()
+        self:adminGive("Coins", 1000)
+    end)
+    button(f, "+5 skates", 21, UDim2.fromOffset(136, 56), UDim2.fromOffset(198, 452), ORANGE, function()
+        self:adminGive("Boards", 5)
+    end)
+    button(f, "Fermer", 23, UDim2.fromOffset(136, 56), UDim2.fromOffset(344, 452), RED, function()
+        self.actions.closeAdmin()
+    end)
+    label(f, "Touche une carte pour offrir, encore une fois pour reprendre", 16, UDim2.fromOffset(460, 22), UDim2.fromOffset(20, 526), WHITE)
+end
+
+function Hud:openAdmin()
+    self:show("admin")
+    self.adminInput.Text = ""
+    for id, view in self.adminCards do
+        Preview.show(view, view.kind, id)
+    end
+    self:adminFind()
+end
+
+function Hud:drawAdmin(note)
+    for i, b in self.adminNames do
+        local found = self.adminFound[i]
+        b.hit.Visible = found ~= nil
+        if found then
+            b.setText(found.Name)
+            b.paint(if self.adminTarget and self.adminTarget.Id == found.Id then GREEN else GREY)
+        end
+    end
+    for id, view in self.adminCards do
+        local on = self.adminGift ~= nil and self.adminGift.Items[id] == true
+        view.note.Text = if on then "Offert ✓" else "Offrir"
+        view.edge.Color, view.edge.Thickness = if on then GREEN else BLACK, if on then 6 else 4
+    end
+    self.adminNote.Text = note or (if self.adminTarget then "Cadeaux pour " .. self.adminTarget.Name else "Écris un pseudo")
+end
+
+function Hud:adminFind()
+    self.adminTarget, self.adminGift, self.adminFound = nil, nil, {}
+    self:drawAdmin("Recherche...")
+    self.adminFound = self.actions.admin("find", self.adminInput.Text) or {}
+    if self.adminFound[1] then
+        self:adminPick(self.adminFound[1])
+    else
+        self:drawAdmin("Aucun joueur avec ce pseudo")
+    end
+end
+
+function Hud:adminPick(found)
+    if not found then
+        return
+    end
+    self.adminTarget, self.adminGift = found, nil
+    self:drawAdmin()
+    local gift = self.actions.admin("read", nil, found.Id)
+    if self.adminTarget == found then
+        self.adminGift = gift
+        self:drawAdmin(if gift then nil else "Cadeaux illisibles, réessaie")
+    end
+end
+
+function Hud:adminGive(what, value)
+    local target = self.adminTarget
+    if not target or not self.adminGift or self.adminBusy then
+        return
+    end
+    self.adminBusy = true
+    local gift = self.actions.admin("give", nil, target.Id, what, value)
+    self.adminBusy = false
+    if self.adminTarget == target then
+        self.adminGift = gift or self.adminGift
+        local item = self.cfg.item(what)
+        local name = if item then item.Name elseif what == "Coins" then "+" .. value .. " pièces" else "+" .. value .. " skates"
+        self:drawAdmin(if not gift then "Raté, réessaie" elseif value == false then name .. " : repris à " .. target.Name else name .. " : offert à " .. target.Name .. " !")
+    end
+end
+
+-- Petit message en haut de l'ecran, dans n'importe quel menu
+function Hud:toast(text)
+    if self.toastBox then
+        self.toastBox:Destroy()
+    end
+    local f = self:scaled(card(self.gui, UDim2.fromOffset(460, 62), UDim2.new(0.5, 0, 0, 14), Vector2.new(0.5, 0), GREEN, 20, 5))
+    f.ZIndex = 9
+    gradient(f, WHITE, C(206, 236, 206))
+    label(f, text, 22, UDim2.new(1, -20, 1, 0), UDim2.fromOffset(10, 0)).TextScaled = #text > 34
+    self.toastBox = f
+    task.delay(5, function()
+        if self.toastBox == f then
+            self.toastBox = nil
+        end
+        for i, item in self.scales do
+            if item.scale.Parent == f then
+                table.remove(self.scales, i)
+                break
+            end
+        end
+        f:Destroy()
+    end)
 end
 
 function Hud:buildBoard()
@@ -3830,22 +4181,6 @@ local function within(v, from, to)
     return v > from and v < to
 end
 
--- Street : blouson de course coupe en diagonale, bande sur la capuche
-local function racer(x, y, z, name)
-    local RED, INK, LINE = C(206, 24, 34), C(26, 26, 31), C(244, 244, 248)
-    if name == "Chest" then
-        local k = y + x * 0.55 - 0.62
-        return if math.abs(k) < 0.05 then LINE elseif within(k, -0.17, -0.1) then RED elseif k > 0 then RED else INK
-    elseif name == "Hood" then
-        return if math.abs(x) < 0.07 then INK elseif math.abs(x) < 0.105 then LINE else RED
-    elseif name:find("UpperArm") then
-        return if y < -0.72 then LINE else RED
-    elseif name:find("Shin") then
-        return if within(y, -0.62, -0.5) then RED else INK
-    end
-    return INK
-end
-
 -- Teddy : blouson d'universite bleu nuit, manches creme, grand C sur le coeur
 local function varsity(x, y, z, name)
     local NAVY, CREAM, GOLD = C(28, 44, 96), C(238, 228, 204), C(244, 176, 40)
@@ -3953,20 +4288,20 @@ local function quilted(x, y, z, name)
 end
 
 -- ===== Skins =====
--- un gamin : vraie tete d'enfant un peu grosse, petites jambes,
--- sweat oversize, grosses baskets, capuche et casque. Tous les skins ont la meme forme.
+-- gros sweat a capuche ample, col epais, longs cordons, poche devant, bas cotele,
+-- pantalon large, grosses chaussures et cagoule qui ne laisse voir que les yeux. Tous les skins ont la meme forme.
 local BASE = {
     cartoon = true, handSize = 1.35,
     -- longueur des membres par rapport a un adulte (voir Human)
     long = { spine = 0.82, arm = 0.84, fore = 0.84, thigh = 0.74, shin = 0.74 },
-    scale = 0.72, girth = 1.2, shoulders = 1.1, headSize = 1.6, young = true, hood = true, cargo = true,
+    scale = 0.72, girth = 1.2, shoulders = 1.02, headSize = 1.6, young = true, hood = true, plain = true,
     topWide = 1.14, pantsWide = 1.08, shoeSize = 1.45,
-    skin = C(208, 156, 124), hair = C(40, 28, 22), eyes = C(112, 66, 30),
+    skin = C(178, 112, 70), hair = C(44, 28, 24), mask = C(17, 17, 20), trim = C(62, 63, 70), eyes = C(92, 50, 28),
     -- tenue full noir : seuls de petits ecarts de noir dessinent les details
-    top = C(24, 24, 28), topDark = C(13, 13, 16), yoke = C(15, 15, 18), accent = C(58, 59, 67),
-    metal = C(62, 64, 72), cord = C(50, 51, 58), ring = C(150, 154, 166),
-    pants = C(20, 20, 24), pantsWorn = C(34, 35, 40),
-    shoe = C(22, 22, 25), sole = C(40, 41, 47),
+    top = C(29, 29, 33), topDark = C(16, 16, 19), yoke = C(19, 19, 23), accent = C(58, 59, 67),
+    cord = C(150, 152, 160),
+    pants = C(25, 26, 31), pantsWorn = C(45, 47, 54),
+    shoe = C(22, 22, 25), sole = C(66, 68, 76),
 }
 
 local function skin(changes)
@@ -3978,44 +4313,47 @@ local G, G2, G3 = C(128, 128, 128), C(100, 100, 100), C(114, 114, 114)
 local function patterned(pattern, changes)
     changes.top, changes.topDark, changes.yoke = G, G2, G3
     changes.pants, changes.pantsWorn = changes.pants or G3, changes.pantsWorn or G
+    changes.plain, changes.trim = false, changes.trim or changes.accent
     changes.paint = printed(pattern)
     return skin(changes)
 end
 
 Looks.skins = {
     ninja = BASE,
-    street = patterned(racer, {
-        accent = C(244, 244, 248), metal = C(206, 24, 34), ring = C(244, 244, 248), cord = C(244, 244, 248),
-        shoe = C(206, 24, 34), sole = C(244, 244, 248),
+    -- sweat rouge uni, bas blanc cotele, lisere jaune a la poche, cagoule verte
+    street = skin({
+        top = C(214, 26, 24), topDark = C(150, 14, 16), accent = C(214, 26, 24), trim = C(226, 226, 230), cord = C(240, 240, 244), piping = C(240, 186, 50),
+        mask = C(24, 74, 40), skin = C(224, 172, 142), hair = C(112, 60, 34), eyes = C(52, 118, 226),
+        pants = C(32, 37, 54), pantsWorn = C(56, 64, 90), shoe = C(38, 39, 45), sole = C(112, 116, 130),
     }),
     casual = patterned(varsity, {
-        accent = C(244, 176, 40), metal = C(244, 176, 40), ring = C(244, 176, 40), cord = C(240, 240, 244),
+        mask = C(20, 30, 70), accent = C(244, 176, 40), cord = C(240, 240, 244),
         hair = C(92, 56, 30), eyes = C(70, 112, 150), pants = C(48, 74, 128), pantsWorn = C(116, 148, 200),
         shoe = C(240, 240, 244), sole = C(244, 176, 40),
     }),
     soldat = patterned(soldier, {
-        accent = C(170, 132, 72), metal = C(92, 98, 62), ring = C(170, 132, 72), cord = C(170, 132, 72),
+        mask = C(52, 58, 38), accent = C(170, 132, 72), cord = C(170, 132, 72),
         shoe = C(104, 80, 50), sole = C(44, 38, 30),
     }),
     neon = patterned(neon, {
-        accent = C(0, 236, 255), metal = C(255, 46, 170), ring = C(255, 46, 170), cord = C(0, 236, 255),
+        mask = C(18, 18, 26), accent = C(0, 236, 255), cord = C(0, 236, 255),
         shoe = C(28, 24, 44), sole = C(0, 236, 255), eyes = C(40, 150, 190),
     }),
     ["galaxie-skin"] = patterned(cosmic, {
-        accent = C(70, 220, 255), metal = C(232, 70, 190), ring = C(70, 220, 255), cord = C(70, 220, 255),
+        mask = C(40, 18, 110), accent = C(70, 220, 255), cord = C(70, 220, 255),
         shoe = C(60, 30, 150), sole = C(70, 220, 255), hair = C(84, 40, 140), eyes = C(110, 70, 200),
     }),
     glace = patterned(frost, {
-        accent = C(150, 226, 255), metal = C(40, 120, 220), ring = C(190, 240, 255), cord = C(150, 226, 255),
+        mask = C(40, 120, 220), accent = C(150, 226, 255), cord = C(150, 226, 255),
         shoe = C(214, 240, 255), sole = C(40, 120, 220), hair = C(206, 226, 240), eyes = C(60, 150, 230),
     }),
     dragon = patterned(dragon, {
-        accent = C(246, 180, 50), metal = C(150, 20, 20), ring = C(246, 180, 50), cord = C(246, 180, 50),
+        mask = C(40, 8, 12), accent = C(246, 180, 50), cord = C(246, 180, 50),
         shoe = C(90, 10, 16), sole = C(246, 180, 50), eyes = C(190, 110, 20),
     }),
     ["or"] = patterned(quilted, {
         skin = C(236, 184, 92), hair = C(176, 116, 24), eyes = C(120, 70, 10),
-        accent = C(255, 240, 180), metal = C(255, 232, 150), ring = C(255, 240, 180), cord = C(255, 232, 150),
+        mask = C(196, 132, 30), accent = C(255, 240, 180), cord = C(255, 232, 150),
         shoe = C(246, 190, 62), sole = C(255, 240, 180), material = Enum.Material.Metal,
     }),
 }
@@ -4076,6 +4414,23 @@ Looks.capes = {
     galaxie = { lining = C(30, 14, 80), trim = C(70, 220, 255), paint = function(u, v, x, y)
         return if edge(u, v) < 0.05 then C(70, 220, 255) else galaxy(x, y, 2.3)
     end },
+    -- offerte par le createur a ceux qui font des lives et des videos : CC en vert, contour noir
+    cc = { lining = C(30, 120, 44), trim = C(60, 230, 80), paint = function(u, v, x, y)
+        local d = edge(u, v)
+        if d < 0.07 then
+            return C(60, 230, 80)
+        elseif d < 0.11 then
+            return C(14, 10, 20)
+        end
+        local letter = 1
+        for side = -1, 1, 2 do
+            local dx, dy = (x - side * 0.36) / 0.95, (y + 1.22) / 1.45
+            local ring = math.abs(math.sqrt(dx * dx + dy * dy) - 0.235) - 0.082
+            letter = math.min(letter, math.max(ring, math.min(dx, 0.115 - math.abs(dy)))) -- l'ouverture du C
+        end
+        local cloth = C(128, 58, 236):Lerp(C(54, 20, 130), v)
+        return C(70, 240, 90):Lerp(C(14, 10, 20), smooth(-0.012, 0.012, letter)):Lerp(cloth, smooth(0.05, 0.075, letter))
+    end },
     -- reservee au createur du jeu : noire, bordee d'or, couronne dans le dos
     createur = { lining = C(226, 164, 42), trim = GOLD, paint = function(u, v, x, y)
         local d = edge(u, v)
@@ -4113,7 +4468,7 @@ local BOARD_TRICKS = { "kickflip", "spin" }
 function Moves.new()
     return setmetatable({
         time = 0, phase = 0, lean = 0, leanSpeed = 0, dash = 0,
-        land = 0, float = 0, turn = 0, air = 0, airTime = 1, jumps = 0,
+        land = 0, float = 0, slope = 0, lastY = 0, lastZ = 0, turn = 0, air = 0, airTime = 1, jumps = 0,
         airborne = false, state = "", since = 0,
     }, Moves)
 end
@@ -4161,6 +4516,14 @@ function Moves:update(human, dt, sim, mode, gravity)
         end
     end
     self.float += ((if airborne and sim.roll <= 0 then 0.8 else 0) - self.float) * (1 - math.exp(-dt * 12))
+
+    -- pente du sol (rampes), pour poser les quatre roues du skate
+    local ahead = sim.viewZ - self.lastZ
+    if ahead > 0.01 or ahead < 0 then
+        local rise = if airborne or ahead < 0 then 0 else math.atan2(sim.viewY - self.lastY, ahead)
+        self.slope += (math.clamp(rise, 0, 0.7) - self.slope) * (1 - math.exp(-dt * 25))
+        self.lastY, self.lastZ = sim.viewY, sim.viewZ
+    end
 
     -- pose
     local state, target, rate = "run", nil, 16
@@ -4345,12 +4708,21 @@ local function make(kind, id)
     return Content.fromObject(image)
 end
 
+local function fill(card, image)
+    card.picture.ImageContent = image
+    card.picture.Visible, card.swatch.Visible = true, false
+end
+
 -- Remplit la carte (picture, swatch) des que le dessin est pret (un seul a la fois)
 function Preview.show(card, kind, id)
-    if done[id] then
+    if card.asked then
         return
     end
-    done[id] = true
+    card.asked = true
+    if done[id] then
+        fill(card, done[id])
+        return
+    end
     table.insert(queue, { card = card, kind = kind, id = id })
     if busy then
         return
@@ -4359,10 +4731,13 @@ function Preview.show(card, kind, id)
     task.spawn(function()
         while #queue > 0 do
             local job = table.remove(queue, 1)
-            local ok, result = pcall(make, job.kind, job.id)
+            local ok, result = true, done[job.id]
+            if not result then
+                ok, result = pcall(make, job.kind, job.id)
+            end
             if ok then
-                job.card.picture.ImageContent = result
-                job.card.picture.Visible, job.card.swatch.Visible = true, false
+                done[job.id] = result
+                fill(job.card, result)
             else
                 warn("[CoinRunner] Image de boutique indisponible : " .. tostring(result))
                 table.clear(queue)
@@ -4398,6 +4773,9 @@ local ORANGE, VIOLET = C(255, 106, 32), C(150, 60, 255) -- skate
 local LOOK = Looks.skins.ninja
 
 local K = LOOK.scale / 0.88 -- le skate et le jetpack suivent la taille du perso
+
+local WHEEL = 0.3 -- rayon des roues
+local DECK = 0.37 + WHEEL -- hauteur de la planche quand les roues touchent le sol
 
 local function gadget(size, color, material)
     local p = Instance.new("Part")
@@ -4446,21 +4824,18 @@ function Runner.new(parent)
             table.insert(self.skate, { part = deck, offset = offset })
         end
     end)
-    -- lumiere sous la planche
-    local glow = add(self.skate, gadget(Vector3.new(0.5, 0.05, 1.5), VIOLET, Enum.Material.Neon), 0, -0.1, 0)
-    local light = Instance.new("PointLight")
-    light.Color, light.Range, light.Brightness = VIOLET, 9, 3
-    light.Parent = glow
+    -- cachee dans la planche : porte les trainees
+    local core = add(self.skate, gadget(Vector3.new(0.5, 0.05, 1.5), grip), 0, 0, 0)
     for side = -1, 1, 2 do
-        -- essieu et roues lumineuses
-        add(self.skate, gadget(Vector3.new(0.4, 0.14, 0.5), steel, Enum.Material.Metal), 0, -0.13, side * 1.12)
-        local axle = add(self.skate, gadget(Vector3.new(1.05, 0.13, 0.13), steel, Enum.Material.Metal), 0, -0.26, side * 1.12)
+        -- essieu et grosses roues claires, qui depassent de la planche
+        add(self.skate, gadget(Vector3.new(0.42, 0.3, 0.5), steel, Enum.Material.Metal), 0, -0.2, side * 1.12)
+        local axle = add(self.skate, gadget(Vector3.new(1.3, 0.15, 0.15), steel, Enum.Material.Metal), 0, -0.37, side * 1.12)
         axle.Shape = Enum.PartType.Cylinder
         for wheel = -1, 1, 2 do
-            local tire = add(self.skate, gadget(Vector3.new(0.3, 0.5, 0.5), ORANGE, Enum.Material.Neon), wheel * 0.44, -0.28, side * 1.12)
-            tire.Shape = Enum.PartType.Cylinder
-            local hub = add(self.skate, gadget(Vector3.new(0.33, 0.24, 0.24), C(240, 240, 244), Enum.Material.Metal), wheel * 0.44, -0.28, side * 1.12)
-            hub.Shape = Enum.PartType.Cylinder
+            for _, w in { { 0.32, WHEEL * 2, C(246, 240, 224) }, { 0.35, 0.32, ORANGE }, { 0.38, 0.13, steel } } do -- pneu, jante, ecrou
+                local disc = add(self.skate, gadget(Vector3.new(w[1], w[2], w[2]), w[3]), wheel * 0.58, -0.37, side * 1.12)
+                disc.Shape = Enum.PartType.Cylinder
+            end
         end
         -- jetpack : reservoir, tuyere, flamme
         local tank = add(self.jet, gadget(Vector3.new(2, 0.85, 0.85), Color3.fromRGB(176, 180, 184), Enum.Material.Metal), side * 0.5, 0.3, 1, flat)
@@ -4480,14 +4855,14 @@ function Runner.new(parent)
     for side = -1, 1, 2 do
         local top, bottom = Instance.new("Attachment"), Instance.new("Attachment")
         top.Position, bottom.Position = Vector3.new(side * 0.22, 0, 0.7), Vector3.new(side * 0.3, 0, 0.7)
-        top.Parent, bottom.Parent = glow, glow
+        top.Parent, bottom.Parent = core, core
         local trail = Instance.new("Trail")
         trail.Attachment0, trail.Attachment1 = top, bottom
         trail.Color = ColorSequence.new(ORANGE, VIOLET)
         trail.Transparency = NumberSequence.new(0.2, 1)
         trail.LightEmission, trail.Lifetime, trail.MaxLength = 1, 0.35, 16
         trail.FaceCamera = true
-        trail.Parent = glow
+        trail.Parent = core
     end
 
     -- etincelles des pieces, poussiere a l'atterrissage
@@ -4535,14 +4910,22 @@ function Runner:wear(skin, cape)
     end
 end
 
--- Etiquette doree au-dessus de la tete, seulement pour le createur du jeu
-function Runner:setCreator(on)
-    if on and not self.tag then
+-- Etiquette au-dessus de la tete : "Creator" (createur du jeu), "CC" (cape CC) ou rien
+function Runner:setTag(kind)
+    if kind == self.tagKind then
+        return
+    end
+    self.tagKind = kind
+    if self.tag then
+        self.tag:Destroy()
+        self.tag = nil
+    end
+    if kind then
         local anchor = gadget(Vector3.one * 0.1, ORANGE)
         anchor.Transparency = 1
         anchor.Parent = self.parent
         local gui = Instance.new("BillboardGui")
-        gui.Name = "Creator"
+        gui.Name = kind
         gui.Size = UDim2.fromScale(4.4, 1.3)
         gui.LightInfluence = 0
         gui.Adornee = anchor
@@ -4560,18 +4943,19 @@ function Runner:setCreator(on)
             t.Parent = gui
             return t
         end
-        text("Creator", UDim2.fromScale(0.72, 0.8), UDim2.fromScale(0.26, 0.17), C(14, 10, 20), -3)
-        local front = text("Creator", UDim2.fromScale(0.72, 0.8), UDim2.fromScale(0.26, 0.1), C(255, 255, 255), -3)
+        local cc = kind == "CC"
+        local size, x = UDim2.fromScale(if cc then 1 else 0.72, if cc then 0.95 else 0.8), if cc then 0 else 0.26
+        text(kind, size, UDim2.fromScale(x, 0.17), C(14, 10, 20), -3)
+        local front = text(kind, size, UDim2.fromScale(x, 0.1), C(255, 255, 255), -3)
         local fade = Instance.new("UIGradient")
-        fade.Color = ColorSequence.new(C(255, 236, 70), C(255, 110, 44))
+        fade.Color = if cc then ColorSequence.new(C(150, 255, 120), C(24, 200, 60)) else ColorSequence.new(C(255, 236, 70), C(255, 110, 44))
         fade.Rotation = 90
         fade.Parent = front
-        text("👑", UDim2.fromScale(0.28, 0.9), UDim2.fromScale(0, 0.03), C(255, 255, 255), -12)
+        if not cc then
+            text("👑", UDim2.fromScale(0.28, 0.9), UDim2.fromScale(0, 0.03), C(255, 255, 255), -12)
+        end
         gui.Parent = anchor
         self.tag = anchor
-    elseif not on and self.tag then
-        self.tag:Destroy()
-        self.tag = nil
     end
 end
 
@@ -4584,9 +4968,11 @@ function Runner:update(dt, sim, worldZ, mode, yaw)
         moves:update(human, dt, sim, mode, Config.GRAVITY)
     end
 
-    local lift = if boarding then 0.62 * K else 0
+    -- sur le skate, tout suit la pente du sol
+    local ground = CFrame.new(sim.viewX, sim.viewY, worldZ) * CFrame.Angles(if boarding then moves.slope else 0, 0, 0)
+    local lift = if boarding then (DECK + 0.08) * K else 0
     self.fx.CFrame = CFrame.new(sim.viewX, sim.viewY + (if sim.grounded then 0.8 else 2), worldZ)
-    local base = CFrame.new(sim.viewX, sim.viewY + lift, worldZ) * CFrame.Angles(0, -moves.lean, -moves.lean * 0.6)
+    local base = ground * CFrame.new(0, lift, 0) * CFrame.Angles(0, -moves.lean, -moves.lean * 0.6)
     yaw = yaw or (if mode == "menu" then math.pi else 0)
     if yaw ~= 0 then
         base *= CFrame.Angles(0, yaw, 0)
@@ -4626,7 +5012,7 @@ function Runner:update(dt, sim, worldZ, mode, yaw)
             end
         end
     end
-    show(self.skate, boarding, CFrame.new(sim.viewX, sim.viewY + 0.54 * K, worldZ) * CFrame.Angles(0, -moves.lean * 1.6, -moves.lean * 1.2) * moves:spinBoard())
+    show(self.skate, boarding, ground * CFrame.new(0, DECK * K, 0) * CFrame.Angles(0, -moves.lean * 1.6, -moves.lean * 1.5 * moves.float) * moves:spinBoard())
     show(self.jet, flying, human.bones.spine and human.bones.spine * CFrame.new(0, 0.65 * K, -0.2 * K))
 end
 
@@ -5075,15 +5461,15 @@ function World:buildChunk(index)
     local lw = self.cfg.LANE_WIDTH
     local mid = -CHUNK / 2
     return model(function(m)
-        -- voie ferree : ballast, traverses en beton, rails uses
+        -- voie ferree : ballast a ras des traverses (rien ne flotte au-dessus), traverses en beton, rails uses
         local bed = part(m, Vector3.new(34, 2, CHUNK), at(0, -1.3, mid), C(104, 98, 92), M.Pebble)
         grime(bed, { N.Top }, "stains", C(44, 36, 30), 0.3, 24)
         for lane = -1, 1 do
             local x = lane * lw
-            local ballast = part(m, Vector3.new(7.6, 0.5, CHUNK), at(x, -0.5, mid), C(122, 114, 106), M.Pebble)
+            local ballast = part(m, Vector3.new(7.6, 0.5, CHUNK), at(x, -0.3, mid), C(122, 114, 106), M.Pebble)
             grime(ballast, { N.Top }, "stains", C(70, 42, 26), 0.25, 15) -- rouille et huile
             for z = 2, CHUNK - 2, if lite then 8 else 4 do
-                detail(m, Vector3.new(6.4, 0.3, 1.1), at(x, -0.2, -z), C(132, 126, 116), M.Concrete)
+                detail(m, Vector3.new(6.4, 0.3, 1.1), at(x, -0.15, -z), C(132, 126, 116), M.Concrete)
             end
             for side = -1, 1, 2 do
                 local rx = x + side * 2.4

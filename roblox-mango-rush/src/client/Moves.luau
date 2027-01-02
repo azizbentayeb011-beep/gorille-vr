@@ -17,7 +17,7 @@ local BOARD_TRICKS = { "kickflip", "spin" }
 function Moves.new()
     return setmetatable({
         time = 0, phase = 0, lean = 0, leanSpeed = 0, dash = 0,
-        land = 0, float = 0, turn = 0, air = 0, airTime = 1, jumps = 0,
+        land = 0, float = 0, slope = 0, lastY = 0, lastZ = 0, turn = 0, air = 0, airTime = 1, jumps = 0,
         airborne = false, state = "", since = 0,
     }, Moves)
 end
@@ -65,6 +65,14 @@ function Moves:update(human, dt, sim, mode, gravity)
         end
     end
     self.float += ((if airborne and sim.roll <= 0 then 0.8 else 0) - self.float) * (1 - math.exp(-dt * 12))
+
+    -- pente du sol (rampes), pour poser les quatre roues du skate
+    local ahead = sim.viewZ - self.lastZ
+    if ahead > 0.01 or ahead < 0 then
+        local rise = if airborne or ahead < 0 then 0 else math.atan2(sim.viewY - self.lastY, ahead)
+        self.slope += (math.clamp(rise, 0, 0.7) - self.slope) * (1 - math.exp(-dt * 25))
+        self.lastY, self.lastZ = sim.viewY, sim.viewZ
+    end
 
     -- pose
     local state, target, rate = "run", nil, 16

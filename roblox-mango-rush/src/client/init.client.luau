@@ -100,14 +100,15 @@ end
 -- La tenue choisie, ou celle qu'on essaie dans la boutique
 local tried = {}
 local function dress()
-    runner:wear(tried.Skin or state.Skin or "ninja", tried.Cape or state.Cape or "")
+    local cape = tried.Cape or state.Cape or ""
+    runner:wear(tried.Skin or state.Skin or "ninja", cape)
+    runner:setTag(if cape == "cc" then "CC" elseif state.Creator then "Creator" else nil)
 end
 
 local function setState(data)
     if data then
         state = data
         hud:setState(state)
-        runner:setCreator(state.Creator == true)
         dress()
     end
 end
@@ -205,6 +206,22 @@ local function useBoard()
     end
 end
 
+-- Menu F2, seulement pour le createur (le serveur verifie aussi)
+local function closeAdmin()
+    if hud.screens.admin.Visible then
+        hud:show(if mode == "pause" or mode == "over" then mode else "menu")
+    end
+end
+
+local function toggleAdmin()
+    if hud.screens.admin.Visible then
+        closeAdmin()
+    elseif state.Creator and mode ~= "intro" and not (mode == "run" and sim.dead) then
+        pause()
+        hud:openAdmin()
+    end
+end
+
 local buying = false
 hud = Hud.new(player:WaitForChild("PlayerGui"), Config, {
     play = play,
@@ -244,6 +261,11 @@ hud = Hud.new(player:WaitForChild("PlayerGui"), Config, {
             runner.human.gust = 1
         end
     end,
+    closeAdmin = closeAdmin,
+    admin = function(...)
+        local ok, result = pcall(remotes.Admin.InvokeServer, remotes.Admin, ...)
+        return ok and result or nil
+    end,
     leaderboard = function()
         return remotes.GetLeaderboard:InvokeServer() or {}
     end,
@@ -251,6 +273,15 @@ hud = Hud.new(player:WaitForChild("PlayerGui"), Config, {
 hud:setState(state)
 hud:show("") -- rien avant de savoir s'il faut montrer le film
 local loading = true
+
+-- Un cadeau du createur vient d'arriver
+remotes.Gifted.OnClientEvent:Connect(function(data, news)
+    setState(data)
+    if #news > 0 then
+        playSound("power", 1.3)
+        hud:toast("🎁 Cadeau : " .. table.concat(news, ", "))
+    end
+end)
 
 -- ===== Commandes =====
 local function command(name)
@@ -290,10 +321,11 @@ UserInputService.InputBegan:Connect(function(input, processed)
         end
         return
     end
-    if processed then
+    if input.KeyCode == K.F2 and not loading then
+        toggleAdmin()
         return
     end
-    if loading then
+    if processed or loading or hud.screens.admin.Visible then
         return
     end
     if input.KeyCode == K.R or input.KeyCode == K.ButtonY then

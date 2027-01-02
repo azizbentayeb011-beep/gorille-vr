@@ -176,6 +176,7 @@ function Hud.new(playerGui, config, actions)
     self:buildOver()
     self:buildPause()
     self:buildIntro()
+    self:buildAdmin()
 
     local function resize()
         local size = self.gui.AbsoluteSize
@@ -279,8 +280,8 @@ function Hud:buildRun()
         bar(power.Id, power.Icon, power.Base)
     end
 
-    self.toast, self.toastPop = self:scaled(frame(root, UDim2.fromOffset(540, 60), UDim2.fromScale(0.5, 0.26), Vector2.new(0.5, 0.5)))
-    self.toastText = label(self.toast, "", 42, UDim2.fromScale(1, 1), UDim2.new(), YELLOW)
+    self.toastLabel, self.toastPop = self:scaled(frame(root, UDim2.fromOffset(540, 60), UDim2.fromScale(0.5, 0.26), Vector2.new(0.5, 0.5)))
+    self.toastText = label(self.toastLabel, "", 42, UDim2.fromScale(1, 1), UDim2.new(), YELLOW)
     self.toastText.Rotation = -3
     self.toastLeft = 0
 end
@@ -311,7 +312,7 @@ function Hud:updateRun(dt, sim)
         bar.fill.Size = UDim2.fromScale(math.clamp(left / total, 0, 1), 1)
     end
     self.toastLeft -= dt
-    self.toast.Visible = self.toastLeft > 0
+    self.toastLabel.Visible = self.toastLeft > 0
 end
 
 -- ===== Menus =====
@@ -338,6 +339,26 @@ function Hud:buildMenu()
         self:loadBoard()
     end)
     self.popups.menu = titlePop
+end
+
+-- Carte d'un accessoire : couleur de rarete, image de l'objet, nom et prix
+function Hud:itemCard(shelf, item, onClick)
+    local rare, color = self.cfg.rarity(item)
+    local hit = make("TextButton", { Text = item.Name, TextTransparency = 1, Size = UDim2.fromOffset(142, 166), BackgroundTransparency = 1, AutoButtonColor = false }, shelf)
+    local box = card(hit, UDim2.fromScale(1, 1), UDim2.new(), nil, Color3.fromHex(color), 16, 4)
+    gradient(box, WHITE, C(110, 96, 140))
+    local glow = frame(box, UDim2.fromOffset(104, 104), UDim2.fromOffset(19, 18), nil, WHITE, 52)
+    glow.BackgroundTransparency = 0.72
+    local swatch = card(box, UDim2.fromOffset(70, 70), UDim2.fromOffset(36, 34), nil, WHITE, 18, 3)
+    gradient(swatch, Color3.fromHex(item.Colors[1]), Color3.fromHex(item.Colors[2]), 45)
+    local picture = make("ImageLabel", { Size = UDim2.fromOffset(132, 144), Position = UDim2.fromOffset(5, 2), BackgroundTransparency = 1, Visible = false }, box)
+    label(box, rare, 14, UDim2.fromOffset(100, 18), UDim2.fromOffset(8, 4), WHITE, Enum.TextXAlignment.Left)
+    local base = frame(box, UDim2.fromOffset(142, 48), UDim2.fromOffset(0, 118), nil, BLACK, 16)
+    base.BackgroundTransparency = 0.25
+    label(base, item.Name, 18, UDim2.fromOffset(142, 22), UDim2.fromOffset(0, 3))
+    local note = label(base, "", 17, UDim2.fromOffset(142, 20), UDim2.fromOffset(0, 24), YELLOW)
+    hit.Activated:Connect(onClick)
+    return { hit = hit, edge = box:FindFirstChildWhichIsA("UIStroke"), note = note, picture = picture, swatch = swatch }
 end
 
 -- Trois onglets : bonus, capes, skins. Une cape ou un skin s'essaie avant d'acheter.
@@ -386,33 +407,18 @@ function Hud:buildShop()
         }, page)
         self.shelves[kind] = shelf
         for _, item in list do
-            -- carte : couleur de rarete, image de l'objet, nom et prix
-            local rare, color = self.cfg.rarity(item)
-            local hit = make("TextButton", { Text = item.Name, TextTransparency = 1, Size = UDim2.fromOffset(142, 166), BackgroundTransparency = 1, AutoButtonColor = false }, shelf)
-            local box = card(hit, UDim2.fromScale(1, 1), UDim2.new(), nil, Color3.fromHex(color), 16, 4)
-            gradient(box, WHITE, C(110, 96, 140))
-            local glow = frame(box, UDim2.fromOffset(104, 104), UDim2.fromOffset(19, 18), nil, WHITE, 52)
-            glow.BackgroundTransparency = 0.72
-            local swatch = card(box, UDim2.fromOffset(70, 70), UDim2.fromOffset(36, 34), nil, WHITE, 18, 3)
-            gradient(swatch, Color3.fromHex(item.Colors[1]), Color3.fromHex(item.Colors[2]), 45)
-            local picture = make("ImageLabel", { Size = UDim2.fromOffset(132, 144), Position = UDim2.fromOffset(5, 2), BackgroundTransparency = 1, Visible = false }, box)
-            label(box, rare, 14, UDim2.fromOffset(100, 18), UDim2.fromOffset(8, 4), WHITE, Enum.TextXAlignment.Left)
-            local base = frame(box, UDim2.fromOffset(142, 48), UDim2.fromOffset(0, 118), nil, BLACK, 16)
-            base.BackgroundTransparency = 0.25
-            label(base, item.Name, 18, UDim2.fromOffset(142, 22), UDim2.fromOffset(0, 3))
-            local note = label(base, "", 17, UDim2.fromOffset(142, 20), UDim2.fromOffset(0, 24), YELLOW)
-            hit.Activated:Connect(function()
+            local view = self:itemCard(shelf, item, function()
                 self.picked[kind] = item.Id
                 self:drawItems()
                 self.actions.try(kind, item.Id)
             end)
-            self.itemCards[item.Id] = { hit = hit, edge = box:FindFirstChildWhichIsA("UIStroke"), note = note, picture = picture, swatch = swatch }
+            self.itemCards[item.Id] = view
         end
         self.itemButton[kind] = button(page, "", 27, UDim2.fromOffset(460, 62), UDim2.fromOffset(0, 290), GREEN, function()
             local id, data = self.picked[kind], self.data
             if not id then
                 return
-            elseif not data.Owned[id] then
+            elseif not self.cfg.owns(data, id) then
                 self.actions.buy(id)
             elseif kind == "Cape" or data.Skin ~= id then
                 self.actions.equip(id)
@@ -462,12 +468,12 @@ function Hud:drawItems()
         local place = 0
         for _, item in list do
             local view = self.itemCards[item.Id]
-            view.hit.Visible = not item.Creator or data.Creator == true
+            view.hit.Visible = if item.Gift then self.cfg.owns(data, item.Id) else not item.Creator or data.Creator == true
             if view.hit.Visible then
                 view.hit.Position = UDim2.fromOffset(6 + place % 3 * 154, 6 + place // 3 * 178)
                 place += 1
             end
-            view.note.Text = if data[kind] == item.Id then "Sur toi" elseif data.Owned[item.Id] then "À toi" else Hud.format(item.Price)
+            view.note.Text = if data[kind] == item.Id then "Sur toi" elseif self.cfg.owns(data, item.Id) then "À toi" else Hud.format(item.Price)
             local on = self.picked[kind] == item.Id
             view.edge.Color, view.edge.Thickness = if on then YELLOW else BLACK, if on then 6 else 4
             if self.tab == kind and view.hit.Visible then
@@ -480,7 +486,7 @@ function Hud:drawItems()
         if not item then
             b.setText("Choisis une " .. (if kind == "Cape" then "cape" else "tenue"))
             b.paint(GREY)
-        elseif not data.Owned[id] then
+        elseif not self.cfg.owns(data, id) then
             b.setText("Acheter : " .. Hud.format(item.Price))
             b.paint(if data.Coins >= item.Price then GREEN else GREY)
         elseif data[kind] ~= id then
@@ -491,6 +497,153 @@ function Hud:drawItems()
             b.paint(if kind == "Cape" then RED else YELLOW)
         end
     end
+end
+
+-- Menu F2 du createur : chercher un pseudo, puis offrir ou reprendre ce qu'on veut
+function Hud:buildAdmin()
+    local f = self:panel("admin", "Menu Creator", 552, GREEN)
+    local box = card(f, UDim2.fromOffset(314, 46), UDim2.fromOffset(20, 50), nil, WHITE, 14, 4)
+    self.adminInput = make("TextBox", {
+        Text = "", PlaceholderText = "Pseudo du joueur", TextSize = 23, Font = TEXT, TextColor3 = BLACK, ClearTextOnFocus = false,
+        Size = UDim2.new(1, -24, 1, 0), Position = UDim2.fromOffset(12, 0), BackgroundTransparency = 1, TextXAlignment = Enum.TextXAlignment.Left,
+    }, box)
+    self.adminInput.FocusLost:Connect(function(enter)
+        if enter then
+            self:adminFind()
+        end
+    end)
+    button(f, "Chercher", 23, UDim2.fromOffset(134, 52), UDim2.fromOffset(346, 48), BLUE, function()
+        self:adminFind()
+    end)
+    self.adminNames = {}
+    for i = 1, 3 do
+        self.adminNames[i] = button(f, "", 19, UDim2.fromOffset(146, 46), UDim2.fromOffset(20 + (i - 1) * 157, 112), GREY, function()
+            self:adminPick(self.adminFound[i])
+        end)
+        self.adminNames[i].text.TextTruncate = Enum.TextTruncate.AtEnd
+    end
+    self.adminNote = label(f, "", 19, UDim2.fromOffset(460, 24), UDim2.fromOffset(20, 166), YELLOW)
+    local shelf = make("ScrollingFrame", {
+        Size = UDim2.fromOffset(470, 244), Position = UDim2.fromOffset(15, 196), BackgroundTransparency = 1, BorderSizePixel = 0,
+        ScrollBarThickness = 6, ScrollBarImageColor3 = YELLOW, ScrollingDirection = Enum.ScrollingDirection.Y, CanvasSize = UDim2.new(),
+    }, f)
+    self.adminCards, self.adminFound = {}, {}
+    local place = 0
+    for _, kind in { "Cape", "Skin" } do
+        for _, item in if kind == "Cape" then self.cfg.CAPES else self.cfg.SKINS do
+            if not item.Creator and item.Id ~= "ninja" then
+                local view = self:itemCard(shelf, item, function()
+                    self:adminGive(item.Id, not (self.adminGift and self.adminGift.Items[item.Id]))
+                end)
+                view.kind = kind
+                view.hit.Name = "Offrir_" .. item.Id
+                view.hit.Position = UDim2.fromOffset(6 + place % 3 * 154, 6 + place // 3 * 178)
+                place += 1
+                self.adminCards[item.Id] = view
+            end
+        end
+    end
+    shelf.CanvasSize = UDim2.fromOffset(0, math.ceil(place / 3) * 178 + 6)
+    button(f, "+1 000 pièces", 21, UDim2.fromOffset(168, 56), UDim2.fromOffset(20, 452), ORANGE, function()
+        self:adminGive("Coins", 1000)
+    end)
+    button(f, "+5 skates", 21, UDim2.fromOffset(136, 56), UDim2.fromOffset(198, 452), ORANGE, function()
+        self:adminGive("Boards", 5)
+    end)
+    button(f, "Fermer", 23, UDim2.fromOffset(136, 56), UDim2.fromOffset(344, 452), RED, function()
+        self.actions.closeAdmin()
+    end)
+    label(f, "Touche une carte pour offrir, encore une fois pour reprendre", 16, UDim2.fromOffset(460, 22), UDim2.fromOffset(20, 526), WHITE)
+end
+
+function Hud:openAdmin()
+    self:show("admin")
+    self.adminInput.Text = ""
+    for id, view in self.adminCards do
+        Preview.show(view, view.kind, id)
+    end
+    self:adminFind()
+end
+
+function Hud:drawAdmin(note)
+    for i, b in self.adminNames do
+        local found = self.adminFound[i]
+        b.hit.Visible = found ~= nil
+        if found then
+            b.setText(found.Name)
+            b.paint(if self.adminTarget and self.adminTarget.Id == found.Id then GREEN else GREY)
+        end
+    end
+    for id, view in self.adminCards do
+        local on = self.adminGift ~= nil and self.adminGift.Items[id] == true
+        view.note.Text = if on then "Offert ✓" else "Offrir"
+        view.edge.Color, view.edge.Thickness = if on then GREEN else BLACK, if on then 6 else 4
+    end
+    self.adminNote.Text = note or (if self.adminTarget then "Cadeaux pour " .. self.adminTarget.Name else "Écris un pseudo")
+end
+
+function Hud:adminFind()
+    self.adminTarget, self.adminGift, self.adminFound = nil, nil, {}
+    self:drawAdmin("Recherche...")
+    self.adminFound = self.actions.admin("find", self.adminInput.Text) or {}
+    if self.adminFound[1] then
+        self:adminPick(self.adminFound[1])
+    else
+        self:drawAdmin("Aucun joueur avec ce pseudo")
+    end
+end
+
+function Hud:adminPick(found)
+    if not found then
+        return
+    end
+    self.adminTarget, self.adminGift = found, nil
+    self:drawAdmin()
+    local gift = self.actions.admin("read", nil, found.Id)
+    if self.adminTarget == found then
+        self.adminGift = gift
+        self:drawAdmin(if gift then nil else "Cadeaux illisibles, réessaie")
+    end
+end
+
+function Hud:adminGive(what, value)
+    local target = self.adminTarget
+    if not target or not self.adminGift or self.adminBusy then
+        return
+    end
+    self.adminBusy = true
+    local gift = self.actions.admin("give", nil, target.Id, what, value)
+    self.adminBusy = false
+    if self.adminTarget == target then
+        self.adminGift = gift or self.adminGift
+        local item = self.cfg.item(what)
+        local name = if item then item.Name elseif what == "Coins" then "+" .. value .. " pièces" else "+" .. value .. " skates"
+        self:drawAdmin(if not gift then "Raté, réessaie" elseif value == false then name .. " : repris à " .. target.Name else name .. " : offert à " .. target.Name .. " !")
+    end
+end
+
+-- Petit message en haut de l'ecran, dans n'importe quel menu
+function Hud:toast(text)
+    if self.toastBox then
+        self.toastBox:Destroy()
+    end
+    local f = self:scaled(card(self.gui, UDim2.fromOffset(460, 62), UDim2.new(0.5, 0, 0, 14), Vector2.new(0.5, 0), GREEN, 20, 5))
+    f.ZIndex = 9
+    gradient(f, WHITE, C(206, 236, 206))
+    label(f, text, 22, UDim2.new(1, -20, 1, 0), UDim2.fromOffset(10, 0)).TextScaled = #text > 34
+    self.toastBox = f
+    task.delay(5, function()
+        if self.toastBox == f then
+            self.toastBox = nil
+        end
+        for i, item in self.scales do
+            if item.scale.Parent == f then
+                table.remove(self.scales, i)
+                break
+            end
+        end
+        f:Destroy()
+    end)
 end
 
 function Hud:buildBoard()

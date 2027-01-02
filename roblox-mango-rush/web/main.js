@@ -5,6 +5,7 @@ import { Sim, Config } from './sim.js';
 import { loadKit, surface } from './decor.js';
 import { Intro } from './intro.js';
 import { Ranking } from './classement.js';
+import { Gifts } from './cadeaux.js';
 import { Human, Moves, POSES } from './humain.js';
 
 const $ = id => document.getElementById(id);
@@ -13,7 +14,7 @@ const phone = matchMedia('(pointer:coarse)').matches;
 
 // ===== Sauvegarde (dans ce navigateur seulement) =====
 const KEY = 'coin-runner-v1';
-const save = { coins: 0, boards: Config.START_BOARDS, levels: { repel: 0, sneakers: 0, slow: 0, jet: 0 }, times: [], pseudo: '', film: false, owned: ['ninja'], skin: 'ninja', cape: null };
+const save = { coins: 0, boards: Config.START_BOARDS, levels: { repel: 0, sneakers: 0, slow: 0, jet: 0 }, times: [], pseudo: '', film: false, owned: ['ninja'], skin: 'ninja', cape: null, gifts: {}, received: { coins: 0, boards: 0 } };
 try {
   const old = JSON.parse(localStorage.getItem(KEY) ?? '{}');
   Object.assign(save, old, { levels: { ...save.levels, ...old.levels } });
@@ -157,9 +158,9 @@ async function start() {
   scene.add(runner.group, guard.group, skate, jet);
 
   // ===== Tenue =====
-  let creator = false, tab = 'bonus', tried = {}, showYaw = Math.PI; // tried : ce qu'on essaie dans la boutique
+  let creator = false, gifts, tab = 'bonus', tried = {}, showYaw = Math.PI; // tried : ce qu'on essaie dans la boutique
   const worn = { skin: 'ninja', cape: '' };
-  const has = id => save.owned.includes(id) || (creator && id === 'createur');
+  const has = id => save.owned.includes(id) || save.gifts[id] === true || (creator && (id === 'createur' || id === 'cc'));
   // la cape Creator est mise d'office tant que le createur n'a rien choisi
   const chosen = kind => kind === 'skin' ? (has(save.skin) ? save.skin : 'ninja') : has(save.cape) ? save.cape : save.cape === null && creator ? 'createur' : '';
   function dress() {
@@ -167,26 +168,27 @@ async function start() {
     if (skinId !== worn.skin) runner.dress('body', data.skins[worn.skin = skinId]);
     if (cape !== worn.cape) { runner.dress('cape', data.capes[worn.cape = cape] ?? []); runner.gust = 1; }
   }
-  // etiquette doree au-dessus de la tete, seulement pour le createur du jeu
-  const label = (() => {
+  // etiquettes au-dessus de la tete : Creator (createur du jeu) et CC (cape CC)
+  const makeTag = (word, crowned, from, to) => {
     const c = document.createElement('canvas'), g = c.getContext('2d');
     c.width = 1024; c.height = 352;
-    g.font = '170px Titre,Texte,sans-serif';
+    g.font = `${crowned ? 170 : 250}px Titre,Texte,sans-serif`;
     g.textBaseline = 'middle';
     g.lineJoin = 'round';
-    const w = g.measureText('Creator').width, left = (1024 - w - 205) / 2, x = left + 205;
+    const room = crowned ? 205 : 0, w = g.measureText(word).width, left = (1024 - w - room) / 2, x = left + room;
     const crown = new Path2D('M-82 62h164l20-122-54 40-48-78-48 78-54-40z');
     const shade = (from, to, a, b) => { const k = g.createLinearGradient(0, a, 0, b); k.addColorStop(.15, from); k.addColorStop(.85, to); return k; };
     // dessin : ombre epaisse vers le bas, gros contour noir, couleur, reflet
     const draw = (stroke, fill) => {
       const black = '#0e0a14';
       for (const dy of [18, 9, 0]) { g.save(); g.translate(0, dy); g.strokeStyle = g.fillStyle = black; g.lineWidth = 40; stroke(); fill(); g.restore(); }
-      g.fillStyle = shade('#ffec46', '#ff7a2c', -85, 85);
+      g.fillStyle = shade(from, to, -85, 85);
       fill();
     };
     g.translate(0, 176);
     g.translate(512, 0); g.rotate(-.05); g.translate(-512, 0);
-    draw(() => g.strokeText('Creator', x, 6), () => g.fillText('Creator', x, 6));
+    draw(() => g.strokeText(word, x, 6), () => g.fillText(word, x, 6));
+    if (crowned) {
     g.save();
     g.translate(left + 92, 0);
     g.rotate(-.2);
@@ -195,6 +197,7 @@ async function start() {
       g.beginPath(); g.arc(cx, cy, 15, 0, 7); g.lineWidth = 9; g.strokeStyle = '#0e0a14'; g.fillStyle = color; g.stroke(); g.fill();
     }
     g.restore();
+    }
     const map = new T.CanvasTexture(c);
     map.colorSpace = T.SRGBColorSpace;
     const s = new T.Sprite(new T.SpriteMaterial({ map, toneMapped: false, fog: false, depthWrite: false }));
@@ -202,7 +205,8 @@ async function start() {
     s.visible = false;
     scene.add(s);
     return s;
-  })();
+  };
+  const creatorTag = makeTag('Creator', true, '#ffec46', '#ff7a2c'), ccTag = makeTag('CC', false, '#a4ff7a', '#14c83c');
   // Seul le proprietaire de la page est le createur : c'est Claude qui le dit, pas le joueur
   (async () => {
     const user = await window.claude?.use('user');
@@ -307,10 +311,10 @@ async function start() {
       return `<div class="ligne"><i>${p.icon}</i><div>${p.name} ${p.id === 'board' ? '×' + save.boards : ''}<small>${info}</small>${p.id === 'board' ? '' : `<span class="points" role="img" aria-label="Niveau ${p.level} sur ${Config.MAX_LEVEL}">${Array.from({ length: Config.MAX_LEVEL }, (_, k) => `<i${k < p.level ? ' class="on"' : ''}></i>`).join('')}</span>`}</div><button class="${color}" data-id="${p.id}" data-prix="${price}">${price ? `<span class="piece"></span>${number(price)}` : 'MAX'}</button></div>`;
     }).join('');
   }
-  const items = () => (tab === 'cape' ? Config.CAPES : Config.SKINS).filter(i => !i.creator || creator);
+  const items = () => (tab === 'cape' ? Config.CAPES : Config.SKINS).filter(i => i.gift ? has(i.id) : !i.creator || creator);
   function drawItems() {
     const on = chosen(tab), list = items(), item = list.find(i => i.id === picked);
-const scroll = $('rayon').firstElementChild, old = scroll?.dataset.genre === tab ? [scroll.scrollLeft, scroll.scrollTop] : null;
+    const scroll = $('rayon').firstElementChild, old = scroll?.dataset.genre === tab ? [scroll.scrollLeft, scroll.scrollTop] : null;
     $('rayon').innerHTML = `<div class="grille" data-genre="${tab}">${list.map(i => {
       const [rare, color] = Config.rarity(i), kind = tab === 'cape' ? 'cape' : 'skin';
       return `<button class="carte${i.id === picked ? ' choisi' : ''}${i.id === on ? ' mis' : ''}" style="--r:${color}" data-essai="${i.id}"><img src="boutique/${kind}-${i.id}.webp" alt=""><em>${rare}</em><span class="bas">${i.name}<small>${i.id === on ? 'Sur toi' : has(i.id) ? 'À toi' : `<span class="piece"></span>${number(i.price)}`}</small></span></button>`;
@@ -394,6 +398,104 @@ const scroll = $('rayon').firstElementChild, old = scroll?.dataset.genre === tab
     sendBest();
   };
   sendBest(); // un record fait avant le classement compte aussi
+  // ===== Cadeaux du createur =====
+  const catalog = [...Config.CAPES.map(i => ({ ...i, kind: 'cape' })), ...Config.SKINS.map(i => ({ ...i, kind: 'skin' }))].filter(i => !i.creator && i.id !== 'ninja');
+  let toastTimer;
+  function toast(text) {
+    $('cadeau').textContent = text;
+    $('cadeau').hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { $('cadeau').hidden = true; }, 5000);
+  }
+  gifts = new Gifts(gift => {
+    const news = [];
+    for (const item of catalog) {
+      if (gift.items[item.id] !== true || save.gifts[item.id]) continue;
+      news.push(item.name);
+      if (!creator) save[item.kind] = item.id; // mis tout de suite
+    }
+    save.gifts = Object.fromEntries(catalog.filter(i => gift.items[i.id] === true).map(i => [i.id, true]));
+    for (const [key, word] of [['coins', 'pièces'], ['boards', 'skates']]) {
+      const more = gift[key] - save.received[key];
+      if (!(more > 0)) continue;
+      save[key] += more;
+      save.received[key] = gift[key];
+      news.push(`+${number(more)} ${word}`);
+    }
+    store();
+    dress();
+    refresh();
+    if (!$('boutique').hidden) drawShop();
+    if (news.length) { toast('🎁 Cadeau : ' + news.join(', ')); sound(600, 1200, .25); }
+  });
+
+  // Menu F2, seulement pour le createur. La base de donnees refuse les cadeaux de tous les autres.
+  const admin = { players: [], target: null, gift: null };
+  function adminNote(text) { $('admin-note').textContent = text; }
+  function drawPlayers() {
+    const wanted = $('admin-pseudo').value.trim().toLowerCase();
+    const list = [{ id: gifts.id, pseudo: 'Moi' }, ...admin.players.filter(p => p.id !== gifts.id)].filter((p, i) => wanted ? p.pseudo.toLowerCase().includes(wanted) : i < 30).slice(0, 30);
+    $('admin-joueurs').replaceChildren(...list.map(p => {
+      const b = document.createElement('button'), time = document.createElement('small');
+      b.className = p.id === admin.target?.id ? 'vert' : 'gris';
+      b.textContent = p.pseudo;
+      time.textContent = p.time ? clock(Math.floor(p.time)) : '';
+      b.append(time);
+      b.onclick = () => pickPlayer(p);
+      return b;
+    }));
+    if (!list.length) $('admin-joueurs').textContent = 'Aucun joueur avec ce pseudo. Il doit avoir fait au moins une partie.';
+  }
+  function drawGifts() {
+    for (const b of $('admin-objets').children) {
+      const on = admin.gift?.items[b.dataset.offre] === true;
+      b.classList.toggle('mis', on);
+      b.setAttribute('aria-pressed', on);
+      b.querySelector('small').textContent = on ? 'Offert' : 'Offrir';
+    }
+    for (const b of document.querySelectorAll('#admin [data-offre]')) b.disabled = !admin.gift;
+  }
+  async function pickPlayer(p) {
+    admin.target = p;
+    admin.gift = null;
+    drawPlayers();
+    drawGifts();
+    adminNote('Cadeaux pour ' + p.pseudo);
+    try {
+      const gift = await gifts.read(p.id);
+      if (admin.target === p) { admin.gift = gift; drawGifts(); }
+    } catch (e) { console.warn(e); adminNote('Cadeaux illisibles, réessaie'); }
+  }
+  async function give(what, amount) {
+    const p = admin.target, item = catalog.find(i => i.id === what);
+    if (!p || !admin.gift) return;
+    const on = !admin.gift.items[what], name = item ? item.name : `+${number(amount)} ${what === 'coins' ? 'pièces' : 'skates'}`;
+    try {
+      const gift = await gifts.change(p.id, g => { if (!item) g[what] += amount; else if (on) g.items[what] = true; else delete g.items[what]; });
+      if (admin.target === p) { admin.gift = gift; drawGifts(); }
+      adminNote(item && !on ? `${name} : repris à ${p.pseudo}` : `${name} : offert à ${p.pseudo} !`);
+    } catch (e) { console.warn(e); adminNote('Raté, réessaie'); }
+  }
+  $('admin-objets').innerHTML = catalog.map(i => `<button class="carte" style="--r:${Config.rarity(i)[1]}" data-offre="${i.id}"><img src="boutique/${i.kind}-${i.id}.webp" alt="" loading="lazy"><em>${Config.rarity(i)[0]}</em><span class="bas">${i.name}<small>Offrir</small></span></button>`).join('');
+  $('admin').addEventListener('click', e => {
+    const b = e.target.closest('[data-offre]');
+    if (b) give(b.dataset.offre, +b.dataset.nombre);
+  });
+  $('admin-pseudo').oninput = drawPlayers;
+  async function toggleAdmin() {
+    if (!$('admin').hidden) { $('admin').hidden = true; document.activeElement?.blur(); return; }
+    if (!creator || mode === 'intro' || (mode === 'run' && sim.dead)) return;
+    pause();
+    $('admin').hidden = false;
+    $('admin-pseudo').value = '';
+    $('admin-pseudo').focus();
+    adminNote('Chargement…');
+    await gifts.ready;
+    if (!gifts.db) { adminNote('Les cadeaux ne sont pas disponibles ici'); return; }
+    pickPlayer({ id: gifts.id, pseudo: 'Moi' });
+    try { admin.players = await gifts.players(); drawPlayers(); } catch (e) { console.warn(e); adminNote('Liste des joueurs illisible'); }
+  }
+  $('admin-fermer').onclick = toggleAdmin;
   const bars = {};
   for (const { id, icon } of [{ id: 'board', icon: '🛹' }, ...Config.POWERS]) {
     const d = document.createElement('div');
@@ -509,6 +611,8 @@ const scroll = $('rayon').firstElementChild, old = scroll?.dataset.genre === tab
   addEventListener('pointerup', unlockSound, true);
   addEventListener('keydown', unlockSound, true);
   addEventListener('keydown', e => {
+    if (e.code === 'F2' || (e.code === 'Escape' && !$('admin').hidden)) { e.preventDefault(); if (!e.repeat) toggleAdmin(); return; }
+    if (!$('admin').hidden) return;
     if (e.target.tagName === 'INPUT') { if (e.key === 'Enter') e.target.blur(); return; }
     if (e.code === 'KeyR' && !e.ctrlKey && !e.metaKey && !e.altKey) { if (!e.repeat) restart(); return; }
     if (mode === 'intro') {
@@ -627,13 +731,17 @@ const scroll = $('rayon').firstElementChild, old = scroll?.dataset.genre === tab
     const sway = Math.sin(performance.now() / 1250), wanted = showing === 'cape' ? .55 + .35 * sway : Math.PI + (showing ? .5 * sway : 0);
     showYaw += (wanted - showYaw) * (1 - Math.exp(-dt * 5)); // se tourne pour montrer sa cape
     runner.updateCape(dt, menu ? .1 : sim.dead ? 0 : Math.max(.3, Math.min(1, sim.speed / 95)), sim.grounded || sim.dead ? 0 : sim.vy, sim.viewX);
-    runner.place(at(sim.viewX, sim.viewY + (boarding ? .62 * K : 0), z, intro ? intro.yaw - lean : menu ? showYaw : -lean, -lean * .6).multiply(moves.spinBody(runner.scale)), fixed, moves.float);
+    // sur le skate, tout suit la pente du sol ; DECK : hauteur de la planche quand les roues touchent le sol
+    const DECK = .67, ground = at(sim.viewX, sim.viewY, z).clone().multiply(new T.Matrix4().makeRotationX(boarding ? moves.slope : 0));
+    runner.place(ground.clone().multiply(at(0, boarding ? (DECK + .08) * K : 0, 0, intro ? intro.yaw - lean : menu ? showYaw : -lean, -lean * .6)).multiply(moves.spinBody(runner.scale)), fixed, moves.float);
     runner.group.visible = !(sim.invuln > 0 && !sim.dead && Math.floor(performance.now() / 83) % 3 === 0);
     for (const n in runner.parts.cape) runner.parts.cape[n].visible = !flying; // le jetpack prend sa place
-    label.visible = creator;
+    ccTag.visible = worn.cape === 'cc';
+    creatorTag.visible = creator && !ccTag.visible;
+    const label = ccTag.visible ? ccTag : creatorTag;
     label.position.setFromMatrixPosition(runner.bones.head).y += 1.6 + Math.sin(performance.now() / 320) * .07;
     skate.visible = boarding;
-    skate.matrix.copy(at(sim.viewX, sim.viewY + .54 * K, z, -lean * 1.6, -lean * 1.2)).multiply(moves.spinBoard());
+    skate.matrix.copy(ground).multiply(at(0, DECK * K, 0, -lean * 1.6, -lean * 1.5 * moves.float)).multiply(moves.spinBoard());
     jet.visible = flying;
     if (flying) {
       jet.matrix.copy(runner.bones.spine).multiply(new T.Matrix4().makeTranslation(0, .65 * K, -.2 * K));

@@ -107,12 +107,21 @@ local function make(kind, id)
     return Content.fromObject(image)
 end
 
+local function fill(card, image)
+    card.picture.ImageContent = image
+    card.picture.Visible, card.swatch.Visible = true, false
+end
+
 -- Remplit la carte (picture, swatch) des que le dessin est pret (un seul a la fois)
 function Preview.show(card, kind, id)
-    if done[id] then
+    if card.asked then
         return
     end
-    done[id] = true
+    card.asked = true
+    if done[id] then
+        fill(card, done[id])
+        return
+    end
     table.insert(queue, { card = card, kind = kind, id = id })
     if busy then
         return
@@ -121,10 +130,13 @@ function Preview.show(card, kind, id)
     task.spawn(function()
         while #queue > 0 do
             local job = table.remove(queue, 1)
-            local ok, result = pcall(make, job.kind, job.id)
+            local ok, result = true, done[job.id]
+            if not result then
+                ok, result = pcall(make, job.kind, job.id)
+            end
             if ok then
-                job.card.picture.ImageContent = result
-                job.card.picture.Visible, job.card.swatch.Visible = true, false
+                done[job.id] = result
+                fill(job.card, result)
             else
                 warn("[CoinRunner] Image de boutique indisponible : " .. tostring(result))
                 table.clear(queue)
