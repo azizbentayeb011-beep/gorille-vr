@@ -81,8 +81,10 @@ end
 local function coin(parent, size, pos)
     local c = card(parent, UDim2.fromOffset(size, size), pos, Vector2.new(0.5, 0.5), C(255, 176, 24), size, 3)
     local inner = frame(c, UDim2.fromScale(0.7, 0.7), UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5), C(255, 222, 74), size)
-    local mark = frame(inner, UDim2.fromScale(0.42, 0.42), UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5), C(224, 132, 10), 2)
-    mark.Rotation = 45
+    make("TextLabel", {
+        Text = "★", TextSize = size * 0.66, TextColor3 = C(214, 116, 6), Font = Enum.Font.GothamBold,
+        Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
+    }, inner)
     return c
 end
 

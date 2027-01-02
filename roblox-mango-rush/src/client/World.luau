@@ -5,6 +5,7 @@
 ]]
 local Lighting = game:GetService("Lighting")
 local Human = require(script.Parent:WaitForChild("Human"))
+local Body = require(script.Parent:WaitForChild("Body"))
 local Textures = require(script.Parent:WaitForChild("Textures"))
 
 local World = {}
@@ -15,6 +16,7 @@ local CHUNKS = 6
 local REBASE = 4000 -- on ramene le monde vers 0 pour garder des positions precises
 local C = Color3.fromRGB
 local M = Enum.Material
+local coinModel -- la belle piece, nil si Roblox refuse les maillages
 local GOLD = C(248, 178, 36)
 local TRAIN_COLORS = { C(150, 34, 32), C(26, 68, 124), C(30, 96, 66), C(206, 120, 24) }
 local POWER_COLORS = { repel = C(200, 40, 40), sneakers = C(40, 160, 80), slow = C(50, 105, 220), jet = C(150, 70, 210) }
@@ -92,6 +94,27 @@ local function model(build)
     return m
 end
 
+-- Piece d'or a etoile (voir Body.buildCoin), copiee pour chaque piece de la piste
+local function makeCoin()
+    local gold, star = Body.buildCoin()
+    local p = Human.meshPart(gold, 1)
+    local mark, middle = nil, nil
+    if p then
+        mark, middle = Human.meshPart(star, 1)
+    end
+    if mark then
+        mark.CFrame = p.CFrame * middle
+        p.Reflectance = 0.15
+        mark.Parent = p
+        for _, piece in { p, mark } do
+            piece.Anchored = true
+            piece.CanCollide, piece.CanTouch, piece.CanQuery = false, false, false
+        end
+        mark.CastShadow = false
+        coinModel = p
+    end
+end
+
 -- isLite : decor allege pour les telephones
 function World.new(config, sim, isLite)
     lite = isLite
@@ -104,6 +127,7 @@ function World.new(config, sim, isLite)
     self.folder.Parent = workspace
     self:setupLighting()
     images = Textures.load()
+    makeCoin()
     self.chunks = {}
     for i = 1, CHUNKS do
         local m = self:buildChunk(i)
@@ -627,7 +651,10 @@ local BUILDERS = {
         end)
     end,
     coin = function()
-        -- piece d'or : tranche epaisse, coeur plus clair, losange en relief
+        if coinModel then
+            return coinModel:Clone()
+        end
+        -- version simple si Roblox refuse les maillages : tranche epaisse, coeur plus clair, losange en relief
         local p = part(nil, Vector3.new(0.34, 2.3, 2.3), CFrame.new(), GOLD, M.SmoothPlastic, Enum.PartType.Cylinder)
         p.Reflectance = 0.2
         local heart = detail(p, Vector3.new(0.38, 1.75, 1.75), CFrame.new(), C(226, 150, 24), M.SmoothPlastic, Enum.PartType.Cylinder)

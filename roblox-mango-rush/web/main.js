@@ -170,21 +170,35 @@ async function start() {
   // etiquette doree au-dessus de la tete, seulement pour le createur du jeu
   const label = (() => {
     const c = document.createElement('canvas'), g = c.getContext('2d');
-    c.width = 512; c.height = 128;
-    g.font = '74px Texte,sans-serif';
+    c.width = 1024; c.height = 352;
+    g.font = '170px Titre,Texte,sans-serif';
     g.textBaseline = 'middle';
     g.lineJoin = 'round';
-    const w = g.measureText('Creator').width, left = (512 - w - 92) / 2;
-    const crown = new Path2D(`M${left} 92h70l8-50-22 18-21-32-21 32-22-18z`);
-    const gold = g.createLinearGradient(0, 24, 0, 104);
-    gold.addColorStop(.1, '#fff0a0'); gold.addColorStop(.9, '#ffab1e');
-    g.strokeStyle = '#0e0a14'; g.fillStyle = gold; g.lineWidth = 16;
-    g.stroke(crown); g.strokeText('Creator', left + 92, 68);
-    g.fill(crown); g.fillText('Creator', left + 92, 68);
+    const w = g.measureText('Creator').width, left = (1024 - w - 205) / 2, x = left + 205;
+    const crown = new Path2D('M-82 62h164l20-122-54 40-48-78-48 78-54-40z');
+    const shade = (from, to, a, b) => { const k = g.createLinearGradient(0, a, 0, b); k.addColorStop(.15, from); k.addColorStop(.85, to); return k; };
+    // dessin : ombre epaisse vers le bas, gros contour noir, couleur, reflet
+    const draw = (stroke, fill) => {
+      const black = '#0e0a14';
+      for (const dy of [18, 9, 0]) { g.save(); g.translate(0, dy); g.strokeStyle = g.fillStyle = black; g.lineWidth = 40; stroke(); fill(); g.restore(); }
+      g.fillStyle = shade('#ffec46', '#ff7a2c', -85, 85);
+      fill();
+    };
+    g.translate(0, 176);
+    g.translate(512, 0); g.rotate(-.05); g.translate(-512, 0);
+    draw(() => g.strokeText('Creator', x, 6), () => g.fillText('Creator', x, 6));
+    g.save();
+    g.translate(left + 92, 0);
+    g.rotate(-.2);
+    draw(() => g.stroke(crown), () => g.fill(crown));
+    for (const [cx, cy, color] of [[-44, 30, '#ff4c8c'], [0, 24, '#2ca8ff'], [44, 30, '#ff4c8c']]) { // pierres
+      g.beginPath(); g.arc(cx, cy, 15, 0, 7); g.lineWidth = 9; g.strokeStyle = '#0e0a14'; g.fillStyle = color; g.stroke(); g.fill();
+    }
+    g.restore();
     const map = new T.CanvasTexture(c);
     map.colorSpace = T.SRGBColorSpace;
     const s = new T.Sprite(new T.SpriteMaterial({ map, toneMapped: false, fog: false, depthWrite: false }));
-    s.scale.set(2.8, .7, 1);
+    s.scale.set(4.4, 4.4 * 352 / 1024, 1);
     s.visible = false;
     scene.add(s);
     return s;
@@ -528,14 +542,14 @@ async function start() {
     remove: o => { const v = views.get(o.id); if (v) { release(v); views.delete(o.id); } },
     coin: () => { sample('piece', .9); burst(30, '#ffcd50', 14, 1.4); },
     timerStop: () => { say('Pièce touchée ! Minuteur arrêté', 2); },
-    land: () => { landed = performance.now(); if (sim.board > 0) sample('bois', .35, .85); else sample('chute', .5); burst(6, '#b8a898', 5, 2.2); },
+    land: () => { landed = performance.now(); sample('chute', .5); burst(6, '#b8a898', 5, 2.2); },
     power: o => { const p = Config.POWERS.find(p => p.id === o.power); sound(400, 1100, .3); say(`${p.icon} ${p.name} !`); },
     jump: () => { sample('saut', .5); },
-    roll: () => sample('glisse', .75),
+    roll: () => sample('glisse', .55),
     board: () => { sound(500, 900, .2); say('🛹 Skate !'); },
     boardBreak: () => { sound(180, 50, .35, 'sawtooth', .2); say('Sauvé par le skate !'); },
     stumble: () => { sound(160, 70, .25, 'sawtooth', .18); say('Attention, il arrive !'); },
-    crash: () => { sound(140, 40, .5, 'sawtooth', .22); overIn = 1.1; say('Aïe !'); },
+    crash: () => { overIn = 1.1; say('Aïe !'); },
   };
 
   const introSounds = {
@@ -610,7 +624,7 @@ async function start() {
     runner.group.visible = !(sim.invuln > 0 && !sim.dead && Math.floor(performance.now() / 83) % 3 === 0);
     for (const n in runner.parts.cape) runner.parts.cape[n].visible = !flying; // le jetpack prend sa place
     label.visible = creator;
-    label.position.setFromMatrixPosition(runner.bones.head).y += 1.3;
+    label.position.setFromMatrixPosition(runner.bones.head).y += 1.6 + Math.sin(performance.now() / 320) * .07;
     skate.visible = boarding;
     skate.matrix.copy(at(sim.viewX, sim.viewY + .54 * K, z, -lean * 1.6, -lean * 1.2)).multiply(moves.spinBoard());
     jet.visible = flying;

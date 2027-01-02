@@ -161,20 +161,30 @@ function Runner:setCreator(on)
         anchor.Parent = self.parent
         local gui = Instance.new("BillboardGui")
         gui.Name = "Creator"
-        gui.Size = UDim2.fromScale(3, 0.75)
+        gui.Size = UDim2.fromScale(4.4, 1.3)
         gui.LightInfluence = 0
         gui.Adornee = anchor
-        local text = Instance.new("TextLabel")
-        text.Size = UDim2.fromScale(1, 1)
-        text.BackgroundTransparency = 1
-        text.Font = Enum.Font.FredokaOne
-        text.TextScaled = true
-        text.Text = "👑 Creator"
-        text.TextColor3 = C(255, 214, 70)
-        local line = Instance.new("UIStroke")
-        line.Thickness, line.Color = 2.5, C(14, 10, 20)
-        line.Parent = text
-        text.Parent = gui
+        -- facon dessin anime : ombre noire epaisse, gros contour, degrade jaune-orange
+        local function text(content, size, pos, color, turn)
+            local t = Instance.new("TextLabel")
+            t.Size, t.Position, t.Rotation = size, pos, turn
+            t.BackgroundTransparency = 1
+            t.Font = Enum.Font.LuckiestGuy
+            t.TextScaled = true
+            t.Text, t.TextColor3 = content, color
+            local line = Instance.new("UIStroke")
+            line.Thickness, line.Color = 4, C(14, 10, 20)
+            line.Parent = t
+            t.Parent = gui
+            return t
+        end
+        text("Creator", UDim2.fromScale(0.72, 0.8), UDim2.fromScale(0.26, 0.17), C(14, 10, 20), -3)
+        local front = text("Creator", UDim2.fromScale(0.72, 0.8), UDim2.fromScale(0.26, 0.1), C(255, 255, 255), -3)
+        local fade = Instance.new("UIGradient")
+        fade.Color = ColorSequence.new(C(255, 236, 70), C(255, 110, 44))
+        fade.Rotation = 90
+        fade.Parent = front
+        text("👑", UDim2.fromScale(0.28, 0.9), UDim2.fromScale(0, 0.03), C(255, 255, 255), -12)
         gui.Parent = anchor
         self.tag = anchor
     elseif not on and self.tag then
@@ -220,7 +230,7 @@ function Runner:update(dt, sim, worldZ, mode, yaw)
     human:place(base * moves:spinBody(LOOK.scale), fixed, moves.float)
 
     if self.tag and human.bones.head then
-        self.tag.CFrame = CFrame.new(human.bones.head.Position + Vector3.new(0, 1.25, 0))
+        self.tag.CFrame = CFrame.new(human.bones.head.Position + Vector3.new(0, 1.55 + math.sin(os.clock() * 3) * 0.07, 0))
     end
 
     -- clignote quand on est invincible

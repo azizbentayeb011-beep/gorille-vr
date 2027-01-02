@@ -678,6 +678,67 @@ function Body.buildCape(style)
     return pieces
 end
 
+-- Piece d'or : tranche crantee, bord biseaute, etoile taillee en relief.
+-- Renvoie deux maillages : l'or et l'etoile (qui brille). L'axe est X.
+function Body.buildCoin()
+    local seg = 40
+    local gold = newMesh("Coin", "coin", Enum.Material.SmoothPlastic)
+    local star = newMesh("CoinStar", "coin", Enum.Material.Neon)
+    gold.normals, star.normals = {}, {}
+    local function face(mesh, a, b, c, color, out)
+        if (b - a):Cross(c - a):Dot(out) < 0 then
+            b, c = c, b
+        end
+        local first, normal = #mesh.verts, (b - a):Cross(c - a).Unit
+        for i, v in { a, b, c } do
+            mesh.verts[first + i], mesh.normals[first + i], mesh.colors[first + i] = v, normal, color
+        end
+        table.insert(mesh.tris, { first + 1, first + 2, first + 3 })
+    end
+    -- profil d'une face : { x, rayon }, du bord vers le centre, et la couleur de chaque bande
+    local profile = { { 0.15, 1.2 }, { 0.21, 1.13 }, { 0.21, 0.95 }, { 0.12, 0.86 }, { 0.12, 0 } }
+    local bands = { C(255, 222, 110), C(255, 190, 40), C(196, 112, 12), C(240, 150, 22) }
+    local function ring(mesh, x1, r1, x2, r2, color, slope)
+        local first = #mesh.verts
+        for s = 0, seg - 1 do
+            local a = s / seg * TAU
+            local out = V(0, math.cos(a), math.sin(a))
+            for k, p in { V(x1, 0, 0) + out * r1, V(x2, 0, 0) + out * r2 } do
+                local i = first + s * 2 + k
+                mesh.verts[i], mesh.normals[i] = p, (out * slope.Y + V(slope.X, 0, 0)).Unit
+                mesh.colors[i] = if type(color) == "function" then color(s) else color
+            end
+        end
+        for s = 0, seg - 1 do
+            local a, b = first + s * 2 + 1, first + (s + 1) % seg * 2 + 1
+            for _, t in { { a, b, b + 1 }, { a, b + 1, a + 1 } } do
+                local p, q, r = mesh.verts[t[1]], mesh.verts[t[2]], mesh.verts[t[3]]
+                local turn = (q - p):Cross(r - p):Dot(mesh.normals[t[1]])
+                table.insert(mesh.tris, if turn >= 0 then t else { t[1], t[3], t[2] })
+            end
+        end
+    end
+    ring(gold, -0.15, 1.2, 0.15, 1.2, function(s)
+        return if s % 2 == 0 then C(255, 200, 60) else C(176, 98, 8)
+    end, V(0, 1, 0))
+    for side = -1, 1, 2 do
+        for i = 1, 4 do
+            local a, b = profile[i], profile[i + 1]
+            local dx, dr = b[1] - a[1], a[2] - b[2] -- pente de la bande
+            ring(gold, side * a[1], a[2], side * b[1], math.max(b[2], 0.001), bands[i], V(side * dr, dx, 0))
+        end
+        local function point(k)
+            local a = k / 10 * TAU
+            local r = if k % 2 == 0 then 0.74 else 0.33
+            return V(side * 0.125, math.cos(a) * r, math.sin(a) * r)
+        end
+        for k = 0, 9 do -- facettes claires et foncees, comme une pierre taillee
+            face(star, V(side * 0.27, 0, 0), point(k), point(k + 1), if (k % 2 == 0) == (side > 0) then C(255, 246, 190) else C(255, 200, 70), V(side, 0, 0))
+        end
+    end
+    return gold, star
+end
+
 -- Planche de skate galbee : grip dessus, bois sur la tranche, dessin dessous
 function Body.buildDeck(accent, accent2)
     girth = 1

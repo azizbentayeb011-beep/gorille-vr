@@ -50,10 +50,10 @@ local runner = Runner.new(world.folder)
 local sounds = {}
 for name, info in {
     coin = { "rbxasset://sounds/electronicpingshort.wav", 0.9 },
-    land = { "rbxasset://sounds/action_jump_land.mp3", 0.2 },
+    land = { "rbxasset://sounds/action_jump_land.mp3", 0.12 },
     steps = { "rbxasset://sounds/action_footsteps_plastic.mp3", 0.65 },
     jump = { "rbxasset://sounds/action_jump.mp3", 0.3 },
-    roll = { "rbxasset://sounds/swoosh.wav", 0.4 },
+    roll = { "rbxasset://sounds/swoosh.wav", 0.25 },
     power = { "rbxasset://sounds/electronicpingshort.wav", 0.6 },
     hit = { "rbxasset://sounds/collide.wav", 0.8 },
 } do
@@ -385,7 +385,7 @@ local function handle(event)
         hud:say("Pièce touchée ! Minuteur arrêté", 2)
     elseif kind == "land" then
         if not playCustom("land") then
-            playSound("land", 0.95 + math.random() * 0.1)
+            playSound("land", 0.7 + math.random() * 0.06) -- grave et doux
         end
         runner:effect("land")
     elseif kind == "power" then
@@ -405,8 +405,7 @@ local function handle(event)
         playSound("hit", 1.5)
         hud:say("Attention, il arrive !")
     elseif kind == "crash" then
-        playSound("hit", 0.8)
-        hud:say("Aïe !")
+        hud:say("Aïe !") -- perdu : silence, c'est voulu
         local crashed = sim
         task.delay(1.1, function()
             if sim == crashed and mode == "run" then

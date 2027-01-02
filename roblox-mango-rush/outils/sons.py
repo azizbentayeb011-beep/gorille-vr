@@ -1,8 +1,8 @@
 # Mélange les enregistrements CC0 en sons de jeu (mono 32 kHz)
 import numpy as np, subprocess, wave, os, sys
-B=sys.argv[1]; OUT=sys.argv[2]; SR=32000; rng=np.random.default_rng(4); os.makedirs(OUT,exist_ok=True)
+B=sys.argv[1]; OUT=sys.argv[2]; FM=sys.argv[3]; SR=32000; rng=np.random.default_rng(4); os.makedirs(OUT,exist_ok=True)
 def load(f,rate=1.0):
-    r=subprocess.run(['ffmpeg','-v','error','-i',f'{B}/{f}.mp3','-ac','1','-ar',str(SR),'-f','f32le','-'],capture_output=True,check=True).stdout
+    r=subprocess.run(['ffmpeg','-v','error','-i',f if f.endswith('.flac') else f'{B}/{f}.mp3','-ac','1','-ar',str(SR),'-f','f32le','-'],capture_output=True,check=True).stdout
     a=np.frombuffer(r,'<f4').astype(float)
     on=np.argmax(np.abs(a)>.04*np.abs(a).max()); a=a[max(0,on-30):]
     if rate!=1: a=np.interp(np.arange(0,len(a)-1,rate),np.arange(len(a)),a)
@@ -43,16 +43,19 @@ for i in range(6):  # talon, crissement du gravier, pointe
     save(f'pas{i+1}',doux(mix(.3,(con(i,r*.9),0,.75),(fade(gra(i,1.25*r),.09),.004,.5),(con(i+2,r*1.25),.055,.22),(clo(i,1.2),.01,.07)),5),.7)
 for i in range(4):  # pas sur les barrières et les toits
     save(f'bois{i+1}',doux(mix(.3,(filt(load(f'{I}footstep_wood_00{i}',.95),190,6000,6),0,.9),(con(i,1.1),0,.45),(clo(i,1.2),.01,.06)),6),.7)
-def semelle(i,r):  # pied amorti, sans aigu ni coup de basse
-    return doux(filt(load(f'{I}footstep_grass_00{i%5}',r),140,850),9)
-e=np.sin(np.linspace(0,np.pi,int(.3*SR)))**1.5
-for i in range(2):  # saut : tissu, leger frottement, souffle ; retombee : deux pieds amortis et gravier
-    save(f'saut{i+1}',mix(.4,(doux(clo(i*2,.95),12),0,.5),(doux(fade(gra(i+3,1.1),.07),10),0,.3),(air[2000:2000+len(e)]*e,.03,.22)),.5,.04,False)
-    save(f'chute{i+1}',mix(.42,(semelle(i,.95),0,.45),(semelle(i+2,1.05),.045,.35),(doux(fade(gra(i,1),.11),14),.004,.5),(doux(clo(i+1,1),15),.02,.3)),.5,.04,False)
-g=np.zeros(int(.6*SR))  # glissade : grains de gravier serrés
-for k in range(26):
-    a=fade(gra(k,1+rng.random()*.6),.05); at=int((k*.019+rng.random()*.01)*SR); m=min(len(a),len(g)-at); g[at:at+m]+=a[:m]*(1-k/30)*(.5+.5*rng.random())
-save('glisse',mix(.62,(g,0,.8),(clo(0,.9),0,.25),(con(2,.8),0,.45)),.8)
+fm=lambda f,lo,hi,r=1:filt(load(f'{FM}/{f}.flac',r),lo,hi)
+def cloche(n,pic):  # monte puis redescend en douceur, sans debut net
+    x=np.arange(n)/n; return np.where(x<pic,np.sin(np.pi/2*x/pic),np.cos(np.pi/2*(x-pic)/(1-pic)))**2
+def souffle(f,lo,hi,dur,pic,r=1):
+    a=fm(f,lo,hi,r)[:int(dur*SR)]; return a*cloche(len(a),pic)
+for i in range(2):  # aucun gravier ni talon ici : ce sont eux qui crepitaient
+    # saut : un souffle leger et le tissu du sweat
+    save(f'saut{i+1}',mix(.34,(souffle('swishes-and-zips/swish-soft',250,2400,.3,.35,.85+.08*i),0,.8),(doux(clo(i*2,.95),20),0,.18)),.42,.03,False)
+    # retombee : un seul "pouf" rond, amorti
+    save(f'chute{i+1}',mix(.3,(doux(fade(fm('impacts/impact-medium-soft',120,650,1.15+.1*i),.07),12),0,1),(doux(fade(filt(load(f'{I}footstep_carpet_00{i}',.9),150,900),.06),12),0,.35)),.5,.02,False)
+# glissade : un souffle continu et le tissu qui frotte
+c=np.concatenate([clo(0,.75),clo(2,.75)]); 
+save('glisse',mix(.6,(souffle('whooshes/whoosh-medium-soft',220,1900,.58,.3),0,.8),(filt(c,300,2200)[:int(.55*SR)]*cloche(len(c[:int(.55*SR)]),.3),0,.22)),.5,.03,False)
 t=np.arange(int(.7*SR))/SR  # pièce : tintement de métal (partiels inharmoniques) sur vrais cliquetis
 ring=sum(a*np.sin(2*np.pi*f*t)*np.exp(-t/d) for f,a,d in((2950,1,.16),(4710,.6,.12),(5230,.5,.2),(7480,.35,.08),(8900,.2,.05)))
 save('piece',mix(.7,(load(f'{R}handleCoins2'),0,.7),(ring/np.abs(ring).max(),.002,.5),(thu(2,1),0,.25)),.85)
