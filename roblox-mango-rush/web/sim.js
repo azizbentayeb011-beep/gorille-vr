@@ -5,15 +5,15 @@ const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 export const Config = {
   LANE_WIDTH: 9, VIEW: 450, START_SPEED: 45, MAX_SPEED: 150, ACCEL: 1.5,
   // modes de jeu : copie de Config.luau
-  BARRIERS: .4, HURDLES: .8, HARD: .2,
+  BARRIERS: .4, HURDLES: .8, HARD: .2, FIGURES: .22,
   MODES: [
     { id: 'normal', name: 'Normal', info: 'De plus en plus vite' },
     { id: 'lave', name: 'Sol en lave', info: 'Reste sur les trains !', LAVA: true, MAX_SPEED: 120, ACCEL: 1.1 },
     { id: 'blitz', name: 'Blitz', info: 'Très vite dès le départ', START_SPEED: 80, MAX_SPEED: 160, ACCEL: 1.8, HARD: .3 },
-    { id: 'impossible', name: 'Impossible', info: 'À fond, des pièces partout', START_SPEED: 110, MAX_SPEED: 165, ACCEL: 1.6, HARD: .35, BARRIERS: .3, HURDLES: 1, WALL: 1, DENSE: true },
+    { id: 'impossible', name: 'Impossible', info: 'À fond, des pièces partout', START_SPEED: 110, MAX_SPEED: 165, ACCEL: 1.6, HARD: .25, FIGURES: .08, BARRIERS: .3, HURDLES: 1, WALL: 1, DENSE: true },
   ],
   LANE_CHANGE_SPEED: 64, GRAVITY: 122, JUMP: 46, ROLL_TIME: 0.6,
-  TRAIN_HEIGHT: 11, LAVA_LEVEL: .6, LAVA_BOUNCES: 2, LAVA_JUMP: 61, CAR_LENGTH: 40, RAMP_LENGTH: 16, LOW_TOP: 3.5, HIGH_BOTTOM: 3.2, HIGH_TOP: 5.7, BARRIER_LENGTH: 1.4,
+  TRAIN_HEIGHT: 11, LAVA_LEVEL: .6, LAVA_BOUNCES: 2, LAVA_JUMP: 61, CAR_LENGTH: 40, RAMP_LENGTH: 16, LOW_TOP: 3.5, HIGH_BOTTOM: 3.2, HIGH_TOP: 6.4, BARRIER_LENGTH: 1.4,
   COINS_PER_SECOND: 5,
   // accessoires de la boutique (memes listes que Config.luau)
   CAPES: [
@@ -43,6 +43,7 @@ export const Config = {
     { id: 'glace', name: 'Glace', price: 1800, colors: ['#f0faff', '#185cc8'] },
     { id: 'volcan', name: 'Volcan', price: 2200, colors: ['#ff7014', '#2c262a'] },
     { id: 'dragon', name: 'Dragon', price: 2500, colors: ['#e8301e', '#f6b432'] },
+    { id: 'lumineux', name: 'Lumineux', price: 3500, colors: ['#ffffff', '#7df0ff'] },
     { id: 'or', name: 'Tout en or', price: 3000, colors: ['#ffd65a', '#be7c14'] },
   ],
   rarity: i => i.creator ? ['Unique', '#ff4c8c'] : i.gift ? ['Vidéaste', '#22c24a'] : i.price >= 1800 ? ['Légendaire', '#ffa81e'] : i.price >= 900 ? ['Épique', '#b04cff'] : i.price >= 400 ? ['Rare', '#2c9cff'] : ['Commun', '#8c94ac'],
@@ -58,7 +59,7 @@ function surfaceOf(o, near, z) {
 }
 
 // On se pose aussi sur les barrieres, des qu'on arrive presque au-dessus
-const stepOf = o => o.kind === 'train' || o.kind === 'ramp' ? STEP_UP : 1.9;
+const stepOf = o => o.kind === 'low' ? 1.9 : o.kind === 'high' ? 2.5 : STEP_UP;
 
 export class Sim {
   constructor(config, { rng }) {
@@ -94,16 +95,16 @@ export class Sim {
     this.emit('spawn', p);
   }
   // base : hauteur du sol sous la barriere (0, ou le toit d'un train)
-  addBarrier(lane, z, base = 0) {
+  addBarrier(lane, z, base = 0, kind = this.rng() < 0.55 ? 'low' : 'high') {
     const c = this.cfg;
-    if (this.rng() < 0.55) return this.addObstacle('low', lane, z, c.BARRIER_LENGTH, base, base + c.LOW_TOP, { base });
+    if (kind === 'low') return this.addObstacle('low', lane, z, c.BARRIER_LENGTH, base, base + c.LOW_TOP, { base });
     return this.addObstacle('high', lane, z, c.BARRIER_LENGTH, base + c.HIGH_BOTTOM, base + c.HIGH_TOP, { base });
   }
   // part des obstacles difficiles : elle monte avec la distance
   hardness(z) { return z < 300 ? 0 : Math.min(.7, this.cfg.HARD + z / 9000); }
   // barriere sur toute la largeur : changer de couloir ne sert a rien
-  addBarrierWall(path, z) {
-    const { kind, len, bottom, top } = this.addBarrier(path, z);
+  addBarrierWall(path, z, wanted) {
+    const { kind, len, bottom, top } = this.addBarrier(path, z, 0, wanted);
     for (let lane = -1; lane <= 1; lane++) if (lane !== path && this.busy[lane] + this.cruise * .55 <= z) this.addObstacle(kind, lane, z, len, bottom, top, { base: 0 });
     return kind;
   }
@@ -189,6 +190,62 @@ export class Sim {
       this.busy[lane] = z + len;
     }
   }
+  // Figures : des obstacles a la suite sur les trois couloirs. Renvoie l'endroit ou la figure finit.
+  generateFigure(path, start, z) {
+    const { rng, cfg: { DENSE: dense, CAR_LENGTH, RAMP_LENGTH, TRAIN_HEIGHT } } = this;
+    const gap = Math.max(54, this.cruise * .95); // le temps de finir un geste avant le suivant
+    const wall = kind => this.pathLog.push({ z, lane: path, kind: this.addBarrierWall(path, z, kind) });
+    const hurdle = () => { const [kind, from] = this.addCoinHurdle(path, z); this.pathLog.push({ z: from, lane: path, kind }); };
+    const coin = (lane, d, y) => { this.addPickup('coin', lane, d, y); if (dense) this.addPickup('coin', lane, d, y + 2.6); };
+    const share = this.cfg.WALL ?? Math.min(.9, .45 + z / 12000);
+    const line = (from, to) => { // des pieces dans les mauvais couloirs
+      for (let lane = -1; lane <= 1; lane++) if (lane !== path && rng() < share) for (let d = from; d <= to; d += dense ? 4 : 6) coin(lane, d, 2.5);
+    };
+    const pick = rng(), alley = pick >= .35 && pick < .6 && path === 0;
+    if (!alley) line(start, z - 9);
+    if (pick < .35) { // trois rangees : haute, basse, haute (ou l'inverse), des pieces entre deux
+      const low = rng() < .35;
+      for (let i = 1; i <= 3; i++) {
+        wall((i % 2 === 1) === low ? 'low' : 'high');
+        if (i < 3) {
+          if (dense) line(z + gap * .4, z + gap * .85);
+          else for (let lane = -1; lane <= 1; lane++) if (lane !== path && rng() < .75) coin(lane, z + gap / 2, 2.5);
+          z += gap;
+        }
+      }
+    } else if (alley) { // allee : des pieces des deux cotes, tout se passe au milieu
+      const first = z;
+      for (const kind of ['low', 'high', 'low']) {
+        this.addBarrier(0, z, 0, kind);
+        this.pathLog.push({ z, lane: 0, kind });
+        z += gap;
+      }
+      hurdle();
+      for (let d = Math.min(start, first); d <= z; d += dense ? 5 : 6) { coin(-1, d, 2.5); coin(1, d, 2.5); }
+    } else if (pick < .8) { // barrieres basses, puis un bouquet de pieces
+      wall('low');
+      z += gap;
+      hurdle();
+      for (let lane = -1; lane <= 1; lane++) if (lane !== path) for (let k = -1; k <= 1; k++) this.addPickup('coin', lane, z + k * 3, 3.2 + k * 1.7);
+    } else { // trois rampes vers trois trains
+      const cars = 2 + Math.floor(rng() * 2), len = cars * CAR_LENGTH, roof = z + RAMP_LENGTH;
+      this.pathLog.push({ z, lane: path, kind: 'none' });
+      for (let lane = -1; lane <= 1; lane++) {
+        this.addObstacle('ramp', lane, z, RAMP_LENGTH, 0, TRAIN_HEIGHT);
+        this.addObstacle('train', lane, roof, len, 0, TRAIN_HEIGHT, { cars, color: 1 + Math.floor(rng() * 4) });
+        this.busy[lane] = roof + len;
+        if (lane !== path) this.addRoofCoins(lane, roof, len);
+      }
+      const d = Math.max(24, this.cruise * .6);
+      if (d <= len - this.cruise * .4) {
+        const [kind, from] = this.addRoofHurdle(path, roof + d, .6);
+        this.pathLog.push({ z: from, lane: path, kind });
+      }
+      z = roof + len;
+      this.pathLog.push({ z, lane: path, kind: 'none' }); // rester sur ce train jusqu'au bout
+    }
+    return z;
+  }
   generateRow() {
     const prev = this.rowZ, rng = this.rng;
     let z = this.nextRow;
@@ -197,6 +254,11 @@ export class Sim {
     const options = [oldPath - 1, oldPath + 1].filter(l => l >= -1 && l <= 1 && this.busy[l] <= prev + 6);
     if (options.length && rng() < 0.5) this.path = options[Math.floor(rng() * options.length)];
     const path = this.path;
+    if (Math.max(this.busy[-1], this.busy[0], this.busy[1]) + this.cruise * .55 <= z && rng() < Math.min(.65, this.cfg.FIGURES + z / 12000)) {
+      this.rowZ = this.generateFigure(path, prev + Math.max(33, this.cruise * .6), z);
+      this.nextRow = this.rowZ + Math.max(55, this.cruise * 1.05);
+      return;
+    }
     let kind = 'none', from = z;
     const hard = rng() < this.hardness(z), double = hard && rng() < .5;
     const choice = rng();

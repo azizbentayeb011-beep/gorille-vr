@@ -6,6 +6,7 @@ local Human = require(script.Parent:WaitForChild("Human"))
 local Body = require(script.Parent:WaitForChild("Body"))
 local Moves = require(script.Parent:WaitForChild("Moves"))
 local Looks = require(script.Parent:WaitForChild("Looks"))
+local Aura = require(script.Parent:WaitForChild("Aura"))
 local Config = require(game:GetService("ReplicatedStorage"):WaitForChild("CoinRunner"):WaitForChild("Config"))
 
 local Runner = {}
@@ -65,9 +66,17 @@ end
 
 -- Habille le coureur : identifiants de la boutique (cape "" = aucune)
 function Runner:wear(skin, cape)
+    local look = Looks.skins[skin] or LOOK
+    if cape == "" and look.cape then
+        cape = look.cape -- ce skin a sa propre cape
+    end
     if skin ~= self.skin then
         self.skin = skin
-        self.human:setLook(Looks.skins[skin] or LOOK)
+        self.human:setLook(look)
+        if self.aura then
+            self.aura:destroy()
+        end
+        self.aura = if look.aura then Aura.new(self.parent) else nil
     end
     if cape ~= self.capeId then
         self.capeId = cape
@@ -145,7 +154,7 @@ function Runner:update(dt, sim, worldZ, mode, yaw)
         fixed = math.max(0.42, 2.2 - (self.fallen or 0) * 7)
         self.fallen = (self.fallen or 0) + (if mode == "pause" then 0 else dt)
     elseif sim.roll > 0 and sim.grounded then
-        fixed = 0.58
+        fixed = 1
     end
     if not sim.dead then
         self.fallen = 0
@@ -155,6 +164,9 @@ function Runner:update(dt, sim, worldZ, mode, yaw)
         human:updateCape(dt, speed, if sim.grounded or sim.dead then 0 else sim.vy, sim.viewX)
     end
     human:place(base * moves:spinBody(LOOK.scale), fixed, moves.float)
+    if self.aura and mode ~= "pause" then
+        self.aura:update(dt, human.folder, ground.Position, sim.viewZ, if mode == "menu" or sim.dead then 0 else sim.speed, mode == "run" and not sim.dead)
+    end
 
     if self.tag and human.bones.head then
         local small = if mode == "menu" then 0.58 else 1 -- a l'accueil : petit, sous le titre

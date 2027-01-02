@@ -138,7 +138,7 @@ local function startIntro()
     world:reset(sim)
     intro = Intro.new(sim)
     world.intro = intro
-    runner.moves.jumps = 2 -- le prochain saut est un salto
+    runner.moves.jumps = 3 -- le prochain saut est un salto
     mode = "intro"
     hud.introTitle.Visible = false
     hud:show("intro")

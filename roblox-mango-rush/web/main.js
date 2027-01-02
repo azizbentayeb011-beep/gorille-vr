@@ -8,6 +8,7 @@ import { Intro } from './intro.js';
 import { Ranking } from './classement.js';
 import { Gifts } from './cadeaux.js';
 import { Human, Moves, POSES } from './humain.js';
+import { Aura } from './aura.js';
 
 const $ = id => document.getElementById(id);
 const LW = Config.LANE_WIDTH, CHUNK = 120, CHUNKS = 6;
@@ -192,6 +193,7 @@ async function start() {
   // ===== Tenue =====
   let creator = false, gifts, tab = 'cape', picked = null, tried = {}, showYaw = Math.PI; // tried : ce qu'on essaie dans la boutique
   const worn = { skin: 'ninja', cape: '' };
+  let aura = null; // halo, flocons et ruban du skin Lumineux
   const has = id => save.owned.includes(id) || save.gifts[id] === true || (creator && (id === 'createur' || id === 'cc'));
   // la cape Creator est mise d'office tant que le createur n'a rien choisi
   const chosen = kind => kind === 'skin' ? (has(save.skin) ? save.skin : 'ninja') : has(save.cape) ? save.cape : save.cape === null && creator ? 'createur' : '';
@@ -208,7 +210,9 @@ async function start() {
   function dress() {
     const skinId = tried.skin ?? chosen('skin'), cape = tried.cape ?? chosen('cape');
     wear('skin', 'body', skinId, data.runner.items);
-    wear('cape', 'cape', cape, []);
+    wear('cape', 'cape', cape || (skinId === 'lumineux' ? 'lumiere' : ''), []); // ce skin a sa propre cape
+    if (skinId === 'lumineux' && !aura) scene.add((aura = new Aura()).group);
+    if (aura) aura.group.visible = skinId === 'lumineux';
   }
   // etiquettes au-dessus de la tete : Creator (createur du jeu) et Content Creator (cape CC)
   const makeTag = (word, width, scale, turn, from, to) => {
@@ -257,7 +261,7 @@ async function start() {
 
   // pieces : un seul dessin pour toutes
   const coinGroup = kit.bake(data.objs.coin).map(({ g }) => {
-    const m = new T.InstancedMesh(g, kit.solid, 400);
+    const m = new T.InstancedMesh(g, kit.solid, 800);
     m.frustumCulled = false;
     m.castShadow = true;
     city.add(m);
@@ -605,7 +609,7 @@ async function start() {
   function startIntro() {
     newSim();
     intro = new Intro(sim);
-    moves.jumps = 2; // le prochain saut est un salto
+    moves.jumps = 3; // le prochain saut est un salto
     mode = 'intro';
     $('grand-titre').hidden = true;
     show('intro');
@@ -754,7 +758,7 @@ async function start() {
     const now = performance.now() / 1000;
     for (const { o, inst } of views.values()) {
       if (o.kind === 'coin') {
-        if (n < 400) { I.copy(at(o.lane * LW, o.y, worldZ(o.z), now * 3 - o.z * .05)); for (const m of coinGroup) m.setMatrixAt(n, I); n++; }
+        if (n < 800) { I.copy(at(o.lane * LW, o.y, worldZ(o.z), now * 3 - o.z * .05)); for (const m of coinGroup) m.setMatrixAt(n, I); n++; }
       } else inst.position.set(o.lane * LW, o.base ?? 0, worldZ(sim.nearOf(o, sim.viewZ)));
     }
     if (hot) lava.update(now, worldZ(sim.viewZ), sim.viewZ);
@@ -775,7 +779,7 @@ async function start() {
     }
     let fixed = null;
     if (sim.dead && !menu) { fixed = Math.max(.42, 2.2 - fallen * 7); fallen += dt; }
-    else if (sim.roll > 0 && sim.grounded) fixed = .58;
+    else if (sim.roll > 0 && sim.grounded) fixed = 1;
     const { lean } = moves, showing = mode === 'menu' && trying() ? tab : '';
     const sway = Math.sin(performance.now() / 1250), wanted = showing === 'cape' ? .55 + .35 * sway : Math.PI + (showing ? .5 * sway : 0);
     showYaw += (wanted - showYaw) * (1 - Math.exp(-dt * 5)); // se tourne pour montrer sa cape
@@ -783,6 +787,7 @@ async function start() {
     const sunk = sim.deathReason === 'lava' ? Math.min(4, fallen * 5) : 0; // il s'enfonce dans la lave
     const ground = at(sim.viewX, sim.viewY - sunk, z);
     runner.place(ground.clone().multiply(at(0, 0, 0, intro ? intro.yaw - lean : menu ? showYaw : -lean, -lean * .6)).multiply(moves.spinBody(runner.scale)), fixed, moves.float);
+    if (aura?.group.visible) aura.update(dt, runner.bones, sim.viewX, sim.viewY, sim.viewZ, menu || sim.dead ? 0 : sim.speed, !menu && !sim.dead && !intro, worldZ);
     ccTag.visible = worn.cape === 'cc' && !showing;
     creatorTag.visible = creator && worn.cape !== 'cc' && !showing; // pas d'etiquette dans la boutique
     const label = ccTag.visible ? ccTag : creatorTag;

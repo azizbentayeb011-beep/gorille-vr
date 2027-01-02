@@ -296,6 +296,13 @@ Looks.skins = {
         mask = C(26, 20, 22), accent = C(255, 112, 20), cord = C(255, 170, 60), skin = C(122, 64, 46),
         shoe = C(48, 40, 44), sole = C(255, 112, 20), hair = C(30, 20, 20), eyes = C(255, 132, 20), strap = C(40, 32, 34),
     }),
+    -- tout blanc et lumineux, couronne dessinee au trait (voir Aura pour le halo, les flocons et le ruban)
+    lumineux = skin({
+        gear = "crown", gearColor = C(250, 252, 255), gearTip = C(18, 16, 26), material = Enum.Material.Neon, aura = true, cape = "lumiere",
+        skin = C(255, 255, 255), hair = C(206, 224, 240), eyes = C(40, 190, 255), mask = C(246, 250, 255),
+        top = C(250, 252, 255), topDark = C(222, 232, 244), yoke = C(246, 250, 255), accent = C(236, 244, 252), trim = C(232, 240, 250), strap = C(232, 240, 250),
+        glove = C(252, 253, 255), cord = C(214, 228, 242), pants = C(248, 251, 255), pantsWorn = C(255, 255, 255), shoe = C(250, 252, 255), sole = C(224, 236, 248),
+    }),
     ["or"] = patterned(quilted, {
         skin = C(236, 184, 92), hair = C(176, 116, 24), eyes = C(120, 70, 10),
         mask = C(196, 132, 30), accent = C(255, 240, 180), cord = C(255, 232, 150),
@@ -343,6 +350,10 @@ local function glowing(dark, cloth, light, glow)
     end }
 end
 Looks.capes = {
+    -- va avec le skin Lumineux quand aucune autre cape n'est mise
+    lumiere = { material = Enum.Material.Neon, lining = C(190, 206, 230), trim = C(255, 255, 255), glow = C(255, 255, 255), paint = function(_, v, x, y)
+        return C(250, 252, 255):Lerp(C(212, 224, 242), 0.55 * v + 0.35 * math.noise(x * 2, y * 1.2, 5))
+    end },
     saphir = glowing(C(20, 16, 92), C(48, 50, 190), C(84, 160, 255), C(238, 247, 255)),
     rubis = glowing(C(70, 4, 20), C(178, 14, 42), C(255, 84, 70), C(255, 236, 226)),
     spectre = glowing(C(12, 8, 26), C(46, 24, 92), C(160, 70, 255), C(226, 180, 255)),

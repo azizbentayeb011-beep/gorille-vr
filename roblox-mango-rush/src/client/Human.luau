@@ -275,11 +275,12 @@ function POSES.run(phase, power)
     })
 end
 
-POSES.grab = with({ pitch = -0.05, yaw = -0.35, spine = -0.3, nod = 0.1, hipL = 1.75, kneeL = 1.9, ankleL = -0.3, hipR = 0.55, kneeR = 1.5, ankleR = -0.5, apart = 0.2, armL = 0.75, elbowL = 0.25, outL = 0.25, armR = 0.4, elbowR = 0.35, outR = 2.1 })
-POSES.spin = with({ pitch = -0.04, spine = -0.06, hipL = 0.9, kneeL = 1.5, ankleL = -0.5, hipR = -0.1, kneeR = 0.45, ankleR = -0.6, armL = 0.9, elbowL = 1.7, outL = 0.25, armR = 0.7, elbowR = 1.7, outR = 0.25, look = 0.3 })
+POSES.heroL = with({ pitch = -0.06, roll = -0.24, spine = 0.06, nod = 0.12, hipL = -0.25, kneeL = 0.45, ankleL = -0.6, hipR = 1.25, kneeR = 1.55, ankleR = -0.4, apart = 0.16, armL = 0.25, outL = 2.75, elbowL = 0.25, armR = -0.2, outR = 0.75, elbowR = 0.35 }) -- poing gauche leve, un genou monte, corps penche
+POSES.heroR = with({ pitch = -0.06, roll = 0.24, spine = 0.06, nod = 0.12, hipR = -0.25, kneeR = 0.45, ankleR = -0.6, hipL = 1.25, kneeL = 1.55, ankleL = -0.4, apart = 0.16, armR = 0.25, outR = 2.75, elbowR = 0.25, armL = -0.2, outL = 0.75, elbowL = 0.35 }) -- le meme, de l'autre cote
+POSES.wheel = with({ spine = 0.04, hipL = 0.1, kneeL = 0.12, ankleL = -0.5, hipR = 0.1, kneeR = 0.12, ankleR = -0.5, apart = 0.62, armL = 0.1, outL = 1.85, elbowL = 0.1, armR = 0.1, outR = 1.85, elbowR = 0.1 }) -- roue : bras et jambes en etoile
+POSES.star = with({ pitch = -0.12, spine = -0.05, nod = 0.1, hipL = 0.75, kneeL = 0.95, ankleL = -0.35, hipR = 0.2, kneeR = 0.4, ankleR = -0.45, apart = 0.3, armL = 0.2, outL = 1.75, elbowL = 0.3, armR = 0.2, outR = 1.75, elbowR = 0.3 }) -- fin de saut : bras grands ouverts
+POSES.ball = with({ pitch = -0.3, spine = -1.05, nod = -0.75, hipL = 2.15, kneeL = 2.35, ankleL = 0.1, hipR = 2.05, kneeR = 2.3, ankleR = 0.1, apart = 0.1, armL = 1.5, outL = 0.12, elbowL = 1.2, armR = 1.5, outR = 0.12, elbowR = 1.2 }) -- roulade : corps en boule
 POSES.flip = with({ pitch = -0.1, spine = -0.6, nod = -0.4, hipL = 1.95, kneeL = 2.1, ankleL = -0.3, hipR = 1.8, kneeR = 2.15, ankleR = -0.3, apart = 0.12, armL = 1.15, elbowL = 0.9, outL = 0.15, armR = 1.15, elbowR = 0.9, outR = 0.15 })
-POSES.fall = with({ pitch = -0.1, spine = -0.06, hipL = 0.75, kneeL = 0.85, ankleL = -0.35, hipR = 0.05, kneeR = 0.45, ankleR = -0.45, apart = 0.12, armL = 0.35, outL = 1.35, elbowL = 0.4, armR = 0.15, outR = 1.35, elbowR = 0.4 })
-POSES.slide = with({ pitch = 1.1, yaw = -0.3, roll = 0.12, spine = -0.35, nod = -0.5, look = 0.25, hipL = 0.5, kneeL = 0.08, ankleL = 0.1, hipR = 1.25, kneeR = 1.75, armL = -0.8, outL = 0.45, elbowL = 0.25, armR = 0.9, outR = 1.3, elbowR = 0.5 })
 POSES.down = with({ pitch = 1.5, spine = 0.05, hipL = 0.35, kneeL = 0.7, hipR = 0.02, kneeR = 0.15, apart = 0.2, armL = 0.3, outL = 1.15, elbowL = 0.5, armR = 0.2, outR = 1.3, elbowR = 0.4, look = 0.4 })
 Human.POSES = POSES
 

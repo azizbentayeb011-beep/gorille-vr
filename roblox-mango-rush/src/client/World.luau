@@ -575,18 +575,22 @@ function World:buildTrain(cars, color)
     return buildTrain(self.cfg, cars, color, false)
 end
 
-local RED, WHITE = C(226, 28, 34), C(250, 248, 242)
+local RED, WHITE, BLACK = C(206, 18, 26), C(226, 228, 238), C(13, 13, 20)
 
--- Panneau rouge a bandes blanches penchees, des deux cotes. Une bande = deux coins colles.
+-- Bande rouge et blanche a carreaux droits
 local function stripes(m, width, height, y, z)
-    part(m, Vector3.new(width, height, 0.28), at(0, y, z), RED, M.SmoothPlastic)
-    local half = width / 8
-    for i = 0, 3 do
-        local x = -width / 2 + i * half * 2
-        for k = 0, 1 do
-            local turn = CFrame.Angles(0, math.pi / 2, 0)
-            wedge(m, Vector3.new(0.35, height, half), at(x + half * (k + 0.5), y, z) * (if k == 0 then turn else CFrame.Angles(0, 0, math.pi) * turn), WHITE, M.SmoothPlastic)
-        end
+    local n = 9
+    local size = width / n
+    for i = 1, n do
+        part(m, Vector3.new(size, height, 0.34), at((i - 0.5) * size - width / 2, y, z), if i % 2 == 1 then RED else WHITE, M.SmoothPlastic)
+    end
+end
+
+-- Deux pieds noirs avec leur semelle
+local function legs(m, x, height, z)
+    for side = -1, 1, 2 do
+        part(m, Vector3.new(0.42, height, 0.42), at(side * x, height / 2, z), BLACK, M.SmoothPlastic)
+        part(m, Vector3.new(0.6, 0.35, 1.9), at(side * x, 0.17, z), BLACK, M.SmoothPlastic)
     end
 end
 
@@ -597,42 +601,45 @@ local BUILDERS = {
     ramp = function(cfg)
         return model(function(m)
             local len, h = cfg.RAMP_LENGTH, cfg.TRAIN_HEIGHT
-            wedge(m, Vector3.new(6.6, h - 0.4, len), at(0, h / 2 - 0.2, -len / 2) * CFrame.Angles(0, math.pi, 0), C(96, 92, 88), M.CorrodedMetal)
+            wedge(m, Vector3.new(6.6, h - 0.4, len), at(0, h / 2 - 0.2, -len / 2) * CFrame.Angles(0, math.pi, 0), C(44, 47, 60), M.SmoothPlastic)
             local long = math.sqrt(len * len + h * h)
             local slope = at(0, h / 2, -len / 2) * CFrame.Angles(math.atan2(h, len), 0, 0)
-            part(m, Vector3.new(7, 0.3, long), slope * at(0, -0.15, 0), C(138, 134, 126), M.DiamondPlate)
+            part(m, Vector3.new(7, 0.3, long), slope * at(0, -0.15, 0), C(172, 180, 198), M.SmoothPlastic)
             for side = -1, 1, 2 do
-                part(m, Vector3.new(0.4, 0.5, long), slope * at(side * 3.5, 0, 0), C(200, 150, 34), M.Metal)
+                part(m, Vector3.new(0.4, 0.5, long), slope * at(side * 3.5, 0, 0), WHITE, M.SmoothPlastic)
             end
             for i = -3, 3 do
-                detail(m, Vector3.new(6.4, 0.12, 0.3), slope * at(0, 0.05, i * 2.6), C(200, 150, 34), M.Metal)
+                detail(m, Vector3.new(6.4, 0.12, 0.3), slope * at(0, 0.05, i * 2.6), C(140, 149, 170), M.SmoothPlastic)
             end
         end)
     end,
-    -- barrieres fines : un seul panneau entre deux poteaux, avec un rebord etroit en haut
+    -- barriere basse (a sauter) : cadre noir, rebord blanc, bande rouge et blanche, deux lampes jaunes
     low = function(cfg)
         return model(function(m)
             local h, mid = cfg.LOW_TOP, -cfg.BARRIER_LENGTH / 2
-            part(m, Vector3.new(7.4, 0.24, 0.6), at(0, h - 0.12, mid), RED, M.SmoothPlastic)
-            stripes(m, 7.2, 1.3, h - 0.85, mid)
-            part(m, Vector3.new(7, 0.3, 0.2), at(0, 0.85, mid), RED, M.SmoothPlastic)
+            legs(m, 3.3, h - 0.3, mid)
+            part(m, Vector3.new(7, 0.36, 0.8), at(0, h - 0.18, mid), WHITE, M.SmoothPlastic)
+            stripes(m, 6.3, 1.15, h - 0.94, mid)
+            part(m, Vector3.new(6.3, 0.75, 0.3), at(0, h - 1.88, mid), BLACK, M.SmoothPlastic)
             for side = -1, 1, 2 do
-                part(m, Vector3.new(0.34, h - 0.2, 0.34), at(side * 3.4, (h - 0.2) / 2, mid), WHITE, M.SmoothPlastic)
-                part(m, Vector3.new(0.8, 0.25, 1.5), at(side * 3.4, 0.12, mid), DARK, M.Metal)
-                cylinder(m, 0.55, 0.4, at(side * 3.4, h + 0.2, mid), C(255, 176, 30), M.Neon) -- feu orange
+                part(m, Vector3.new(0.62, 0.62, 0.62), at(side * 3.3, h + 0.2, mid), C(255, 226, 20), M.Neon)
             end
         end)
     end,
+    -- barriere haute (a passer en glissade, ou a sauter) : panneau noir, deux fleches vers le bas
     high = function(cfg)
         return model(function(m)
             local b, t, mid = cfg.HIGH_BOTTOM, cfg.HIGH_TOP, -cfg.BARRIER_LENGTH / 2
-            part(m, Vector3.new(7.6, 0.24, 0.6), at(0, t - 0.12, mid), RED, M.SmoothPlastic)
-            stripes(m, 7.4, t - b - 0.3, (b + t) / 2 - 0.1, mid)
-            for side = -1, 1, 2 do
-                part(m, Vector3.new(0.34, t - 0.2, 0.34), at(side * 3.6, (t - 0.2) / 2, mid), WHITE, M.SmoothPlastic)
-                part(m, Vector3.new(0.38, 0.5, 0.38), at(side * 3.6, 1.6, mid), RED, M.SmoothPlastic)
-                part(m, Vector3.new(0.8, 0.25, 1.5), at(side * 3.6, 0.12, mid), DARK, M.Metal)
-                cylinder(m, 0.55, 0.4, at(side * 3.6, t + 0.2, mid), C(255, 176, 30), M.Neon)
+            legs(m, 3.35, t - 0.3, mid)
+            part(m, Vector3.new(7.3, 0.4, 0.9), at(0, t - 0.2, mid), WHITE, M.SmoothPlastic)
+            part(m, Vector3.new(6.4, t - b - 0.95, 0.26), at(0, (t + b + 0.15) / 2, mid), C(21, 22, 32), M.SmoothPlastic)
+            stripes(m, 6.4, 0.6, b + 0.3, mid)
+            for i, color in { C(74, 77, 92), C(206, 209, 224) } do
+                for side = -1, 1, 2 do
+                    for face = -1, 1, 2 do
+                        detail(m, Vector3.new(1.45, 0.34, 0.1), at(side * 0.56, t - 0.35 - i * 0.78, mid + face * 0.16) * CFrame.Angles(0, 0, side * 0.62), color, M.SmoothPlastic)
+                    end
+                end
             end
         end)
     end,

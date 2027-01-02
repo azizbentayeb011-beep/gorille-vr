@@ -23,11 +23,12 @@ Config.SOUND_IDS = { steps = {}, roof = {}, jump = {}, land = {}, roll = {}, coi
 -- DENSE : rangees de pieces plus longues, murs plus serres et plus hauts
 -- HARD : part des obstacles difficiles au depart (murs de barrieres, doubles barrieres) ; elle monte avec la distance
 Config.BARRIERS, Config.HURDLES, Config.HARD = 0.4, 0.8, 0.2
+Config.FIGURES = 0.22 -- part des figures au debut (elle monte avec la distance) : plusieurs rangees d'obstacles a la suite (voir Sim.generateFigure)
 Config.MODES = {
     { Id = "normal", Name = "Normal", Info = "De plus en plus vite" },
     { Id = "lave", Name = "Sol en lave", Info = "Reste sur les trains !", LAVA = true, MAX_SPEED = 120, ACCEL = 1.1 },
     { Id = "blitz", Name = "Blitz", Info = "Très vite dès le départ", START_SPEED = 80, MAX_SPEED = 160, ACCEL = 1.8, HARD = 0.3 },
-    { Id = "impossible", Name = "Impossible", Info = "À fond, des pièces partout", START_SPEED = 110, MAX_SPEED = 165, ACCEL = 1.6, HARD = 0.35, BARRIERS = 0.3, HURDLES = 1, WALL = 1, DENSE = true },
+    { Id = "impossible", Name = "Impossible", Info = "À fond, des pièces partout", START_SPEED = 110, MAX_SPEED = 165, ACCEL = 1.6, HARD = 0.25, FIGURES = 0.08, BARRIERS = 0.3, HURDLES = 1, WALL = 1, DENSE = true },
 }
 
 -- Mouvements
@@ -45,7 +46,7 @@ Config.CAR_LENGTH = 40
 Config.RAMP_LENGTH = 16
 Config.LOW_TOP = 3.5
 Config.HIGH_BOTTOM = 3.2
-Config.HIGH_TOP = 5.7 -- assez bas pour sauter par-dessus
+Config.HIGH_TOP = 6.4 -- assez bas pour sauter par-dessus
 Config.BARRIER_LENGTH = 1.4 -- fine (pas moins : a pleine vitesse on passerait a travers)
 
 -- Accessoires de la boutique. Colors : couleurs du dessin dans la boutique.
@@ -76,6 +77,7 @@ Config.SKINS = {
     { Id = "glace", Name = "Glace", Price = 1800, Colors = { "#f0faff", "#185cc8" } },
     { Id = "volcan", Name = "Volcan", Price = 2200, Colors = { "#ff7014", "#2c262a" } },
     { Id = "dragon", Name = "Dragon", Price = 2500, Colors = { "#e8301e", "#f6b432" } },
+    { Id = "lumineux", Name = "Lumineux", Price = 3500, Colors = { "#ffffff", "#7df0ff" } },
     { Id = "or", Name = "Tout en or", Price = 3000, Colors = { "#ffd65a", "#be7c14" } },
 }
 
@@ -84,7 +86,7 @@ Config.SKINS = {
 -- 0 : pas de bouton Robux, l'objet s'achete seulement avec les pieces du jeu.
 Config.PASSES = {
     street = 0, casual = 0, soldat = 0, renard = 0, neon = 0, aviateur = 0,
-    ["galaxie-skin"] = 0, lagon = 0, glace = 0, volcan = 0, dragon = 0, ["or"] = 0,
+    ["galaxie-skin"] = 0, lagon = 0, glace = 0, volcan = 0, dragon = 0, ["or"] = 0, lumineux = 0,
 }
 
 -- Numero du Pass d'un objet, ou nil

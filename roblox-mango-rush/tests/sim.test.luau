@@ -305,6 +305,23 @@ test("obstacles difficiles : de plus en plus de murs et de doubles barrieres, da
     end
 end)
 
+test("figures : trois rangees, allee de pieces, bouquet et trois rampes apparaissent toutes", function()
+    local seen = { rampes = 0, rangees = 0, allee = 0 }
+    for seed = 1, 20 do
+        local s = newSim(seed); s.cfg = setmetatable({ VIEW = 9000 }, { __index = Config }); s:generate()
+        local rows, coins = {}, {}
+        for _, o in s.obstacles do
+            if (o.base or 0) == 0 then
+                local key = o.kind .. o.z; rows[key] = (rows[key] or 0) + 1
+                if rows[key] == 3 and o.kind == "ramp" then seen.rampes += 1 elseif rows[key] == 3 and o.kind ~= "train" then seen.rangees += 1 end
+            end
+        end
+        for _, p in s.pickups do coins[p.z] = (coins[p.z] or 0) + (if p.y == 2.5 and p.lane ~= 0 then 1 else 0); if coins[p.z] == 2 then seen.allee += 1 end end
+    end
+    print("  figures :", seen.rampes, "triples rampes,", seen.rangees, "rangees,", seen.allee, "paires de pieces")
+    assert(seen.rampes > 10 and seen.rangees > 100 and seen.allee > 200)
+end)
+
 -- Ce qui est pose sur les trains (barrieres et pieces) doit toujours pouvoir s'eviter
 test("toits des trains : des pieces et des barrieres, toutes evitables", function()
     local H = Config.TRAIN_HEIGHT

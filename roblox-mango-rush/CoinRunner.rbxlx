@@ -118,11 +118,12 @@ Config.SOUND_IDS = { steps = {}, roof = {}, jump = {}, land = {}, roll = {}, coi
 -- DENSE : rangees de pieces plus longues, murs plus serres et plus hauts
 -- HARD : part des obstacles difficiles au depart (murs de barrieres, doubles barrieres) ; elle monte avec la distance
 Config.BARRIERS, Config.HURDLES, Config.HARD = 0.4, 0.8, 0.2
+Config.FIGURES = 0.22 -- part des figures au debut (elle monte avec la distance) : plusieurs rangees d'obstacles a la suite (voir Sim.generateFigure)
 Config.MODES = {
     { Id = "normal", Name = "Normal", Info = "De plus en plus vite" },
     { Id = "lave", Name = "Sol en lave", Info = "Reste sur les trains !", LAVA = true, MAX_SPEED = 120, ACCEL = 1.1 },
     { Id = "blitz", Name = "Blitz", Info = "Très vite dès le départ", START_SPEED = 80, MAX_SPEED = 160, ACCEL = 1.8, HARD = 0.3 },
-    { Id = "impossible", Name = "Impossible", Info = "À fond, des pièces partout", START_SPEED = 110, MAX_SPEED = 165, ACCEL = 1.6, HARD = 0.35, BARRIERS = 0.3, HURDLES = 1, WALL = 1, DENSE = true },
+    { Id = "impossible", Name = "Impossible", Info = "À fond, des pièces partout", START_SPEED = 110, MAX_SPEED = 165, ACCEL = 1.6, HARD = 0.25, FIGURES = 0.08, BARRIERS = 0.3, HURDLES = 1, WALL = 1, DENSE = true },
 }
 
 -- Mouvements
@@ -140,7 +141,7 @@ Config.CAR_LENGTH = 40
 Config.RAMP_LENGTH = 16
 Config.LOW_TOP = 3.5
 Config.HIGH_BOTTOM = 3.2
-Config.HIGH_TOP = 5.7 -- assez bas pour sauter par-dessus
+Config.HIGH_TOP = 6.4 -- assez bas pour sauter par-dessus
 Config.BARRIER_LENGTH = 1.4 -- fine (pas moins : a pleine vitesse on passerait a travers)
 
 -- Accessoires de la boutique. Colors : couleurs du dessin dans la boutique.
@@ -171,6 +172,7 @@ Config.SKINS = {
     { Id = "glace", Name = "Glace", Price = 1800, Colors = { "#f0faff", "#185cc8" } },
     { Id = "volcan", Name = "Volcan", Price = 2200, Colors = { "#ff7014", "#2c262a" } },
     { Id = "dragon", Name = "Dragon", Price = 2500, Colors = { "#e8301e", "#f6b432" } },
+    { Id = "lumineux", Name = "Lumineux", Price = 3500, Colors = { "#ffffff", "#7df0ff" } },
     { Id = "or", Name = "Tout en or", Price = 3000, Colors = { "#ffd65a", "#be7c14" } },
 }
 
@@ -179,7 +181,7 @@ Config.SKINS = {
 -- 0 : pas de bouton Robux, l'objet s'achete seulement avec les pieces du jeu.
 Config.PASSES = {
     street = 0, casual = 0, soldat = 0, renard = 0, neon = 0, aviateur = 0,
-    ["galaxie-skin"] = 0, lagon = 0, glace = 0, volcan = 0, dragon = 0, ["or"] = 0,
+    ["galaxie-skin"] = 0, lagon = 0, glace = 0, volcan = 0, dragon = 0, ["or"] = 0, lumineux = 0,
 }
 
 -- Numero du Pass d'un objet, ou nil
@@ -268,6 +270,7 @@ Sim.__index = Sim
 local STEP = 1 / 120
 local STEP_UP = 2 -- hauteur qu'on peut monter sans se cogner
 local BARRIER_STEP = 1.9 -- pareil pour une barriere : si on arrive presque au-dessus, on se pose dessus
+local HIGH_STEP = 2.5 -- un peu plus pour la grande : elle reste facile a sauter
 local TRIP = 24 -- petit saut quand on trebuche sur une barriere
 local PLAYER_HALF = 1.05
 local STAND_HEIGHT = 4.2
@@ -352,10 +355,10 @@ function Sim:addPickup(kind, lane, z, y)
 end
 
 -- base : hauteur du sol sous la barriere (0, ou le toit d'un train)
-function Sim:addBarrier(lane, z, base)
+function Sim:addBarrier(lane, z, base, kind)
     local c = self.cfg
     base = base or 0
-    if self.rng() < 0.55 then
+    if (kind or if self.rng() < 0.55 then "low" else "high") == "low" then
         return self:addObstacle("low", lane, z, c.BARRIER_LENGTH, base, base + c.LOW_TOP, { base = base })
     end
     return self:addObstacle("high", lane, z, c.BARRIER_LENGTH, base + c.HIGH_BOTTOM, base + c.HIGH_TOP, { base = base })
@@ -367,8 +370,8 @@ function Sim:hardness(z)
 end
 
 -- Barriere sur toute la largeur : tous les couloirs libres ont la meme, changer de couloir ne sert a rien
-function Sim:addBarrierWall(path, z)
-    local first = self:addBarrier(path, z)
+function Sim:addBarrierWall(path, z, kind)
+    local first = self:addBarrier(path, z, 0, kind)
     for lane = -1, 1 do
         if lane ~= path and self.busy[lane] + self.cruise * 0.55 <= z then
             self:addObstacle(first.kind, lane, z, first.len, first.bottom, first.top, { base = 0 })
@@ -515,6 +518,102 @@ function Sim:addTrain(lane, z, onlyRamp)
     end
 end
 
+-- Figures : des obstacles a la suite sur les trois couloirs. Renvoie l'endroit ou la figure finit.
+function Sim:generateFigure(path, start, z)
+    local rng, dense = self.rng, self.cfg.DENSE
+    local gap = math.max(54, self.cruise * 0.95) -- le temps de finir un geste avant le suivant
+    local function wall(kind)
+        table.insert(self.pathLog, { z = z, lane = path, kind = self:addBarrierWall(path, z, kind) })
+    end
+    local function hurdle()
+        local kind, from = self:addCoinHurdle(path, z)
+        table.insert(self.pathLog, { z = from, lane = path, kind = kind })
+    end
+    local function coin(lane, d, y)
+        self:addPickup("coin", lane, d, y)
+        if dense then
+            self:addPickup("coin", lane, d, y + 2.6)
+        end
+    end
+    local share = self.cfg.WALL or math.min(0.9, 0.45 + z / 12000)
+    local function line(from, to) -- des pieces dans les mauvais couloirs
+        for lane = -1, 1 do
+            if lane ~= path and rng() < share then
+                for d = from, to, if dense then 4 else 6 do
+                    coin(lane, d, 2.5)
+                end
+            end
+        end
+    end
+    local pick = rng()
+    local alley = pick >= 0.35 and pick < 0.6 and path == 0
+    if not alley then
+        line(start, z - 9)
+    end
+    if pick < 0.35 then -- trois rangees : haute, basse, haute (ou l'inverse), des pieces entre deux
+        local low = rng() < 0.35
+        for i = 1, 3 do
+            wall(if (i % 2 == 1) == low then "low" else "high")
+            if i < 3 then
+                if dense then
+                    line(z + gap * 0.4, z + gap * 0.85)
+                else
+                    for lane = -1, 1 do
+                        if lane ~= path and rng() < 0.75 then
+                            coin(lane, z + gap / 2, 2.5)
+                        end
+                    end
+                end
+                z += gap
+            end
+        end
+    elseif alley then -- allee : des pieces des deux cotes, tout se passe au milieu
+        local first = z
+        for _, kind in { "low", "high", "low" } do
+            self:addBarrier(0, z, 0, kind)
+            table.insert(self.pathLog, { z = z, lane = 0, kind = kind })
+            z += gap
+        end
+        hurdle()
+        for d = math.min(start, first), z, if dense then 5 else 6 do
+            coin(-1, d, 2.5)
+            coin(1, d, 2.5)
+        end
+    elseif pick < 0.8 then -- barrieres basses, puis un bouquet de pieces
+        wall("low")
+        z += gap
+        hurdle()
+        for lane = -1, 1 do
+            if lane ~= path then
+                for k = -1, 1 do
+                    self:addPickup("coin", lane, z + k * 3, 3.2 + k * 1.7)
+                end
+            end
+        end
+    else -- trois rampes vers trois trains
+        local c = self.cfg
+        local cars = 2 + math.floor(rng() * 2)
+        local len, roof = cars * c.CAR_LENGTH, z + c.RAMP_LENGTH
+        table.insert(self.pathLog, { z = z, lane = path, kind = "none" })
+        for lane = -1, 1 do
+            self:addObstacle("ramp", lane, z, c.RAMP_LENGTH, 0, c.TRAIN_HEIGHT)
+            self:addObstacle("train", lane, roof, len, 0, c.TRAIN_HEIGHT, { cars = cars, color = 1 + math.floor(rng() * 4) })
+            self.busy[lane] = roof + len
+            if lane ~= path then
+                self:addRoofCoins(lane, roof, len)
+            end
+        end
+        local d = math.max(24, self.cruise * 0.6)
+        if d <= len - self.cruise * 0.4 then
+            local kind, from = self:addRoofHurdle(path, roof + d, 0.6)
+            table.insert(self.pathLog, { z = from, lane = path, kind = kind })
+        end
+        z = roof + len
+        table.insert(self.pathLog, { z = z, lane = path, kind = "none" }) -- rester sur ce train jusqu'au bout
+    end
+    return z
+end
+
 function Sim:generateRow()
     local prev, z = self.rowZ, self.nextRow
     local rng = self.rng
@@ -531,6 +630,12 @@ function Sim:generateRow()
         self.path = options[1 + math.floor(rng() * #options)]
     end
     local path = self.path
+
+    if math.max(self.busy[-1], self.busy[0], self.busy[1]) + self.cruise * 0.55 <= z and rng() < math.min(0.65, self.cfg.FIGURES + z / 12000) then
+        self.rowZ = self:generateFigure(path, prev + math.max(33, self.cruise * 0.6), z)
+        self.nextRow = self.rowZ + math.max(55, self.cruise * 1.05)
+        return
+    end
 
     local kind, from = "none", z
     local hard = rng() < self:hardness(z)
@@ -648,7 +753,7 @@ end
 
 -- On se pose aussi sur les barrieres, des qu'on arrive presque au-dessus
 local function stepOf(o)
-    return if o.kind == "train" or o.kind == "ramp" then STEP_UP else BARRIER_STEP
+    return if o.kind == "low" then BARRIER_STEP elseif o.kind == "high" then HIGH_STEP else STEP_UP
 end
 
 function Sim:touches(o, near)
@@ -1625,7 +1730,7 @@ local function startIntro()
     world:reset(sim)
     intro = Intro.new(sim)
     world.intro = intro
-    runner.moves.jumps = 2 -- le prochain saut est un salto
+    runner.moves.jumps = 3 -- le prochain saut est un salto
     mode = "intro"
     hud.introTitle.Visible = false
     hud:show("intro")
@@ -2093,6 +2198,162 @@ loading = false
 ]]></string>
         </Properties>
         <Item class="ModuleScript" referent="13">
+          <Properties>
+            <string name="Name">Aura</string>
+            <string name="Source"><![CDATA[--[[
+    COIN RUNNER - effets du skin Lumineux
+    Lumiere autour du corps, flocons blancs et turquoise, ruban de lumiere derriere lui.
+]]
+local Human = require(script.Parent:WaitForChild("Human"))
+
+local Aura = {}
+Aura.__index = Aura
+
+local C = Color3.fromRGB
+local WHITE, CYAN = C(255, 255, 255), C(90, 240, 255)
+local COUNT, LIFE = 26, 1.3
+local rng = Random.new()
+
+-- Un flocon : trois branches, chacune avec ses petites pointes (liste de { cadre, longueur })
+local function bars()
+    local list = {}
+    for i = 0, 5 do
+        local arm = CFrame.Angles(0, 0, i * math.pi / 3)
+        table.insert(list, { arm * CFrame.new(0, 0.25, 0), 0.5 })
+        for side = -1, 1, 2 do
+            table.insert(list, { arm * CFrame.new(side * 0.075, 0.37, 0) * CFrame.Angles(0, 0, -side * 0.8), 0.2 })
+        end
+    end
+    return list
+end
+
+local function flakeMesh()
+    local piece = { verts = {}, normals = {}, colors = {}, tris = {}, material = Enum.Material.Neon }
+    for _, bar in bars() do
+        local cf, h = bar[1], bar[2] / 2
+        for face = -1, 1, 2 do
+            local first = #piece.verts
+            for _, p in { { -0.035, -h }, { 0.035, -h }, { 0.035, h }, { -0.035, h } } do
+                table.insert(piece.verts, cf * Vector3.new(p[1], p[2], face * 0.02))
+                table.insert(piece.normals, Vector3.new(0, 0, face))
+                table.insert(piece.colors, WHITE)
+            end
+            for _, t in if face > 0 then { { 1, 2, 3 }, { 1, 3, 4 } } else { { 3, 2, 1 }, { 4, 3, 1 } } do
+                table.insert(piece.tris, { first + t[1], first + t[2], first + t[3] })
+            end
+        end
+    end
+    return piece
+end
+
+local function quiet(p)
+    p.Anchored = true
+    p.CanCollide, p.CanTouch, p.CanQuery, p.CastShadow = false, false, false, false
+    return p
+end
+
+function Aura.new(parent)
+    local self = setmetatable({}, Aura)
+    self.folder = Instance.new("Folder")
+    self.folder.Name = "Aura"
+    self.folder.Parent = parent
+    self.flakes, self.wait = {}, 0
+
+    -- ruban de lumiere et lampe, portes par un point invisible
+    local p = quiet(Instance.new("Part"))
+    p.Size, p.Transparency = Vector3.one * 0.1, 1
+    self.holder = p
+    local left, right = Instance.new("Attachment"), Instance.new("Attachment")
+    left.Position, right.Position = Vector3.new(-0.38, 0, 0), Vector3.new(0.38, 0, 0)
+    left.Parent, right.Parent = p, p
+    local trail = Instance.new("Trail")
+    trail.Attachment0, trail.Attachment1 = left, right
+    trail.Color = ColorSequence.new(C(190, 236, 255))
+    trail.Transparency = NumberSequence.new(0.35, 1)
+    trail.LightEmission, trail.LightInfluence = 0.6, 0
+    trail.Lifetime = 0.45
+    trail.Parent = p
+    self.trail = trail
+    local lamp = Instance.new("PointLight")
+    lamp.Color, lamp.Range, lamp.Brightness = C(226, 246, 255), 16, 2.2
+    lamp.Parent = p
+    p.Parent = self.folder
+
+    -- lisere blanc tout autour du corps : avec le Bloom du jeu, il fait le halo
+    local glow = Instance.new("Highlight")
+    glow.FillColor, glow.FillTransparency = WHITE, 0.55
+    glow.OutlineColor, glow.OutlineTransparency = WHITE, 0
+    glow.DepthMode = Enum.HighlightDepthMode.Occluded
+    self.glow = glow
+
+    task.spawn(function()
+        local ok, mesh = pcall(Human.meshPart, flakeMesh(), 1)
+        for i = 1, COUNT do
+            local f
+            if ok and mesh then
+                f = mesh:Clone()
+            else -- si Roblox refuse les maillages : de petits eclats
+                f = Instance.new("Part")
+                f.Size, f.Material = Vector3.new(0.5, 0.5, 0.05), Enum.Material.Neon
+            end
+            quiet(f)
+            f.Color = if i % 2 == 0 then CYAN else WHITE
+            self.flakes[i] = { part = f, life = 0 }
+        end
+    end)
+    return self
+end
+
+-- body : dossier du personnage ; at : sa position ; z : distance parcourue ; speed : sa vitesse ; running : en course
+function Aura:update(dt, body, at, z, speed, running)
+    self.glow.Parent = body
+    self.trail.Enabled = running
+    if self.last and math.abs(at.Z - self.last) > 400 then
+        self.trail:Clear() -- le monde vient d'etre ramene vers 0
+    end
+    self.last = at.Z
+    self.holder.CFrame = CFrame.new(at + Vector3.new(0, 1.5, 0.5))
+    self.wait -= dt
+    for _, f in self.flakes do
+        if f.life <= 0 and self.wait <= 0 then
+            self.wait = if running then 0.05 else 0.16
+            f.life = LIFE
+            f.z = z + (if running then rng:NextNumber(0, 4) else rng:NextNumber(-2, 2))
+            f.x, f.y = at.X + rng:NextNumber(-2.2, 2.2), at.Y + rng:NextNumber(0.4, 4.2)
+            f.vx, f.vy, f.vz = rng:NextNumber(-3, 3), rng:NextNumber(-1, 3), speed * rng:NextNumber(0.55, 0.9)
+            f.turn = Vector3.new(rng:NextNumber(-4, 4), rng:NextNumber(-5, 5), rng:NextNumber(-4, 4))
+            f.spin = rng:NextNumber(0, 6)
+            f.size = rng:NextNumber(0.6, 1.1)
+            f.base = f.base or f.part.Size
+            f.part.Size = f.base * f.size
+            f.part.Parent = self.folder
+        end
+        if f.life > 0 then
+            f.life -= dt
+            f.spin += dt
+            f.x, f.y, f.z = f.x + f.vx * dt, f.y + f.vy * dt, f.z + f.vz * dt
+            f.part.CFrame = CFrame.new(f.x, f.y, at.Z + z - f.z) * CFrame.Angles(f.turn.X * f.spin, f.turn.Y * f.spin, f.turn.Z * f.spin)
+            f.part.Transparency = math.clamp(1 - f.life / LIFE * 1.6, 0, 1)
+            if f.life <= 0 then
+                f.part.Parent = nil
+            end
+        end
+    end
+end
+
+function Aura:destroy()
+    self.glow:Destroy()
+    self.folder:Destroy()
+    for _, f in self.flakes do
+        f.part:Destroy()
+    end
+end
+
+return Aura
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="14">
           <Properties>
             <string name="Name">Body</string>
             <string name="Source"><![CDATA[--[[
@@ -2736,6 +2997,41 @@ end
 
 local function buildGear(look)
     local gear = newMesh("Gear", "head", Enum.Material.SmoothPlastic)
+    if look.gear == "crown" then
+        -- couronne a pointes inegales, blanche, contours noirs comme au feutre
+        local POINTS = { 0.3, 0.22, 0.34, 0.2, 0.28, 0.24, 0.32, 0.19, 0.27 }
+        local n = #POINTS
+        local function at(u, k) -- u : tour complet de 0 a 1 ; k : hauteur de 0 a 1
+            local s = (u % 1) * n
+            local tip = 1 - math.abs(s % 1 - 0.5) * 2
+            local y = 0.25 + k * (0.1 + POINTS[1 + math.floor(s) % n] * tip)
+            local a, r = u * TAU, 0.46 + 0.12 * (y - 0.25)
+            return V(math.cos(a) * r, y, math.sin(a) * r * 1.1 - 0.03)
+        end
+        local steps = n * 10
+        for _, inner in { 1, 0.95 } do
+            local first = #gear.verts + 1
+            for row = 0, 4 do
+                for s = 0, steps - 1 do
+                    local p = at(s / steps, row / 4)
+                    table.insert(gear.verts, V(p.X * inner, p.Y, p.Z * inner))
+                    table.insert(gear.colors, shade(look.gearColor, if inner == 1 then 1 else 0.78))
+                end
+            end
+            stitch(gear, first, 5, steps)
+        end
+        for _, line in { { 1, 0.017 }, { 0.06, 0.017 }, { 0.3, 0.009 } } do
+            tube(gear, steps + 1, 6, function(t)
+                return at(t, line[1]) * 1.004
+            end, function()
+                return line[2]
+            end, function()
+                return look.gearTip
+            end)
+        end
+        table.insert(gear.blobs, { cf = CFrame.new(0, 0.34, 0.02), size = V(0.96, 0.16, 0.94), color = look.gearColor })
+        return gear
+    end
     for side = -1, 1, 2 do
         if look.gear == "horns" then
             -- cornes annelees, courbees vers l'interieur
@@ -2843,6 +3139,12 @@ function Body.build(look)
             end
             for _, b in mesh.blobs do
                 b.color = look.paint(b.cf.Position, b.color, mesh.name)
+            end
+        end
+        if look.aura and mesh.name ~= "Gear" and mesh.name ~= "Face" then -- corps de lumiere : presque plus d'ombres
+            for i, color in mesh.colors do
+                local light = math.max(0.8, (color.R + color.G + color.B) / 3)
+                mesh.colors[i] = C(196, 220, 244):Lerp(C(255, 255, 255), smooth(0.8, 0.9, light))
             end
         end
         mesh.material = look.material or mesh.material
@@ -3270,7 +3572,7 @@ function Body.buildCape(style)
 
     local pieces = {}
     for band = 1, bands do
-        local piece = newMesh("Cape" .. band, "cape" .. band, Enum.Material.Fabric)
+        local piece = newMesh("Cape" .. band, "cape" .. band, style.material or Enum.Material.Fabric)
         piece.normals = {}
         local drop = V(0, (band - 1) / bands * Body.CAPE_LENGTH, 0)
         local from = (band - 1) * sub * seg
@@ -3426,7 +3728,7 @@ return Body
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="14">
+        <Item class="ModuleScript" referent="15">
           <Properties>
             <string name="Name">Hud</string>
             <string name="Source"><![CDATA[--[[
@@ -4628,7 +4930,7 @@ return Hud
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="15">
+        <Item class="ModuleScript" referent="16">
           <Properties>
             <string name="Name">Human</string>
             <string name="Source"><![CDATA[--[[
@@ -4908,11 +5210,12 @@ function POSES.run(phase, power)
     })
 end
 
-POSES.grab = with({ pitch = -0.05, yaw = -0.35, spine = -0.3, nod = 0.1, hipL = 1.75, kneeL = 1.9, ankleL = -0.3, hipR = 0.55, kneeR = 1.5, ankleR = -0.5, apart = 0.2, armL = 0.75, elbowL = 0.25, outL = 0.25, armR = 0.4, elbowR = 0.35, outR = 2.1 })
-POSES.spin = with({ pitch = -0.04, spine = -0.06, hipL = 0.9, kneeL = 1.5, ankleL = -0.5, hipR = -0.1, kneeR = 0.45, ankleR = -0.6, armL = 0.9, elbowL = 1.7, outL = 0.25, armR = 0.7, elbowR = 1.7, outR = 0.25, look = 0.3 })
+POSES.heroL = with({ pitch = -0.06, roll = -0.24, spine = 0.06, nod = 0.12, hipL = -0.25, kneeL = 0.45, ankleL = -0.6, hipR = 1.25, kneeR = 1.55, ankleR = -0.4, apart = 0.16, armL = 0.25, outL = 2.75, elbowL = 0.25, armR = -0.2, outR = 0.75, elbowR = 0.35 }) -- poing gauche leve, un genou monte, corps penche
+POSES.heroR = with({ pitch = -0.06, roll = 0.24, spine = 0.06, nod = 0.12, hipR = -0.25, kneeR = 0.45, ankleR = -0.6, hipL = 1.25, kneeL = 1.55, ankleL = -0.4, apart = 0.16, armR = 0.25, outR = 2.75, elbowR = 0.25, armL = -0.2, outL = 0.75, elbowL = 0.35 }) -- le meme, de l'autre cote
+POSES.wheel = with({ spine = 0.04, hipL = 0.1, kneeL = 0.12, ankleL = -0.5, hipR = 0.1, kneeR = 0.12, ankleR = -0.5, apart = 0.62, armL = 0.1, outL = 1.85, elbowL = 0.1, armR = 0.1, outR = 1.85, elbowR = 0.1 }) -- roue : bras et jambes en etoile
+POSES.star = with({ pitch = -0.12, spine = -0.05, nod = 0.1, hipL = 0.75, kneeL = 0.95, ankleL = -0.35, hipR = 0.2, kneeR = 0.4, ankleR = -0.45, apart = 0.3, armL = 0.2, outL = 1.75, elbowL = 0.3, armR = 0.2, outR = 1.75, elbowR = 0.3 }) -- fin de saut : bras grands ouverts
+POSES.ball = with({ pitch = -0.3, spine = -1.05, nod = -0.75, hipL = 2.15, kneeL = 2.35, ankleL = 0.1, hipR = 2.05, kneeR = 2.3, ankleR = 0.1, apart = 0.1, armL = 1.5, outL = 0.12, elbowL = 1.2, armR = 1.5, outR = 0.12, elbowR = 1.2 }) -- roulade : corps en boule
 POSES.flip = with({ pitch = -0.1, spine = -0.6, nod = -0.4, hipL = 1.95, kneeL = 2.1, ankleL = -0.3, hipR = 1.8, kneeR = 2.15, ankleR = -0.3, apart = 0.12, armL = 1.15, elbowL = 0.9, outL = 0.15, armR = 1.15, elbowR = 0.9, outR = 0.15 })
-POSES.fall = with({ pitch = -0.1, spine = -0.06, hipL = 0.75, kneeL = 0.85, ankleL = -0.35, hipR = 0.05, kneeR = 0.45, ankleR = -0.45, apart = 0.12, armL = 0.35, outL = 1.35, elbowL = 0.4, armR = 0.15, outR = 1.35, elbowR = 0.4 })
-POSES.slide = with({ pitch = 1.1, yaw = -0.3, roll = 0.12, spine = -0.35, nod = -0.5, look = 0.25, hipL = 0.5, kneeL = 0.08, ankleL = 0.1, hipR = 1.25, kneeR = 1.75, armL = -0.8, outL = 0.45, elbowL = 0.25, armR = 0.9, outR = 1.3, elbowR = 0.5 })
 POSES.down = with({ pitch = 1.5, spine = 0.05, hipL = 0.35, kneeL = 0.7, hipR = 0.02, kneeR = 0.15, apart = 0.2, armL = 0.3, outL = 1.15, elbowL = 0.5, armR = 0.2, outR = 1.3, elbowR = 0.4, look = 0.4 })
 Human.POSES = POSES
 
@@ -5002,7 +5305,7 @@ return Human
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="16">
+        <Item class="ModuleScript" referent="17">
           <Properties>
             <string name="Name">Intro</string>
             <string name="Source"><![CDATA[--[[
@@ -5161,7 +5464,7 @@ return Intro
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="17">
+        <Item class="ModuleScript" referent="18">
           <Properties>
             <string name="Name">Lobby</string>
             <string name="Source"><![CDATA[--[[
@@ -5495,7 +5798,7 @@ return Lobby
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="18">
+        <Item class="ModuleScript" referent="19">
           <Properties>
             <string name="Name">Looks</string>
             <string name="Source"><![CDATA[--[[
@@ -5796,6 +6099,13 @@ Looks.skins = {
         mask = C(26, 20, 22), accent = C(255, 112, 20), cord = C(255, 170, 60), skin = C(122, 64, 46),
         shoe = C(48, 40, 44), sole = C(255, 112, 20), hair = C(30, 20, 20), eyes = C(255, 132, 20), strap = C(40, 32, 34),
     }),
+    -- tout blanc et lumineux, couronne dessinee au trait (voir Aura pour le halo, les flocons et le ruban)
+    lumineux = skin({
+        gear = "crown", gearColor = C(250, 252, 255), gearTip = C(18, 16, 26), material = Enum.Material.Neon, aura = true, cape = "lumiere",
+        skin = C(255, 255, 255), hair = C(206, 224, 240), eyes = C(40, 190, 255), mask = C(246, 250, 255),
+        top = C(250, 252, 255), topDark = C(222, 232, 244), yoke = C(246, 250, 255), accent = C(236, 244, 252), trim = C(232, 240, 250), strap = C(232, 240, 250),
+        glove = C(252, 253, 255), cord = C(214, 228, 242), pants = C(248, 251, 255), pantsWorn = C(255, 255, 255), shoe = C(250, 252, 255), sole = C(224, 236, 248),
+    }),
     ["or"] = patterned(quilted, {
         skin = C(236, 184, 92), hair = C(176, 116, 24), eyes = C(120, 70, 10),
         mask = C(196, 132, 30), accent = C(255, 240, 180), cord = C(255, 232, 150),
@@ -5843,6 +6153,10 @@ local function glowing(dark, cloth, light, glow)
     end }
 end
 Looks.capes = {
+    -- va avec le skin Lumineux quand aucune autre cape n'est mise
+    lumiere = { material = Enum.Material.Neon, lining = C(190, 206, 230), trim = C(255, 255, 255), glow = C(255, 255, 255), paint = function(_, v, x, y)
+        return C(250, 252, 255):Lerp(C(212, 224, 242), 0.55 * v + 0.35 * math.noise(x * 2, y * 1.2, 5))
+    end },
     saphir = glowing(C(20, 16, 92), C(48, 50, 190), C(84, 160, 255), C(238, 247, 255)),
     rubis = glowing(C(70, 4, 20), C(178, 14, 42), C(255, 84, 70), C(255, 236, 226)),
     spectre = glowing(C(12, 8, 26), C(46, 24, 92), C(160, 70, 255), C(226, 180, 255)),
@@ -5909,7 +6223,7 @@ return Looks
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="19">
+        <Item class="ModuleScript" referent="20">
           <Properties>
             <string name="Name">Moves</string>
             <string name="Source"><![CDATA[--[[
@@ -5925,11 +6239,11 @@ local Moves = {}
 Moves.__index = Moves
 
 local TAU = math.pi * 2
-local TRICKS = { "grab", "spin", "flip" } -- une figure differente a chaque saut
+local TRICKS = { "heroL", "wheel", "heroR", "flip" } -- une figure differente a chaque saut
 
 function Moves.new()
     return setmetatable({
-        time = 0, phase = 0, lean = 0, leanSpeed = 0, dash = 0,
+        time = 0, phase = 0, lean = 0, leanSpeed = 0, dash = 0, dive = 0, ball = 0,
         land = 0, float = 0, turn = 0, air = 0, airTime = 1, jumps = 0,
         airborne = false, state = "", since = 0,
     }, Moves)
@@ -5949,6 +6263,20 @@ function Moves:update(human, dt, sim, mode, gravity)
         self.lean += self.leanSpeed * dt / steps
     end
     self.dash += (math.clamp(gap / 9, -1, 1) - self.dash) * (1 - math.exp(-dt * 12))
+    -- en l'air, il plonge sur le cote : ca part vite et ca revient en douceur
+    local side = math.clamp(gap / 4.5, -1, 1)
+    self.dive += (side - self.dive) * (1 - math.exp(-dt * (if math.abs(side) > math.abs(self.dive) then 32 else 5)))
+
+    -- roulade : un tour complet vers l'avant
+    if sim.roll > 0 and not (menu or sim.dead) then
+        self.ball += dt * TAU / 0.6
+    elseif self.ball > 0 then -- on finit le tour, ou on revient s'il vient de commencer
+        local goal = math.floor(self.ball / TAU + 0.65) * TAU
+        self.ball += (goal - self.ball) * (1 - math.exp(-dt * 18))
+        if math.abs(goal - self.ball) < 0.05 then
+            self.ball = 0
+        end
+    end
 
     -- figures
     local airborne = not (menu or sim.dead or sim.grounded)
@@ -5968,7 +6296,7 @@ function Moves:update(human, dt, sim, mode, gravity)
     if airborne and sim.roll <= 0 and self.trick then
         self.air += dt
         p = math.min(1, self.air / (self.airTime * 0.72))
-        self.turn = if self.trick == "grab" then 0 else TAU * p * p * (3 - 2 * p)
+        self.turn = if self.trick == "heroL" or self.trick == "heroR" then 0 else TAU * p * p * (3 - 2 * p)
     elseif self.turn > 0 then -- figure interrompue : on finit le tour tres vite
         self.turn += (TAU - self.turn) * (1 - math.exp(-dt * 20))
         if TAU - self.turn < 0.06 then
@@ -5985,12 +6313,12 @@ function Moves:update(human, dt, sim, mode, gravity)
     elseif sim.dead then
         state, target, rate = "dead", POSES.down, 9
     elseif sim.roll > 0 then
-        state, target, rate = "roll", POSES.slide, 24
+        state, target, rate = "roll", POSES.ball, 30
     elseif airborne then
-        if p < 0.8 and self.trick then
+        if self.trick and (p < 0.8 or self.trick == "heroL" or self.trick == "heroR") then
             state, target = self.trick, POSES[self.trick]
         else
-            state, target, rate = "fall", POSES.fall, 12
+            state, target, rate = "star", POSES.star, 12
         end
     else
         self.phase += dt * (8.2 + sim.speed * 0.1)
@@ -6017,24 +6345,26 @@ function Moves:update(human, dt, sim, mode, gravity)
     human:blend(target, dt, rate, add)
 end
 
--- Rotation du corps pendant une figure, autour du bassin
+-- Rotation du corps autour de son milieu : plongeon de cote, roue, salto, roulade
 function Moves:spinBody(scale)
-    if self.turn <= 0 then
-        return CFrame.new()
-    elseif self.trick == "flip" then
-        local center = CFrame.new(0, 2.4 * scale, 0)
-        return center * CFrame.Angles(-self.turn, 0, 0) * center:Inverse()
-    elseif self.trick == "spin" then
-        return CFrame.Angles(0, self.turn, 0)
+    local center = CFrame.new(0, 2.4 * scale, 0)
+    local spin = CFrame.Angles(0, 0, -self.dive * (0.18 + 1.6 * self.float))
+    if self.turn > 0 then
+        spin *= if self.trick == "flip" then CFrame.Angles(-self.turn, 0, 0) elseif self.trick == "wheel" then CFrame.Angles(0, 0, -self.turn) else CFrame.new()
     end
-    return CFrame.new()
+    local body = center * spin * center:Inverse()
+    if self.ball > 0 then
+        local low = CFrame.new(0, 1.35 * scale, -0.3 * scale)
+        body *= low * CFrame.Angles(-self.ball, 0, 0) * low:Inverse()
+    end
+    return body
 end
 
 return Moves
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="20">
+        <Item class="ModuleScript" referent="21">
           <Properties>
             <string name="Name">Preview</string>
             <string name="Source"><![CDATA[--!native
@@ -6193,7 +6523,7 @@ return Preview
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="21">
+        <Item class="ModuleScript" referent="22">
           <Properties>
             <string name="Name">Runner</string>
             <string name="Source"><![CDATA[--[[
@@ -6204,6 +6534,7 @@ local Human = require(script.Parent:WaitForChild("Human"))
 local Body = require(script.Parent:WaitForChild("Body"))
 local Moves = require(script.Parent:WaitForChild("Moves"))
 local Looks = require(script.Parent:WaitForChild("Looks"))
+local Aura = require(script.Parent:WaitForChild("Aura"))
 local Config = require(game:GetService("ReplicatedStorage"):WaitForChild("CoinRunner"):WaitForChild("Config"))
 
 local Runner = {}
@@ -6263,9 +6594,17 @@ end
 
 -- Habille le coureur : identifiants de la boutique (cape "" = aucune)
 function Runner:wear(skin, cape)
+    local look = Looks.skins[skin] or LOOK
+    if cape == "" and look.cape then
+        cape = look.cape -- ce skin a sa propre cape
+    end
     if skin ~= self.skin then
         self.skin = skin
-        self.human:setLook(Looks.skins[skin] or LOOK)
+        self.human:setLook(look)
+        if self.aura then
+            self.aura:destroy()
+        end
+        self.aura = if look.aura then Aura.new(self.parent) else nil
     end
     if cape ~= self.capeId then
         self.capeId = cape
@@ -6343,7 +6682,7 @@ function Runner:update(dt, sim, worldZ, mode, yaw)
         fixed = math.max(0.42, 2.2 - (self.fallen or 0) * 7)
         self.fallen = (self.fallen or 0) + (if mode == "pause" then 0 else dt)
     elseif sim.roll > 0 and sim.grounded then
-        fixed = 0.58
+        fixed = 1
     end
     if not sim.dead then
         self.fallen = 0
@@ -6353,6 +6692,9 @@ function Runner:update(dt, sim, worldZ, mode, yaw)
         human:updateCape(dt, speed, if sim.grounded or sim.dead then 0 else sim.vy, sim.viewX)
     end
     human:place(base * moves:spinBody(LOOK.scale), fixed, moves.float)
+    if self.aura and mode ~= "pause" then
+        self.aura:update(dt, human.folder, ground.Position, sim.viewZ, if mode == "menu" or sim.dead then 0 else sim.speed, mode == "run" and not sim.dead)
+    end
 
     if self.tag and human.bones.head then
         local small = if mode == "menu" then 0.58 else 1 -- a l'accueil : petit, sous le titre
@@ -6367,7 +6709,7 @@ return Runner
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="22">
+        <Item class="ModuleScript" referent="23">
           <Properties>
             <string name="Name">Textures</string>
             <string name="Source"><![CDATA[--[[
@@ -6465,7 +6807,7 @@ return Textures
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="23">
+        <Item class="ModuleScript" referent="24">
           <Properties>
             <string name="Name">World</string>
             <string name="Source"><![CDATA[--[[
@@ -7045,18 +7387,22 @@ function World:buildTrain(cars, color)
     return buildTrain(self.cfg, cars, color, false)
 end
 
-local RED, WHITE = C(226, 28, 34), C(250, 248, 242)
+local RED, WHITE, BLACK = C(206, 18, 26), C(226, 228, 238), C(13, 13, 20)
 
--- Panneau rouge a bandes blanches penchees, des deux cotes. Une bande = deux coins colles.
+-- Bande rouge et blanche a carreaux droits
 local function stripes(m, width, height, y, z)
-    part(m, Vector3.new(width, height, 0.28), at(0, y, z), RED, M.SmoothPlastic)
-    local half = width / 8
-    for i = 0, 3 do
-        local x = -width / 2 + i * half * 2
-        for k = 0, 1 do
-            local turn = CFrame.Angles(0, math.pi / 2, 0)
-            wedge(m, Vector3.new(0.35, height, half), at(x + half * (k + 0.5), y, z) * (if k == 0 then turn else CFrame.Angles(0, 0, math.pi) * turn), WHITE, M.SmoothPlastic)
-        end
+    local n = 9
+    local size = width / n
+    for i = 1, n do
+        part(m, Vector3.new(size, height, 0.34), at((i - 0.5) * size - width / 2, y, z), if i % 2 == 1 then RED else WHITE, M.SmoothPlastic)
+    end
+end
+
+-- Deux pieds noirs avec leur semelle
+local function legs(m, x, height, z)
+    for side = -1, 1, 2 do
+        part(m, Vector3.new(0.42, height, 0.42), at(side * x, height / 2, z), BLACK, M.SmoothPlastic)
+        part(m, Vector3.new(0.6, 0.35, 1.9), at(side * x, 0.17, z), BLACK, M.SmoothPlastic)
     end
 end
 
@@ -7067,42 +7413,45 @@ local BUILDERS = {
     ramp = function(cfg)
         return model(function(m)
             local len, h = cfg.RAMP_LENGTH, cfg.TRAIN_HEIGHT
-            wedge(m, Vector3.new(6.6, h - 0.4, len), at(0, h / 2 - 0.2, -len / 2) * CFrame.Angles(0, math.pi, 0), C(96, 92, 88), M.CorrodedMetal)
+            wedge(m, Vector3.new(6.6, h - 0.4, len), at(0, h / 2 - 0.2, -len / 2) * CFrame.Angles(0, math.pi, 0), C(44, 47, 60), M.SmoothPlastic)
             local long = math.sqrt(len * len + h * h)
             local slope = at(0, h / 2, -len / 2) * CFrame.Angles(math.atan2(h, len), 0, 0)
-            part(m, Vector3.new(7, 0.3, long), slope * at(0, -0.15, 0), C(138, 134, 126), M.DiamondPlate)
+            part(m, Vector3.new(7, 0.3, long), slope * at(0, -0.15, 0), C(172, 180, 198), M.SmoothPlastic)
             for side = -1, 1, 2 do
-                part(m, Vector3.new(0.4, 0.5, long), slope * at(side * 3.5, 0, 0), C(200, 150, 34), M.Metal)
+                part(m, Vector3.new(0.4, 0.5, long), slope * at(side * 3.5, 0, 0), WHITE, M.SmoothPlastic)
             end
             for i = -3, 3 do
-                detail(m, Vector3.new(6.4, 0.12, 0.3), slope * at(0, 0.05, i * 2.6), C(200, 150, 34), M.Metal)
+                detail(m, Vector3.new(6.4, 0.12, 0.3), slope * at(0, 0.05, i * 2.6), C(140, 149, 170), M.SmoothPlastic)
             end
         end)
     end,
-    -- barrieres fines : un seul panneau entre deux poteaux, avec un rebord etroit en haut
+    -- barriere basse (a sauter) : cadre noir, rebord blanc, bande rouge et blanche, deux lampes jaunes
     low = function(cfg)
         return model(function(m)
             local h, mid = cfg.LOW_TOP, -cfg.BARRIER_LENGTH / 2
-            part(m, Vector3.new(7.4, 0.24, 0.6), at(0, h - 0.12, mid), RED, M.SmoothPlastic)
-            stripes(m, 7.2, 1.3, h - 0.85, mid)
-            part(m, Vector3.new(7, 0.3, 0.2), at(0, 0.85, mid), RED, M.SmoothPlastic)
+            legs(m, 3.3, h - 0.3, mid)
+            part(m, Vector3.new(7, 0.36, 0.8), at(0, h - 0.18, mid), WHITE, M.SmoothPlastic)
+            stripes(m, 6.3, 1.15, h - 0.94, mid)
+            part(m, Vector3.new(6.3, 0.75, 0.3), at(0, h - 1.88, mid), BLACK, M.SmoothPlastic)
             for side = -1, 1, 2 do
-                part(m, Vector3.new(0.34, h - 0.2, 0.34), at(side * 3.4, (h - 0.2) / 2, mid), WHITE, M.SmoothPlastic)
-                part(m, Vector3.new(0.8, 0.25, 1.5), at(side * 3.4, 0.12, mid), DARK, M.Metal)
-                cylinder(m, 0.55, 0.4, at(side * 3.4, h + 0.2, mid), C(255, 176, 30), M.Neon) -- feu orange
+                part(m, Vector3.new(0.62, 0.62, 0.62), at(side * 3.3, h + 0.2, mid), C(255, 226, 20), M.Neon)
             end
         end)
     end,
+    -- barriere haute (a passer en glissade, ou a sauter) : panneau noir, deux fleches vers le bas
     high = function(cfg)
         return model(function(m)
             local b, t, mid = cfg.HIGH_BOTTOM, cfg.HIGH_TOP, -cfg.BARRIER_LENGTH / 2
-            part(m, Vector3.new(7.6, 0.24, 0.6), at(0, t - 0.12, mid), RED, M.SmoothPlastic)
-            stripes(m, 7.4, t - b - 0.3, (b + t) / 2 - 0.1, mid)
-            for side = -1, 1, 2 do
-                part(m, Vector3.new(0.34, t - 0.2, 0.34), at(side * 3.6, (t - 0.2) / 2, mid), WHITE, M.SmoothPlastic)
-                part(m, Vector3.new(0.38, 0.5, 0.38), at(side * 3.6, 1.6, mid), RED, M.SmoothPlastic)
-                part(m, Vector3.new(0.8, 0.25, 1.5), at(side * 3.6, 0.12, mid), DARK, M.Metal)
-                cylinder(m, 0.55, 0.4, at(side * 3.6, t + 0.2, mid), C(255, 176, 30), M.Neon)
+            legs(m, 3.35, t - 0.3, mid)
+            part(m, Vector3.new(7.3, 0.4, 0.9), at(0, t - 0.2, mid), WHITE, M.SmoothPlastic)
+            part(m, Vector3.new(6.4, t - b - 0.95, 0.26), at(0, (t + b + 0.15) / 2, mid), C(21, 22, 32), M.SmoothPlastic)
+            stripes(m, 6.4, 0.6, b + 0.3, mid)
+            for i, color in { C(74, 77, 92), C(206, 209, 224) } do
+                for side = -1, 1, 2 do
+                    for face = -1, 1, 2 do
+                        detail(m, Vector3.new(1.45, 0.34, 0.1), at(side * 0.56, t - 0.35 - i * 0.78, mid + face * 0.16) * CFrame.Angles(0, 0, side * 0.62), color, M.SmoothPlastic)
+                    end
+                end
             end
         end)
     end,
@@ -7252,7 +7601,7 @@ return World
       </Item>
     </Item>
   </Item>
-  <Item class="Workspace" referent="24">
+  <Item class="Workspace" referent="25">
     <Properties>
       <string name="Name">Workspace</string>
       <bool name="NeedsPivotMigration">false</bool>

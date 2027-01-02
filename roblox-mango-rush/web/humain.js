@@ -35,11 +35,12 @@ export const POSES = {
       armL: -.12 - .95 * s, armR: -.12 + .95 * s, outL: .2 + .08 * c, outR: .2 - .08 * c, elbowL: 1.4 - .5 * s, elbowR: 1.4 + .5 * s,
     });
   },
-  grab: pose({ pitch: -0.05, yaw: -0.35, spine: -0.3, nod: 0.1, hipL: 1.75, kneeL: 1.9, ankleL: -0.3, hipR: 0.55, kneeR: 1.5, ankleR: -0.5, apart: 0.2, armL: 0.75, elbowL: 0.25, outL: 0.25, armR: 0.4, elbowR: 0.35, outR: 2.1 }),
-  spin: pose({ pitch: -0.04, spine: -0.06, hipL: 0.9, kneeL: 1.5, ankleL: -0.5, hipR: -0.1, kneeR: 0.45, ankleR: -0.6, armL: 0.9, elbowL: 1.7, outL: 0.25, armR: 0.7, elbowR: 1.7, outR: 0.25, look: 0.3 }),
+  heroL: pose({ pitch: -0.06, roll: -0.24, spine: 0.06, nod: 0.12, hipL: -0.25, kneeL: 0.45, ankleL: -0.6, hipR: 1.25, kneeR: 1.55, ankleR: -0.4, apart: 0.16, armL: 0.25, outL: 2.75, elbowL: 0.25, armR: -0.2, outR: 0.75, elbowR: 0.35 }), // poing gauche leve, un genou monte, corps penche
+  heroR: pose({ pitch: -0.06, roll: 0.24, spine: 0.06, nod: 0.12, hipR: -0.25, kneeR: 0.45, ankleR: -0.6, hipL: 1.25, kneeL: 1.55, ankleL: -0.4, apart: 0.16, armR: 0.25, outR: 2.75, elbowR: 0.25, armL: -0.2, outL: 0.75, elbowL: 0.35 }), // le meme, de l'autre cote
+  wheel: pose({ spine: 0.04, hipL: 0.1, kneeL: 0.12, ankleL: -0.5, hipR: 0.1, kneeR: 0.12, ankleR: -0.5, apart: 0.62, armL: 0.1, outL: 1.85, elbowL: 0.1, armR: 0.1, outR: 1.85, elbowR: 0.1 }), // roue : bras et jambes en etoile
+  star: pose({ pitch: -0.12, spine: -0.05, nod: 0.1, hipL: 0.75, kneeL: 0.95, ankleL: -0.35, hipR: 0.2, kneeR: 0.4, ankleR: -0.45, apart: 0.3, armL: 0.2, outL: 1.75, elbowL: 0.3, armR: 0.2, outR: 1.75, elbowR: 0.3 }), // fin de saut : bras grands ouverts
+  ball: pose({ pitch: -0.3, spine: -1.05, nod: -0.75, hipL: 2.15, kneeL: 2.35, ankleL: 0.1, hipR: 2.05, kneeR: 2.3, ankleR: 0.1, apart: 0.1, armL: 1.5, outL: 0.12, elbowL: 1.2, armR: 1.5, outR: 0.12, elbowR: 1.2 }), // roulade : corps en boule
   flip: pose({ pitch: -0.1, spine: -0.6, nod: -0.4, hipL: 1.95, kneeL: 2.1, ankleL: -0.3, hipR: 1.8, kneeR: 2.15, ankleR: -0.3, apart: 0.12, armL: 1.15, elbowL: 0.9, outL: 0.15, armR: 1.15, elbowR: 0.9, outR: 0.15 }),
-  fall: pose({ pitch: -0.1, spine: -0.06, hipL: 0.75, kneeL: 0.85, ankleL: -0.35, hipR: 0.05, kneeR: 0.45, ankleR: -0.45, apart: 0.12, armL: 0.35, outL: 1.35, elbowL: 0.4, armR: 0.15, outR: 1.35, elbowR: 0.4 }),
-  slide: pose({ pitch: 1.1, yaw: -0.3, roll: 0.12, spine: -0.35, nod: -0.5, look: 0.25, hipL: 0.5, kneeL: 0.08, ankleL: 0.1, hipR: 1.25, kneeR: 1.75, armL: -0.8, outL: 0.45, elbowL: 0.25, armR: 0.9, outR: 1.3, elbowR: 0.5 }),
   down: pose({ pitch: 1.5, spine: .05, hipL: .35, kneeL: .7, hipR: .02, kneeR: .15, apart: .2, armL: .3, outL: 1.15, elbowL: .5, armR: .2, outR: 1.3, elbowR: .4, look: .4 }),
 };
 
@@ -162,11 +163,11 @@ export class Human {
 
 // Style des mouvements : copie de src/client/Moves.luau
 const TAU = Math.PI * 2;
-const TRICKS = ['grab', 'spin', 'flip'];
+const TRICKS = ['heroL', 'wheel', 'heroR', 'flip'];
 
 export class Moves {
   constructor() {
-    Object.assign(this, { time: 0, phase: 0, lean: 0, leanSpeed: 0, dash: 0, land: 0, float: 0, turn: 0, air: 0, airTime: 1, jumps: 0, airborne: false, state: '', since: 0, trick: null });
+    Object.assign(this, { time: 0, phase: 0, lean: 0, leanSpeed: 0, dash: 0, dive: 0, ball: 0, land: 0, float: 0, turn: 0, air: 0, airTime: 1, jumps: 0, airborne: false, state: '', since: 0, trick: null });
   }
   update(human, dt, sim, menu, gravity) {
     this.time += dt;
@@ -178,6 +179,16 @@ export class Moves {
       this.lean += this.leanSpeed * dt / steps;
     }
     this.dash += (Math.max(-1, Math.min(1, gap / 9)) - this.dash) * (1 - Math.exp(-dt * 12));
+    // en l'air, il plonge sur le cote : ca part vite et ca revient en douceur
+    const side = Math.max(-1, Math.min(1, gap / 4.5));
+    this.dive += (side - this.dive) * (1 - Math.exp(-dt * (Math.abs(side) > Math.abs(this.dive) ? 32 : 5)));
+    // roulade : un tour complet vers l'avant
+    if (sim.roll > 0 && !menu && !sim.dead) this.ball += dt * TAU / .6;
+    else if (this.ball > 0) { // on finit le tour, ou on revient s'il vient de commencer
+      const goal = Math.floor(this.ball / TAU + .65) * TAU;
+      this.ball += (goal - this.ball) * (1 - Math.exp(-dt * 18));
+      if (Math.abs(goal - this.ball) < .05) this.ball = 0;
+    }
 
     // figures
     const airborne = !(menu || sim.dead || sim.grounded);
@@ -195,7 +206,7 @@ export class Moves {
     if (airborne && sim.roll <= 0 && this.trick) {
       this.air += dt;
       p = Math.min(1, this.air / (this.airTime * .72));
-      this.turn = this.trick === 'grab' ? 0 : TAU * p * p * (3 - 2 * p);
+      this.turn = this.trick.startsWith('hero') ? 0 : TAU * p * p * (3 - 2 * p);
     } else if (this.turn > 0) { // figure interrompue : on finit le tour tres vite
       this.turn += (TAU - this.turn) * (1 - Math.exp(-dt * 20));
       if (TAU - this.turn < .06) this.turn = 0;
@@ -206,10 +217,10 @@ export class Moves {
     let state = 'run', target, rate = 16;
     if (menu) { state = 'menu'; target = POSES.idle(this.time); if (this.posing) { state = 'cool'; target = POSES.cool(this.time); } }
     else if (sim.dead) { state = 'dead'; target = POSES.down; rate = 9; }
-    else if (sim.roll > 0) { state = 'roll'; target = POSES.slide; rate = 24; }
+    else if (sim.roll > 0) { state = 'roll'; target = POSES.ball; rate = 30; }
     else if (airborne) {
-      if (p < .8 && this.trick) { state = this.trick; target = POSES[this.trick]; }
-      else { state = 'fall'; target = POSES.fall; rate = 12; }
+      if (this.trick && (p < .8 || this.trick.startsWith('hero'))) { state = this.trick; target = POSES[this.trick]; }
+      else { state = 'star'; target = POSES.star; rate = 12; }
     }
     else { this.phase += dt * (8.2 + sim.speed * .1); target = POSES.run(this.phase, Math.min(1.2, (sim.speed - 45) / 65)); rate = 40; }
     if (state !== this.state) { this.state = state; this.since = 0; }
@@ -229,8 +240,13 @@ export class Moves {
     }
     human.blend(target, dt, rate, add);
   }
+  // rotation du corps autour de son milieu : plongeon de cote, roue, salto, roulade
   spinBody(scale) {
-    if (this.turn > 0 && this.trick === 'flip') return mul(move(0, 2.4 * scale, 0), turn(-this.turn, 0, 0), move(0, -2.4 * scale, 0));
-    return turn(0, this.turn > 0 && this.trick === 'spin' ? this.turn : 0, 0);
+    const spin = [turn(0, 0, -this.dive * (.18 + 1.6 * this.float))];
+    if (this.turn > 0 && this.trick === 'flip') spin.push(turn(-this.turn, 0, 0));
+    if (this.turn > 0 && this.trick === 'wheel') spin.push(turn(0, 0, -this.turn));
+    const body = [move(0, 2.4 * scale, 0), ...spin, move(0, -2.4 * scale, 0)];
+    if (this.ball > 0) body.push(move(0, 1.35 * scale, -.3 * scale), turn(-this.ball, 0, 0), move(0, -1.35 * scale, .3 * scale));
+    return mul(...body);
   }
 }

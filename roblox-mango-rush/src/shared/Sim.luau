@@ -10,6 +10,7 @@ Sim.__index = Sim
 local STEP = 1 / 120
 local STEP_UP = 2 -- hauteur qu'on peut monter sans se cogner
 local BARRIER_STEP = 1.9 -- pareil pour une barriere : si on arrive presque au-dessus, on se pose dessus
+local HIGH_STEP = 2.5 -- un peu plus pour la grande : elle reste facile a sauter
 local TRIP = 24 -- petit saut quand on trebuche sur une barriere
 local PLAYER_HALF = 1.05
 local STAND_HEIGHT = 4.2
@@ -94,10 +95,10 @@ function Sim:addPickup(kind, lane, z, y)
 end
 
 -- base : hauteur du sol sous la barriere (0, ou le toit d'un train)
-function Sim:addBarrier(lane, z, base)
+function Sim:addBarrier(lane, z, base, kind)
     local c = self.cfg
     base = base or 0
-    if self.rng() < 0.55 then
+    if (kind or if self.rng() < 0.55 then "low" else "high") == "low" then
         return self:addObstacle("low", lane, z, c.BARRIER_LENGTH, base, base + c.LOW_TOP, { base = base })
     end
     return self:addObstacle("high", lane, z, c.BARRIER_LENGTH, base + c.HIGH_BOTTOM, base + c.HIGH_TOP, { base = base })
@@ -109,8 +110,8 @@ function Sim:hardness(z)
 end
 
 -- Barriere sur toute la largeur : tous les couloirs libres ont la meme, changer de couloir ne sert a rien
-function Sim:addBarrierWall(path, z)
-    local first = self:addBarrier(path, z)
+function Sim:addBarrierWall(path, z, kind)
+    local first = self:addBarrier(path, z, 0, kind)
     for lane = -1, 1 do
         if lane ~= path and self.busy[lane] + self.cruise * 0.55 <= z then
             self:addObstacle(first.kind, lane, z, first.len, first.bottom, first.top, { base = 0 })
@@ -257,6 +258,102 @@ function Sim:addTrain(lane, z, onlyRamp)
     end
 end
 
+-- Figures : des obstacles a la suite sur les trois couloirs. Renvoie l'endroit ou la figure finit.
+function Sim:generateFigure(path, start, z)
+    local rng, dense = self.rng, self.cfg.DENSE
+    local gap = math.max(54, self.cruise * 0.95) -- le temps de finir un geste avant le suivant
+    local function wall(kind)
+        table.insert(self.pathLog, { z = z, lane = path, kind = self:addBarrierWall(path, z, kind) })
+    end
+    local function hurdle()
+        local kind, from = self:addCoinHurdle(path, z)
+        table.insert(self.pathLog, { z = from, lane = path, kind = kind })
+    end
+    local function coin(lane, d, y)
+        self:addPickup("coin", lane, d, y)
+        if dense then
+            self:addPickup("coin", lane, d, y + 2.6)
+        end
+    end
+    local share = self.cfg.WALL or math.min(0.9, 0.45 + z / 12000)
+    local function line(from, to) -- des pieces dans les mauvais couloirs
+        for lane = -1, 1 do
+            if lane ~= path and rng() < share then
+                for d = from, to, if dense then 4 else 6 do
+                    coin(lane, d, 2.5)
+                end
+            end
+        end
+    end
+    local pick = rng()
+    local alley = pick >= 0.35 and pick < 0.6 and path == 0
+    if not alley then
+        line(start, z - 9)
+    end
+    if pick < 0.35 then -- trois rangees : haute, basse, haute (ou l'inverse), des pieces entre deux
+        local low = rng() < 0.35
+        for i = 1, 3 do
+            wall(if (i % 2 == 1) == low then "low" else "high")
+            if i < 3 then
+                if dense then
+                    line(z + gap * 0.4, z + gap * 0.85)
+                else
+                    for lane = -1, 1 do
+                        if lane ~= path and rng() < 0.75 then
+                            coin(lane, z + gap / 2, 2.5)
+                        end
+                    end
+                end
+                z += gap
+            end
+        end
+    elseif alley then -- allee : des pieces des deux cotes, tout se passe au milieu
+        local first = z
+        for _, kind in { "low", "high", "low" } do
+            self:addBarrier(0, z, 0, kind)
+            table.insert(self.pathLog, { z = z, lane = 0, kind = kind })
+            z += gap
+        end
+        hurdle()
+        for d = math.min(start, first), z, if dense then 5 else 6 do
+            coin(-1, d, 2.5)
+            coin(1, d, 2.5)
+        end
+    elseif pick < 0.8 then -- barrieres basses, puis un bouquet de pieces
+        wall("low")
+        z += gap
+        hurdle()
+        for lane = -1, 1 do
+            if lane ~= path then
+                for k = -1, 1 do
+                    self:addPickup("coin", lane, z + k * 3, 3.2 + k * 1.7)
+                end
+            end
+        end
+    else -- trois rampes vers trois trains
+        local c = self.cfg
+        local cars = 2 + math.floor(rng() * 2)
+        local len, roof = cars * c.CAR_LENGTH, z + c.RAMP_LENGTH
+        table.insert(self.pathLog, { z = z, lane = path, kind = "none" })
+        for lane = -1, 1 do
+            self:addObstacle("ramp", lane, z, c.RAMP_LENGTH, 0, c.TRAIN_HEIGHT)
+            self:addObstacle("train", lane, roof, len, 0, c.TRAIN_HEIGHT, { cars = cars, color = 1 + math.floor(rng() * 4) })
+            self.busy[lane] = roof + len
+            if lane ~= path then
+                self:addRoofCoins(lane, roof, len)
+            end
+        end
+        local d = math.max(24, self.cruise * 0.6)
+        if d <= len - self.cruise * 0.4 then
+            local kind, from = self:addRoofHurdle(path, roof + d, 0.6)
+            table.insert(self.pathLog, { z = from, lane = path, kind = kind })
+        end
+        z = roof + len
+        table.insert(self.pathLog, { z = z, lane = path, kind = "none" }) -- rester sur ce train jusqu'au bout
+    end
+    return z
+end
+
 function Sim:generateRow()
     local prev, z = self.rowZ, self.nextRow
     local rng = self.rng
@@ -273,6 +370,12 @@ function Sim:generateRow()
         self.path = options[1 + math.floor(rng() * #options)]
     end
     local path = self.path
+
+    if math.max(self.busy[-1], self.busy[0], self.busy[1]) + self.cruise * 0.55 <= z and rng() < math.min(0.65, self.cfg.FIGURES + z / 12000) then
+        self.rowZ = self:generateFigure(path, prev + math.max(33, self.cruise * 0.6), z)
+        self.nextRow = self.rowZ + math.max(55, self.cruise * 1.05)
+        return
+    end
 
     local kind, from = "none", z
     local hard = rng() < self:hardness(z)
@@ -390,7 +493,7 @@ end
 
 -- On se pose aussi sur les barrieres, des qu'on arrive presque au-dessus
 local function stepOf(o)
-    return if o.kind == "train" or o.kind == "ramp" then STEP_UP else BARRIER_STEP
+    return if o.kind == "low" then BARRIER_STEP elseif o.kind == "high" then HIGH_STEP else STEP_UP
 end
 
 function Sim:touches(o, near)

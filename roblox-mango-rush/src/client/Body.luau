@@ -639,6 +639,41 @@ end
 
 local function buildGear(look)
     local gear = newMesh("Gear", "head", Enum.Material.SmoothPlastic)
+    if look.gear == "crown" then
+        -- couronne a pointes inegales, blanche, contours noirs comme au feutre
+        local POINTS = { 0.3, 0.22, 0.34, 0.2, 0.28, 0.24, 0.32, 0.19, 0.27 }
+        local n = #POINTS
+        local function at(u, k) -- u : tour complet de 0 a 1 ; k : hauteur de 0 a 1
+            local s = (u % 1) * n
+            local tip = 1 - math.abs(s % 1 - 0.5) * 2
+            local y = 0.25 + k * (0.1 + POINTS[1 + math.floor(s) % n] * tip)
+            local a, r = u * TAU, 0.46 + 0.12 * (y - 0.25)
+            return V(math.cos(a) * r, y, math.sin(a) * r * 1.1 - 0.03)
+        end
+        local steps = n * 10
+        for _, inner in { 1, 0.95 } do
+            local first = #gear.verts + 1
+            for row = 0, 4 do
+                for s = 0, steps - 1 do
+                    local p = at(s / steps, row / 4)
+                    table.insert(gear.verts, V(p.X * inner, p.Y, p.Z * inner))
+                    table.insert(gear.colors, shade(look.gearColor, if inner == 1 then 1 else 0.78))
+                end
+            end
+            stitch(gear, first, 5, steps)
+        end
+        for _, line in { { 1, 0.017 }, { 0.06, 0.017 }, { 0.3, 0.009 } } do
+            tube(gear, steps + 1, 6, function(t)
+                return at(t, line[1]) * 1.004
+            end, function()
+                return line[2]
+            end, function()
+                return look.gearTip
+            end)
+        end
+        table.insert(gear.blobs, { cf = CFrame.new(0, 0.34, 0.02), size = V(0.96, 0.16, 0.94), color = look.gearColor })
+        return gear
+    end
     for side = -1, 1, 2 do
         if look.gear == "horns" then
             -- cornes annelees, courbees vers l'interieur
@@ -746,6 +781,12 @@ function Body.build(look)
             end
             for _, b in mesh.blobs do
                 b.color = look.paint(b.cf.Position, b.color, mesh.name)
+            end
+        end
+        if look.aura and mesh.name ~= "Gear" and mesh.name ~= "Face" then -- corps de lumiere : presque plus d'ombres
+            for i, color in mesh.colors do
+                local light = math.max(0.8, (color.R + color.G + color.B) / 3)
+                mesh.colors[i] = C(196, 220, 244):Lerp(C(255, 255, 255), smooth(0.8, 0.9, light))
             end
         end
         mesh.material = look.material or mesh.material
@@ -1173,7 +1214,7 @@ function Body.buildCape(style)
 
     local pieces = {}
     for band = 1, bands do
-        local piece = newMesh("Cape" .. band, "cape" .. band, Enum.Material.Fabric)
+        local piece = newMesh("Cape" .. band, "cape" .. band, style.material or Enum.Material.Fabric)
         piece.normals = {}
         local drop = V(0, (band - 1) / bands * Body.CAPE_LENGTH, 0)
         local from = (band - 1) * sub * seg

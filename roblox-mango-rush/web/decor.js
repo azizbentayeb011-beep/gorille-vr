@@ -72,7 +72,7 @@ export function surface(options) {
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor=vMat.z*.01;')
       .replace('#include <normal_fragment_maps>', WEAVE)
       // duvet du tissu : les bords accrochent la lumiere
-      .replace('#include <opaque_fragment>', 'if(vMat.x>9.5&&vMat.x<12.5)outgoingLight*=1.+1.3*pow(1.-abs(dot(normal,normalize(vViewPosition))),3.);\nif(vMat.x>19.5)outgoingLight=diffuseColor.rgb*1.5;\n#include <opaque_fragment>');
+      .replace('#include <opaque_fragment>', 'if(vMat.x>9.5&&vMat.x<12.5)outgoingLight*=1.+1.3*pow(1.-abs(dot(normal,normalize(vViewPosition))),3.);\nif(vMat.x>19.5)outgoingLight=diffuseColor.rgb*(vMat.x>20.5?4.:1.5);\n#include <opaque_fragment>');
   };
   return m;
 }
